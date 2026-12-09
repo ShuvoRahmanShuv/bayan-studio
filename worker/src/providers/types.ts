@@ -10,10 +10,15 @@ export interface Env {
   QUOTA_KV?: KVNamespace;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  AZURE_SPEECH_KEY?: string;
+  AZURE_SPEECH_REGION?: string;
+  OPENROUTER_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   API_VERSION?: string;
   DAILY_NEURON_BUDGET?: string;
   GROQ_DAILY_AUDIO_SEC_BUDGET?: string;
+  AZURE_MONTHLY_AUDIO_SEC_BUDGET?: string;
+  OPENROUTER_DAILY_REQ_BUDGET?: string;
   MAX_CHUNK_BYTES?: string;
   MAX_CHUNK_DURATION_SEC?: string;
   MAX_JOB_DURATION_SEC?: string;
@@ -28,7 +33,21 @@ export interface Env {
 export type ProviderId =
   | "groq_speech_api"
   | "cloudflare_workers_ai"
-  | "google_gemini_free_consented";
+  | "azure_speech_f0"
+  | "google_gemini_free_consented"
+  | "openrouter_free_text";
+
+/**
+ * Optional Bring-Your-Own-Key credentials passed per-request via HTTPS headers.
+ * Strictly request-scoped in Worker memory: NEVER persisted in D1/KV, NEVER logged, NEVER echoed.
+ */
+export interface ByokCredentials {
+  groqApiKey?: string;
+  geminiApiKey?: string;
+  azureSpeechKey?: string;
+  azureSpeechRegion?: string;
+  openRouterApiKey?: string;
+}
 
 export type UserFriendlyStatus =
   | "cloud_ai_ready"
@@ -71,6 +90,7 @@ export interface AsrRequest {
   sourceLanguage: string; // e.g. "auto", "ar", "ar-eg", "ur", "bn"
   whisperLang?: string;
   declaredDurationSec: number;
+  allowGeminiFreeTierConsent?: boolean;
 }
 
 export interface AsrResult {
@@ -82,6 +102,7 @@ export interface AsrResult {
   latencyMs: number;
   estNeurons: number;
   rateLimitRemaining?: number | null;
+  byokUsed?: boolean;
 }
 
 export interface SpeechTranslateRequest {
@@ -97,6 +118,7 @@ export interface TextTranslateRequest {
   targetLanguage: string;
   glossary: GlossaryEntry[];
   allowGeminiFreeTierConsent?: boolean;
+  allowOpenRouterFreeConsent?: boolean;
 }
 
 export interface TextTranslateResult {
@@ -106,6 +128,7 @@ export interface TextTranslateResult {
   latencyMs: number;
   estNeurons: number;
   fallbackUsed: boolean;
+  byokUsed?: boolean;
 }
 
 export interface ProviderHealthSnapshot {
@@ -149,6 +172,7 @@ export interface TranscribeChunkResponse {
   asr_model: string;
   translation_model: string | null;
   fallback_used: boolean;
+  byok_used?: boolean;
   route_reason: string;
   detected_language: string;
   duration_sec: number;
@@ -159,6 +183,7 @@ export interface TranscribeChunkResponse {
     video_uploaded: false;
     audio_only: true;
     zero_data_retention: boolean;
+    byok_key_stored_on_server: false;
   };
   quota: {
     daily_neurons_used: number;
@@ -166,6 +191,10 @@ export interface TranscribeChunkResponse {
     daily_pct_used: number;
     groq_audio_sec_used?: number;
     groq_audio_sec_budget?: number;
+    azure_monthly_audio_sec_used?: number;
+    azure_monthly_audio_sec_budget?: number;
+    openrouter_daily_reqs_used?: number;
+    openrouter_daily_req_budget?: number;
     resets_at_utc: string;
   };
 }

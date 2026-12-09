@@ -38,6 +38,7 @@ import {
   routeTextTranslation,
 } from "./providers/router";
 import {
+  type ByokCredentials,
   type Env,
   type GlossaryEntry,
   type OutputSegment,
@@ -48,6 +49,35 @@ import {
   sha256Short,
   splitLongSegmentsByWords,
 } from "./providers/types";
+
+function parseByokHeaders(headers: Headers): ByokCredentials {
+  const clean = (name: string): string | undefined => {
+    const v = (headers.get(name) || "").trim();
+    if (!v || v.length > 256) return undefined;
+    return v;
+  };
+  const cleanRegion = (name: string): string | undefined => {
+    const v = (headers.get(name) || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+    if (!v || v.length > 32) return undefined;
+    return v;
+  };
+  return {
+    groqApiKey: clean("X-Bayan-BYOK-Groq"),
+    geminiApiKey: clean("X-Bayan-BYOK-Gemini"),
+    azureSpeechKey: clean("X-Bayan-BYOK-Azure-Key"),
+    azureSpeechRegion: cleanRegion("X-Bayan-BYOK-Azure-Region"),
+    openRouterApiKey: clean("X-Bayan-BYOK-OpenRouter"),
+  };
+}
+
+function hasAnyByok(byok: ByokCredentials): boolean {
+  return Boolean(
+    byok.groqApiKey ||
+      byok.geminiApiKey ||
+      (byok.azureSpeechKey && byok.azureSpeechRegion) ||
+      byok.openRouterApiKey,
+  );
+}
 
 function isOriginAllowed(origin: string | null): boolean {
   if (!origin) return true; // Native Android / desktop HTTP clients without Origin header
@@ -65,11 +95,11 @@ function corsHeaders(origin: string | null): Record<string, string> {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
-      "Content-Type, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Gemini-Consent, CF-Turnstile-Token",
+      "Content-Type, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, CF-Turnstile-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "6.0.0",
+    "X-Bayan-Api-Version": "6.1.0",
   };
 }
 
@@ -121,9 +151,11 @@ export default {
       return jsonResponse({ code: "FORBIDDEN_ORIGIN", message: "Origin not permitted." }, 403, origin);
     }
 
-    const apiVersion = env.API_VERSION || "6.0.0";
+    const apiVersion = env.API_VERSION || "6.1.0";
     const dailyBudget = Number(env.DAILY_NEURON_BUDGET || "9200");
     const groqDailySecBudget = Number(env.GROQ_DAILY_AUDIO_SEC_BUDGET || "26000");
+    const azureMonthlySecBudget = Number(env.AZURE_MONTHLY_AUDIO_SEC_BUDGET || "16500");
+    const openRouterDailyReqBudget = Number(env.OPENROUTER_DAILY_REQ_BUDGET || "45");
     const maxChunkBytes = Number(env.MAX_CHUNK_BYTES || String(4 * 1024 * 1024));
     const maxChunkDuration = Number(env.MAX_CHUNK_DURATION_SEC || "95");
     const maxJobDuration = Number(env.MAX_JOB_DURATION_SEC || "660");
@@ -137,6 +169,10 @@ export default {
         cloudflareNeuronBudget: dailyBudget,
         groqAudioSecUsed: q.groqAudioSecUsed,
         groqAudioSecBudget: groqDailySecBudget,
+        azureMonthlyAudioSecUsed: q.azureMonthlyAudioSecUsed,
+        azureMonthlyAudioSecBudget: azureMonthlySecBudget,
+        openRouterDailyReqs: q.openRouterDailyReqs,
+        openRouterDailyReqBudget: openRouterDailyReqBudget,
       };
     };
 
@@ -189,13 +225,19 @@ export default {
           daily_pct_used: pctUsed,
           groq_audio_sec_used: qCtx.groqAudioSecUsed,
           groq_audio_sec_budget: groqDailySecBudget,
+          azure_monthly_audio_sec_used: qCtx.azureMonthlyAudioSecUsed,
+          azure_monthly_audio_sec_budget: azureMonthlySecBudget,
+          openrouter_daily_reqs_used: qCtx.openRouterDailyReqs,
+          openrouter_daily_req_budget: openRouterDailyReqBudget,
           resets_at_utc: nextUtcMidnightIso(),
         },
+        byok_supported: true,
         privacy: {
           video_uploaded: false,
           audio_only: true,
+          byok_keys_persisted_on_server: false,
           retention:
-            "Zero Data Retention on Cloudflare Workers AI; audio is discarded immediately after inference and never used for model training. Google Gemini Free is strictly disabled unless explicitly opted in for text-only translation.",
+            "Zero Data Retention on Cloudflare Workers AI; audio is discarded immediately after inference and never used for model training. Google Gemini Free and OpenRouter Free are strictly disabled unless explicitly opted in. Optional BYOK personal keys are never saved or logged.",
         },
       };
 
@@ -213,9 +255,42 @@ export default {
       return jsonResponse(
         {
           version: apiVersion,
-          routing_strategy: "groq_primary_when_configured -> cloudflare_workers_ai_zdr -> optional_consented_gemini_text_only",
-          zero_cost_policy: "No automatic paid fallbacks. Hard-stopped on free quotas until 00:00 UTC.",
+          routing_strategy:
+            "byok_opt_in -> groq_primary_when_configured -> cloudflare_workers_ai_zdr -> azure_speech_f0_monthly_wav_60s -> optional_consented_gemini_or_openrouter",
+          zero_cost_policy: "No automatic paid fallbacks. Hard-stopped on free quotas until UTC/monthly reset.",
+          byok: {
+            supported: true,
+            required_for_normal_use: false,
+            server_storage: "none (request-scoped memory only; never saved in D1/KV or logged)",
+            accepted_headers: [
+              "X-Bayan-BYOK-Groq",
+              "X-Bayan-BYOK-Gemini",
+              "X-Bayan-BYOK-Azure-Key",
+              "X-Bayan-BYOK-Azure-Region",
+              "X-Bayan-BYOK-OpenRouter",
+            ],
+          },
           providers: getAllProviderHealth(env, qCtx),
+          experimental_one_time_credit_providers: [
+            {
+              id: "deepgram_nova_3_direct",
+              classification: "B_one_time_promotional_credit",
+              credit: "$200 initial free credit (non-recurring)",
+              note: "Benchmarking only; Cloudflare-hosted @cf/deepgram/nova-3 failed non-English benchmark (100%-258% WER on Arabic/Urdu/Persian/Bengali).",
+            },
+            {
+              id: "assemblyai_trial",
+              classification: "B_one_time_promotional_credit",
+              credit: "$50 initial trial credit (non-recurring)",
+              note: "Benchmarking only; not a permanent recurring free production tier.",
+            },
+          ],
+          excluded_providers: [
+            { id: "deepl_api_free", reason: "Retired for new accounts (replaced by one-time non-resetting 1M char Developer credit)." },
+            { id: "huggingface_zerogpu", reason: "Very small free daily GPU quota (5 min/day Spaces) — unsuitable as public backend." },
+            { id: "nvidia_nim_free", reason: "Developer prototype license forbids public end-user production inference." },
+            { id: "cf_deepgram_nova_3_non_english", reason: "Empirically rejected ar/ur/fa/bn/tr (HTTP 400) and scored 100%-258% WER under multi mode while costing 10.1x more Neurons/min than Whisper Turbo." },
+          ],
         },
         200,
         origin,
@@ -336,6 +411,9 @@ export default {
       const jobId = (request.headers.get("X-Bayan-Job-Id") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       const turnstileToken = request.headers.get("CF-Turnstile-Token");
       const geminiConsentHeader = request.headers.get("X-Bayan-Gemini-Consent") === "true";
+      const openRouterConsentHeader = request.headers.get("X-Bayan-OpenRouter-Consent") === "true";
+      const byok = parseByokHeaders(request.headers);
+      const userSuppliedByok = hasAnyByok(byok);
 
       if (!(await verifyTurnstileIfConfigured(env, turnstileToken, clientIp))) {
         return jsonResponse(
@@ -368,6 +446,7 @@ export default {
       let glossaryTerms: GlossaryEntry[] = [];
       let effectiveJobId = jobId;
       let allowGeminiConsent = geminiConsentHeader;
+      let allowOpenRouterConsent = openRouterConsentHeader;
 
       const ctype = (request.headers.get("Content-Type") || "").toLowerCase();
       try {
@@ -390,6 +469,9 @@ export default {
           }
           if (String(form.get("allow_gemini_free_tier_consent") || "").toLowerCase() === "true") {
             allowGeminiConsent = true;
+          }
+          if (String(form.get("allow_openrouter_free_consent") || "").toLowerCase() === "true") {
+            allowOpenRouterConsent = true;
           }
           const rawGloss = form.get("glossary_json");
           if (typeof rawGloss === "string" && rawGloss.trim()) {
@@ -450,8 +532,8 @@ export default {
         );
       }
 
-      // Cross-isolate D1 + memory idempotency check (zero extra AI quota on network retries)
-      const idemKey = effectiveJobId ? `idem:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}` : "";
+      // Cross-isolate D1 + memory idempotency check (disabled for BYOK requests so personal runs never touch shared cache)
+      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}` : "";
       if (idemKey) {
         const cached = await getIdempotentChunk(env, idemKey);
         if (cached) {
@@ -459,21 +541,23 @@ export default {
         }
       }
 
-      // Enforce per-session daily fairness + NAT-safe hourly burst protection
-      const sessCount = await getSessionChunkCount(env, sessionHash);
-      if (sessCount >= maxSessionPerDay) {
-        return jsonResponse(
-          {
-            code: "SESSION_QUOTA_EXHAUSTED",
-            user_status: "daily_free_capacity_exhausted",
-            message: `Daily free session limit (${maxSessionPerDay} audio chunks) reached to keep Bayan Studio free for everyone. Resets at 00:00 UTC.`,
-            resets_at_utc: nextUtcMidnightIso(),
-            retry_after_sec: secondsUntilUtcMidnight(),
-          },
-          429,
-          origin,
-          { "Retry-After": String(secondsUntilUtcMidnight()) },
-        );
+      // Enforce per-session daily fairness (skipped for personal BYOK keys since user's own quota applies)
+      if (!userSuppliedByok) {
+        const sessCount = await getSessionChunkCount(env, sessionHash);
+        if (sessCount >= maxSessionPerDay) {
+          return jsonResponse(
+            {
+              code: "SESSION_QUOTA_EXHAUSTED",
+              user_status: "daily_free_capacity_exhausted",
+              message: `Daily free session limit (${maxSessionPerDay} audio chunks) reached to keep Bayan Studio free for everyone. Resets at 00:00 UTC.`,
+              resets_at_utc: nextUtcMidnightIso(),
+              retry_after_sec: secondsUntilUtcMidnight(),
+            },
+            429,
+            origin,
+            { "Retry-After": String(secondsUntilUtcMidnight()) },
+          );
+        }
       }
 
       const ipCount = await getIpHourlyCount(env, ipHash);
@@ -495,7 +579,7 @@ export default {
       const whisperLang = sourceLang === "auto" ? undefined : WHISPER_LANG_CODE[sourceLang];
       const finalJobId = effectiveJobId || `job_${Date.now().toString(36)}`;
 
-      // Step 1: Modular AI Router ASR
+      // Step 1: Modular AI Router ASR (supports optional session-only BYOK)
       let routedAsr;
       try {
         routedAsr = await routeAsrRequest(
@@ -507,13 +591,18 @@ export default {
             sourceLanguage: sourceLang,
             whisperLang,
             declaredDurationSec,
+            allowGeminiFreeTierConsent: allowGeminiConsent,
           },
           qCtx,
+          byok,
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
-        await recordProviderUsage(env, "cloudflare_workers_ai", 0, 0, Date.now() - reqStart, true);
+        const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
+        if (!userSuppliedByok) {
+          await recordProviderUsage(env, "cloudflare_workers_ai", 0, 0, Date.now() - reqStart, true);
+        }
         await upsertJobRecord(env, {
           jobId: finalJobId,
           sessionHash,
@@ -521,23 +610,26 @@ export default {
           targetLanguage: targetLang,
           chunkDurationSec: declaredDurationSec,
           status: "failed",
-          providerUsed: "none",
+          providerUsed: userSuppliedByok ? "byok" : "none",
           asrModel: "",
           translationModel: null,
           fallbackUsed: false,
-          errorCode: isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+          errorCode: isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
         });
         return jsonResponse(
           {
-            code: isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+            code: isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
-            message: isQuota
-              ? "Daily free Cloud AI capacity is temporarily exhausted. No charges apply — resets at 00:00 UTC (Desktop Local Mode remains available)."
-              : "Cloud transcription service is temporarily unavailable. Tap Retry in a few seconds.",
+            message:
+              isAuth && userSuppliedByok
+                ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
+                : isQuota
+                  ? "Daily free Cloud AI capacity is temporarily exhausted. No charges apply — resets at 00:00 UTC (Desktop Local Mode or Personal API Key Mode remains available)."
+                  : "Cloud transcription service is temporarily unavailable. Tap Retry in a few seconds.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
             retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
           },
-          isQuota ? 429 : 503,
+          isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
           origin,
           { "Retry-After": String(isQuota ? secondsUntilUtcMidnight() : 15) },
         );
@@ -556,6 +648,7 @@ export default {
       let mtModelUsed: string | null = null;
       let mtNeurons = 0;
       let mtFallback = false;
+      let mtByokUsed = false;
       const outputSegments: OutputSegment[] = [];
 
       if (needsTranslation) {
@@ -568,16 +661,19 @@ export default {
             targetLanguage: targetLang,
             glossary: glossaryTerms,
             allowGeminiFreeTierConsent: allowGeminiConsent,
+            allowOpenRouterFreeConsent: allowOpenRouterConsent,
           },
           {
             ...qCtx,
             cloudflareNeuronsUsed: qCtx.cloudflareNeuronsUsed + asr.estNeurons,
           },
+          byok,
         );
         mtProvider = routedMt.result.provider;
         mtModelUsed = routedMt.result.modelUsed;
         mtNeurons = routedMt.result.estNeurons;
         mtFallback = routedMt.result.fallbackUsed;
+        mtByokUsed = Boolean(routedMt.result.byokUsed);
 
         for (let idx = 0; idx < cleanSegs.length; idx++) {
           const seg = cleanSegs[idx];
@@ -605,22 +701,27 @@ export default {
       const actualDur = Math.max(asr.durationSec, declaredDurationSec, 5);
       const totalLatencyMs = Date.now() - reqStart;
 
-      // Record durable usage & job record in D1
-      await recordProviderUsage(
-        env,
-        asr.provider,
-        actualDur,
-        asr.estNeurons + (mtProvider === "cloudflare_workers_ai" ? mtNeurons : 0),
-        totalLatencyMs,
-        false,
-      );
-      if (mtProvider && mtProvider !== "passthrough" && mtProvider !== asr.provider) {
+      // Record durable shared usage & job record in D1 (do not debit shared quota when personal BYOK ran)
+      if (!asr.byokUsed) {
+        await recordProviderUsage(
+          env,
+          asr.provider,
+          actualDur,
+          asr.estNeurons + (!mtByokUsed && mtProvider === "cloudflare_workers_ai" ? mtNeurons : 0),
+          totalLatencyMs,
+          false,
+        );
+      }
+      if (!mtByokUsed && mtProvider && mtProvider !== "passthrough" && mtProvider !== asr.provider) {
         await recordProviderUsage(env, mtProvider, 0, mtNeurons, 0, false);
       }
-      await incrementSessionUsage(env, sessionHash, actualDur);
+      if (!asr.byokUsed && !mtByokUsed) {
+        await incrementSessionUsage(env, sessionHash, actualDur);
+      }
       await incrementIpHourlyCount(env, ipHash);
 
       const anyFallback = routedAsr.fallbackUsed || mtFallback;
+      const anyByokUsed = Boolean(asr.byokUsed || mtByokUsed);
       await upsertJobRecord(env, {
         jobId: finalJobId,
         sessionHash,
@@ -628,7 +729,7 @@ export default {
         targetLanguage: targetLang,
         chunkDurationSec: actualDur,
         status: "completed",
-        providerUsed: asr.provider,
+        providerUsed: anyByokUsed ? `${asr.provider}:byok` : asr.provider,
         asrModel: asr.model,
         translationModel: mtModelUsed,
         fallbackUsed: anyFallback,
@@ -645,6 +746,7 @@ export default {
         asr_model: asr.model,
         translation_model: mtModelUsed,
         fallback_used: anyFallback,
+        byok_used: anyByokUsed,
         route_reason: routedAsr.routeReason,
         detected_language: asr.detectedLanguage,
         duration_sec: Number(actualDur.toFixed(2)),
@@ -654,7 +756,11 @@ export default {
           audio_provider: asr.provider,
           video_uploaded: false,
           audio_only: true,
-          zero_data_retention: asr.provider === "cloudflare_workers_ai" || asr.provider === "groq_speech_api",
+          zero_data_retention:
+            asr.provider === "cloudflare_workers_ai" ||
+            asr.provider === "groq_speech_api" ||
+            asr.provider === "azure_speech_f0",
+          byok_key_stored_on_server: false,
         },
         quota: {
           daily_neurons_used: updatedQ.cloudflareNeuronsUsed,
@@ -662,6 +768,10 @@ export default {
           daily_pct_used: Math.min(100, Number(((updatedQ.cloudflareNeuronsUsed / dailyBudget) * 100).toFixed(1))),
           groq_audio_sec_used: updatedQ.groqAudioSecUsed,
           groq_audio_sec_budget: groqDailySecBudget,
+          azure_monthly_audio_sec_used: updatedQ.azureMonthlyAudioSecUsed,
+          azure_monthly_audio_sec_budget: azureMonthlySecBudget,
+          openrouter_daily_reqs_used: updatedQ.openRouterDailyReqs,
+          openrouter_daily_req_budget: openRouterDailyReqBudget,
           resets_at_utc: nextUtcMidnightIso(),
         },
       };
@@ -677,12 +787,14 @@ export default {
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/translate-segments") {
       const qCtx = await buildQuotaCtx();
+      const byok = parseByokHeaders(request.headers);
       let body: {
         source_language?: string;
         target_language?: string;
         segments?: Array<{ id: number; text: string }>;
         glossary?: GlossaryEntry[];
         allow_gemini_free_tier_consent?: boolean;
+        allow_openrouter_free_consent?: boolean;
       };
       try {
         body = (await request.json()) as typeof body;
@@ -706,10 +818,14 @@ export default {
             allowGeminiFreeTierConsent:
               body.allow_gemini_free_tier_consent === true ||
               request.headers.get("X-Bayan-Gemini-Consent") === "true",
+            allowOpenRouterFreeConsent:
+              body.allow_openrouter_free_consent === true ||
+              request.headers.get("X-Bayan-OpenRouter-Consent") === "true",
           },
           qCtx,
+          byok,
         );
-        if (routedMt.result.provider !== "passthrough") {
+        if (!routedMt.result.byokUsed && routedMt.result.provider !== "passthrough") {
           await recordProviderUsage(
             env,
             routedMt.result.provider,
@@ -724,6 +840,7 @@ export default {
             status: "completed",
             provider: routedMt.result.provider,
             translation_model: routedMt.result.modelUsed,
+            byok_used: Boolean(routedMt.result.byokUsed),
             route_reason: routedMt.routeReason,
             translations: segs.map((s) => ({
               id: s.id,
@@ -736,16 +853,20 @@ export default {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const isQuota = /QUOTA_EXHAUSTED|429/i.test(msg);
+        const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
         return jsonResponse(
           {
-            code: isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+            code: isAuth && hasAnyByok(byok) ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
-            message: isQuota
-              ? "Daily free translation capacity reached. Resets at 00:00 UTC."
-              : "Translation provider temporarily unavailable. Please retry.",
+            message:
+              isAuth && hasAnyByok(byok)
+                ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
+                : isQuota
+                  ? "Daily free translation capacity reached. Resets at 00:00 UTC."
+                  : "Translation provider temporarily unavailable. Please retry.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
           },
-          isQuota ? 429 : 503,
+          isAuth && hasAnyByok(byok) ? 401 : isQuota ? 429 : 503,
           origin,
         );
       }

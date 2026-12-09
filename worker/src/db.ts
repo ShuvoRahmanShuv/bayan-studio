@@ -26,6 +26,8 @@ import {
 // Isolate memory fallback mirrors (never exceeds a few KB)
 const memDailyNeurons = new Map<string, number>();
 const memGroqAudioSec = new Map<string, number>();
+const memAzureMonthlyAudioSec = new Map<string, number>();
+const memOpenRouterDailyReqs = new Map<string, number>();
 const memSessionChunks = new Map<string, number>();
 const memIpHourlyChunks = new Map<string, number>();
 const memIdempotency = new Map<string, { expiresAt: number; payload: TranscribeChunkResponse }>();
@@ -33,40 +35,56 @@ const memIdempotency = new Map<string, { expiresAt: number; payload: TranscribeC
 export interface DailyQuotaState {
   cloudflareNeuronsUsed: number;
   groqAudioSecUsed: number;
+  azureMonthlyAudioSecUsed: number;
+  openRouterDailyReqs: number;
   totalRequestsToday: number;
   totalAudioSecToday: number;
 }
 
 export async function getDailyQuotaState(env: Env): Promise<DailyQuotaState> {
   const utcDate = todayUtcKey();
+  const utcMonth = utcDate.slice(0, 7); // YYYY-MM
   let d1CfNeurons = 0;
   let d1GroqSec = 0;
+  let d1AzureMonthlySec = 0;
+  let d1OpenRouterReqs = 0;
   let totalReqs = 0;
   let totalAudio = 0;
 
   if (env.DB) {
     try {
-      const { results } = await env.DB.prepare(
-        `SELECT provider, request_count, audio_seconds, neurons_estimated
-         FROM daily_usage WHERE utc_date = ?`,
-      )
-        .bind(utcDate)
-        .all<{
-          provider: string;
-          request_count: number;
-          audio_seconds: number;
-          neurons_estimated: number;
-        }>();
+      const [dailyRes, azureMonthRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT provider, request_count, audio_seconds, neurons_estimated
+           FROM daily_usage WHERE utc_date = ?`,
+        )
+          .bind(utcDate)
+          .all<{
+            provider: string;
+            request_count: number;
+            audio_seconds: number;
+            neurons_estimated: number;
+          }>(),
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(audio_seconds), 0) AS monthly_sec
+           FROM daily_usage WHERE provider = 'azure_speech_f0' AND utc_date LIKE ?`,
+        )
+          .bind(`${utcMonth}%`)
+          .first<{ monthly_sec: number }>(),
+      ]);
 
-      for (const row of results || []) {
+      for (const row of dailyRes.results || []) {
         totalReqs += Number(row.request_count || 0);
         totalAudio += Number(row.audio_seconds || 0);
         if (row.provider === "cloudflare_workers_ai") {
           d1CfNeurons = Number(row.neurons_estimated || 0);
         } else if (row.provider === "groq_speech_api") {
           d1GroqSec = Number(row.audio_seconds || 0);
+        } else if (row.provider === "openrouter_free_text") {
+          d1OpenRouterReqs = Number(row.request_count || 0);
         }
       }
+      d1AzureMonthlySec = Number(azureMonthRow?.monthly_sec || 0);
     } catch {
       /* fallback to KV/memory below */
     }
@@ -85,13 +103,19 @@ export async function getDailyQuotaState(env: Env): Promise<DailyQuotaState> {
   }
   const cfNeurons = Math.max(memDailyNeurons.get(utcDate) ?? 0, d1CfNeurons + kvLegacy);
   const groqSec = Math.max(memGroqAudioSec.get(utcDate) ?? 0, d1GroqSec);
+  const azureMonthlySec = Math.max(memAzureMonthlyAudioSec.get(utcMonth) ?? 0, d1AzureMonthlySec);
+  const openRouterReqs = Math.max(memOpenRouterDailyReqs.get(utcDate) ?? 0, d1OpenRouterReqs);
 
   memDailyNeurons.set(utcDate, cfNeurons);
   memGroqAudioSec.set(utcDate, groqSec);
+  memAzureMonthlyAudioSec.set(utcMonth, azureMonthlySec);
+  memOpenRouterDailyReqs.set(utcDate, openRouterReqs);
 
   return {
     cloudflareNeuronsUsed: Math.round(cfNeurons * 100) / 100,
     groqAudioSecUsed: Math.round(groqSec * 100) / 100,
+    azureMonthlyAudioSecUsed: Math.round(azureMonthlySec * 100) / 100,
+    openRouterDailyReqs: openRouterReqs,
     totalRequestsToday: totalReqs,
     totalAudioSecToday: Math.round(totalAudio * 100) / 100,
   };
@@ -106,6 +130,7 @@ export async function recordProviderUsage(
   isError: boolean,
 ): Promise<void> {
   const utcDate = todayUtcKey();
+  const utcMonth = utcDate.slice(0, 7);
   const nowIso = new Date().toISOString();
 
   if (provider === "cloudflare_workers_ai" && neuronsEstimated > 0) {
@@ -115,6 +140,13 @@ export async function recordProviderUsage(
   if (provider === "groq_speech_api" && audioSeconds > 0) {
     const next = Math.round(((memGroqAudioSec.get(utcDate) ?? 0) + audioSeconds) * 100) / 100;
     memGroqAudioSec.set(utcDate, next);
+  }
+  if (provider === "azure_speech_f0" && audioSeconds > 0) {
+    const next = Math.round(((memAzureMonthlyAudioSec.get(utcMonth) ?? 0) + audioSeconds) * 100) / 100;
+    memAzureMonthlyAudioSec.set(utcMonth, next);
+  }
+  if (provider === "openrouter_free_text" && !isError) {
+    memOpenRouterDailyReqs.set(utcDate, (memOpenRouterDailyReqs.get(utcDate) ?? 0) + 1);
   }
 
   if (env.DB) {

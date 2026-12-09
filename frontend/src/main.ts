@@ -50,7 +50,14 @@ import {
   type DeviceTier,
   type NativePickedMedia,
 } from "./api";
-import { hasCloudAiConsent, setCloudAiConsent } from "./engine/cloudAiClient";
+import {
+  clearSessionByokKeys,
+  getActiveByokProviderNames,
+  getSessionByokKeys,
+  hasCloudAiConsent,
+  setCloudAiConsent,
+  setSessionByokKeys,
+} from "./engine/cloudAiClient";
 import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
 import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMediaFile } from "./engine/nativeAndroidBridge";
 import { renderLiveCaptionOverlay } from "./overlay";
@@ -860,6 +867,63 @@ class BayanVideoStudio {
     this.exportDirForm.addEventListener("submit", (e) => {
       e.preventDefault();
       void this.handleSaveExportDir();
+    });
+
+    this.initByokSettingsUi();
+  }
+
+  private initByokSettingsUi(): void {
+    const form = document.getElementById("byok-form") as HTMLFormElement | null;
+    const clearBtn = document.getElementById("byok-clear-btn") as HTMLButtonElement | null;
+    const badge = document.getElementById("byok-status-badge") as HTMLElement | null;
+    const groqInput = document.getElementById("byok-groq-key") as HTMLInputElement | null;
+    const azureKeyInput = document.getElementById("byok-azure-key") as HTMLInputElement | null;
+    const azureRegInput = document.getElementById("byok-azure-region") as HTMLInputElement | null;
+    const geminiInput = document.getElementById("byok-gemini-key") as HTMLInputElement | null;
+    const geminiConsent = document.getElementById("byok-gemini-consent") as HTMLInputElement | null;
+    const orInput = document.getElementById("byok-openrouter-key") as HTMLInputElement | null;
+    const orConsent = document.getElementById("byok-openrouter-consent") as HTMLInputElement | null;
+    if (!form || !badge) return;
+
+    const syncUi = () => {
+      const k = getSessionByokKeys();
+      if (groqInput) groqInput.value = k.groqApiKey || "";
+      if (azureKeyInput) azureKeyInput.value = k.azureSpeechKey || "";
+      if (azureRegInput) azureRegInput.value = k.azureSpeechRegion || "";
+      if (geminiInput) geminiInput.value = k.geminiApiKey || "";
+      if (geminiConsent) geminiConsent.checked = Boolean(k.allowGeminiFreeConsent);
+      if (orInput) orInput.value = k.openRouterApiKey || "";
+      if (orConsent) orConsent.checked = Boolean(k.allowOpenRouterFreeConsent);
+      const active = getActiveByokProviderNames();
+      badge.textContent = active.length ? `Session BYOK: ${active.join(", ")}` : "Shared Free Mode";
+    };
+
+    syncUi();
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      setSessionByokKeys({
+        groqApiKey: groqInput?.value,
+        azureSpeechKey: azureKeyInput?.value,
+        azureSpeechRegion: azureRegInput?.value,
+        geminiApiKey: geminiInput?.value,
+        allowGeminiFreeConsent: Boolean(geminiConsent?.checked),
+        openRouterApiKey: orInput?.value,
+        allowOpenRouterFreeConsent: Boolean(orConsent?.checked),
+      });
+      syncUi();
+      const active = getActiveByokProviderNames();
+      this.showToast(
+        active.length
+          ? `Personal session keys active (${active.join(", ")}). Stored in this tab only — never saved on server.`
+          : "No personal keys active; using Bayan Studio shared free Cloud AI.",
+      );
+    });
+
+    clearBtn?.addEventListener("click", () => {
+      clearSessionByokKeys();
+      syncUi();
+      this.showToast("Cleared all personal session keys. Reverted to shared free Cloud AI.");
     });
   }
 

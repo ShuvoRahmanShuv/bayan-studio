@@ -1,24 +1,28 @@
 /**
- * Bayan Studio v6 — Optional Opt-In Google Gemini Free-Tier Text Translation Provider
+ * Bayan Studio v6 — Optional Opt-In Google Gemini 3.5 Transcribe & Flash-Lite Provider
  *
  * STRICT PRIVACY GUARDRAIL:
  * Google's Gemini API Free Tier terms permit Google to review submitted content and use it to
  * improve/train Google products (outside EEA/UK). Therefore:
- * 1. NEVER sends user audio to Gemini Free Tier.
- * 2. NEVER selected by default.
- * 3. Eligible ONLY for text-only contextual subtitle translation when BOTH:
- *    - Server-side `GEMINI_API_KEY` secret is configured, AND
- *    - Client explicitly passes `allowGeminiFreeTierConsent === true`.
+ * 1. NEVER enabled by default for private audio or subtitle text.
+ * 2. Audio transcription (`gemini-3.5-transcribe`) AND contextual translation (`gemini-3.5-flash-lite`)
+ *    are eligible ONLY when BOTH:
+ *    - An API key is available (server `GEMINI_API_KEY` or user's session-only BYOK key), AND
+ *    - Client explicitly supplies `allowGeminiFreeTierConsent === true` acknowledging Google Free Tier terms.
  */
 
 import {
+  type AsrRequest,
+  type AsrResult,
   type Env,
   type ProviderHealthSnapshot,
   type TextTranslateRequest,
   type TextTranslateResult,
   buildTranslationSystemPrompt,
   extractJsonArray,
+  normalizeLangShort,
   parseNumberedLines,
+  uint8ToBase64,
 } from "./types";
 
 let geminiCooldownUntilMs = 0;
@@ -28,84 +32,209 @@ export function getGeminiHealth(env: Env): ProviderHealthSnapshot {
   const inCooldown = geminiCooldownUntilMs > Date.now();
   return {
     id: "google_gemini_free_consented",
-    display_name: "Google Gemini Free (Opt-In Text Only)",
+    display_name: "Google Gemini 3.5 Transcribe & Flash-Lite (Opt-In Consent Required)",
     configured,
-    live_active: false, // Never active by default; opt-in only per request
+    live_active: false, // Never active by default; requires explicit training-data consent per request
     status: !configured ? "standby_unconfigured" : inCooldown ? "cooldown" : "opt_in_only",
     capabilities: {
-      asr: false, // Intentionally disabled on free tier to protect user audio privacy
+      asr: true, // Strictly gated on explicit user consent (gemini-3.5-transcribe)
       direct_speech_to_english: false,
-      contextual_text_translation: true,
-      word_timestamps: false,
+      contextual_text_translation: true, // gemini-3.5-flash-lite
+      word_timestamps: true, // Experimental word timestamps & diarization on gemini-3.5-transcribe
     },
     models: {
-      text_translation: ["gemini-2.5-flash"],
+      asr: ["gemini-3.5-transcribe"],
+      text_translation: ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"],
     },
     privacy: {
       zero_data_retention: false,
       trains_on_free_tier_data: true,
       requires_training_consent: true,
       policy_summary:
-        "Google Gemini Free Tier may use inputs/outputs to improve Google products outside EEA/UK. Audio is NEVER sent; text translation requires explicit user opt-in.",
+        "Google Gemini Free Tier may review and use inputs/outputs to improve Google products outside EEA/UK. Never used automatically — requires explicit informed user consent or personal Paid-tier BYOK key.",
     },
     limits: {
-      max_upload_bytes: 0,
-      free_quota_summary: "Free per-project RPM/TPM/RPD limits resetting midnight PT (text translation opt-in only).",
+      max_upload_bytes: 18 * 1024 * 1024,
+      free_quota_summary:
+        "Dynamic project-specific RPM/TPM/RPD free limits in Google AI Studio (reset midnight PT); unary audio up to 30 min with word timestamps/diarization.",
     },
     cooldown_until_iso: inCooldown ? new Date(geminiCooldownUntilMs).toISOString() : null,
   };
 }
 
-export function isGeminiConsentedEligible(env: Env, req: TextTranslateRequest): boolean {
-  return Boolean(env.GEMINI_API_KEY) && req.allowGeminiFreeTierConsent === true && Date.now() >= geminiCooldownUntilMs;
+export function isGeminiConsentedEligible(
+  env: Env,
+  allowConsent: boolean | undefined,
+  byokKey?: string,
+): boolean {
+  const key = byokKey || env.GEMINI_API_KEY;
+  if (!key) return false;
+  if (allowConsent !== true) return false;
+  if (!byokKey && Date.now() < geminiCooldownUntilMs) return false;
+  return true;
 }
 
-export async function runGeminiConsentedTextTranslation(env: Env, req: TextTranslateRequest): Promise<TextTranslateResult> {
-  if (!isGeminiConsentedEligible(env, req)) {
+/**
+ * Consented Speech Recognition via `gemini-3.5-transcribe` (85+ languages, word timestamps, diarization).
+ * NEVER invoked unless `allowConsent === true`.
+ */
+export async function runGeminiConsentedTranscribe(
+  env: Env,
+  req: AsrRequest,
+  allowConsent: boolean,
+  byokKey?: string,
+): Promise<AsrResult> {
+  if (!isGeminiConsentedEligible(env, allowConsent, byokKey)) {
     throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
   }
-  const apiKey = env.GEMINI_API_KEY!;
-  const model = "gemini-2.5-flash";
+  const apiKey = byokKey || env.GEMINI_API_KEY!;
+  const model = "gemini-3.5-transcribe";
+  const t0 = Date.now();
+  const audioB64 = uint8ToBase64(req.audioBytes);
+  const langPrompt =
+    req.sourceLanguage && req.sourceLanguage !== "auto"
+      ? `Transcribe this spoken ${req.sourceLanguage} audio accurately in its original native script (never transliterate Bengali to Devanagari or Urdu to Hindi). Return JSON: {"detected_language":"xx","segments":[{"start":0.0,"end":3.5,"text":"..."}]}.`
+      : `Detect the spoken language and transcribe accurately in its original native script. Return JSON: {"detected_language":"xx","segments":[{"start":0.0,"end":3.5,"text":"..."}]}.`;
+
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: langPrompt },
+              {
+                inlineData: {
+                  mimeType: req.mimeType || "audio/wav",
+                  data: audioB64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0,
+          responseMimeType: "application/json",
+        },
+      }),
+    },
+  );
+
+  if (!resp.ok) {
+    if (resp.status === 429 && !byokKey) {
+      const retrySec = Number(resp.headers.get("retry-after") || "60") || 60;
+      geminiCooldownUntilMs = Date.now() + retrySec * 1000;
+    }
+    const errTxt = await resp.text().catch(() => "");
+    throw new Error(`GEMINI_TRANSCRIBE_${resp.status}: ${errTxt.slice(0, 180)}`);
+  }
+
+  const data = (await resp.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+  const parsed = JSON.parse(raw.replace(/```json\s*|```/gi, "")) as {
+    detected_language?: string;
+    segments?: Array<{ start?: number; end?: number; text?: string }>;
+  };
+
+  const segs = (parsed.segments || [])
+    .filter((s) => typeof s.text === "string" && s.text.trim())
+    .map((s) => {
+      const s0 = Number((s.start ?? 0).toFixed(3));
+      const e0 = Math.max(s0 + 0.3, Number((s.end ?? s0 + 2).toFixed(3)));
+      return { start: s0, end: e0, text: (s.text || "").trim(), words: [] };
+    });
+
+  return {
+    provider: "google_gemini_free_consented",
+    model,
+    detectedLanguage: normalizeLangShort(parsed.detected_language || req.whisperLang || "ar"),
+    durationSec: Math.max(req.declaredDurationSec || 1, segs.length ? segs[segs.length - 1].end : 1),
+    segments: segs,
+    latencyMs: Date.now() - t0,
+    estNeurons: 0,
+    byokUsed: Boolean(byokKey),
+  };
+}
+
+/**
+ * Consented Contextual Subtitle Translation via `gemini-3.5-flash-lite` (fallback `gemini-2.5-flash-lite`).
+ * NEVER invoked unless `req.allowGeminiFreeTierConsent === true`.
+ */
+export async function runGeminiConsentedTextTranslation(
+  env: Env,
+  req: TextTranslateRequest,
+  byokKey?: string,
+): Promise<TextTranslateResult> {
+  if (!isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent, byokKey)) {
+    throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
+  }
+  const apiKey = byokKey || env.GEMINI_API_KEY!;
+  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
   const t0 = Date.now();
   const resultMap = new Map<number, string>();
   const batchSize = 20;
+  let usedModel = models[0];
 
   for (let i = 0; i < req.cues.length; i += batchSize) {
     const batch = req.cues.slice(i, i + batchSize);
     const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, req.targetLanguage, req.glossary);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
 
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPayload }] }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: "application/json",
+    let content = "";
+    let lastErr: Error | null = null;
+    for (const m of models) {
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: "user", parts: [{ text: userPayload }] }],
+              generationConfig: {
+                temperature: 0.1,
+                responseMimeType: "application/json",
+              },
+            }),
           },
-        }),
-      },
-    );
-
-    if (!resp.ok) {
-      if (resp.status === 429) {
-        const retrySec = Number(resp.headers.get("retry-after") || "60") || 60;
-        geminiCooldownUntilMs = Date.now() + retrySec * 1000;
+        );
+        if (!resp.ok) {
+          if (resp.status === 429 && !byokKey) {
+            const retrySec = Number(resp.headers.get("retry-after") || "60") || 60;
+            geminiCooldownUntilMs = Date.now() + retrySec * 1000;
+          }
+          lastErr = new Error(`GEMINI_${resp.status}`);
+          continue;
+        }
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        content = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        usedModel = m;
+        if (content) {
+          lastErr = null;
+          break;
+        }
+      } catch (e) {
+        lastErr = e instanceof Error ? e : new Error(String(e));
       }
-      throw new Error(`GEMINI_${resp.status}`);
     }
 
-    const data = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const content = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+    if (lastErr && !content) throw lastErr;
+
     const parsed = extractJsonArray(content);
     if (parsed) {
       for (const item of parsed) {
@@ -124,10 +253,11 @@ export async function runGeminiConsentedTextTranslation(env: Env, req: TextTrans
 
   return {
     provider: "google_gemini_free_consented",
-    modelUsed: model,
+    modelUsed: usedModel,
     translations: resultMap,
     latencyMs: Date.now() - t0,
     estNeurons: 0,
     fallbackUsed: false,
+    byokUsed: Boolean(byokKey),
   };
 }

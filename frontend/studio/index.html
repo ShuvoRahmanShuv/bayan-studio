@@ -774,6 +774,44 @@
                 </p>
               </div>
 
+              <details class="privacy-box" id="byok-settings-card">
+                <summary style="cursor: pointer; font-weight: 600">
+                  Optional: Personal API Keys (Bring Your Own Key — Not Required)
+                  <span id="byok-status-badge" class="mono-badge" style="margin-left: 0.5rem">Shared Free Mode</span>
+                </summary>
+                <p class="section-caption" style="margin-top: 0.65rem">
+                  Completely optional — normal users never need API keys. If you already hold your own free Groq,
+                  Azure Speech F0, Gemini, or OpenRouter key, you may use it for this browser tab only
+                  (<code>sessionStorage</code>). Keys are <strong>never saved to disk or logged on Bayan Studio servers</strong>;
+                  your own provider quotas and data privacy policies apply.
+                </p>
+                <form id="byok-form" class="glossary-form" style="margin-top: 0.75rem" autocomplete="off">
+                  <input type="password" id="byok-groq-key" class="text-input" placeholder="Groq API Key (optional — gsk_…)" autocomplete="off" />
+                  <input type="password" id="byok-azure-key" class="text-input" placeholder="Azure Speech F0 Key (optional — <=60s WAV)" autocomplete="off" />
+                  <input type="text" id="byok-azure-region" class="text-input" placeholder="Azure Region (e.g. eastus, westeurope)" autocomplete="off" />
+                  <input type="password" id="byok-gemini-key" class="text-input" placeholder="Google Gemini API Key (optional)" autocomplete="off" />
+                  <label class="consent-label" style="font-size: 0.82rem; margin: 0.2rem 0">
+                    <input type="checkbox" id="byok-gemini-consent" />
+                    <span>
+                      I acknowledge Google Gemini Free Tier terms (Google may review/use free-tier inputs to improve
+                      products outside EEA/UK) and explicitly opt in for non-sensitive content.
+                    </span>
+                  </label>
+                  <input type="password" id="byok-openrouter-key" class="text-input" placeholder="OpenRouter API Key (optional — text translation only)" autocomplete="off" />
+                  <label class="consent-label" style="font-size: 0.82rem; margin: 0.2rem 0">
+                    <input type="checkbox" id="byok-openrouter-consent" />
+                    <span>
+                      Allow opt-in OpenRouter <code>:free</code> text-only fallback (50 req/day cap; community endpoints
+                      may log prompts; audio is never sent).
+                    </span>
+                  </label>
+                  <div class="dist-links-row" style="margin-top: 0.4rem">
+                    <button type="submit" class="btn btn-primary btn-sm">Save for This Session Only</button>
+                    <button type="button" id="byok-clear-btn" class="btn btn-ghost btn-sm">Clear Session Keys</button>
+                  </div>
+                </form>
+              </details>
+
               <div class="privacy-box">
                 <h3>Free Multi-Platform Apps (PWA · Windows · Android)</h3>
                 <p class="section-caption">
@@ -812,14 +850,15 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v6.0.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">MIT · Free Full-Stack Cloud &amp; Local AI · $0 Forever</span>
+                    <h3 style="margin: 0">About Bayan Studio v6.1.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">MIT · Multi-Provider Free Cloud AI + Optional BYOK · $0 Forever</span>
                   </div>
                 </div>
                 <p>
                   Independent multilingual video captioning &amp; translation platform powered by Cloudflare Pages,
-                  Workers, D1, modular Cloud AI routing (Cloudflare Workers AI / optional Groq), AndroidX Media3,
-                  WebCodecs H.264, and optional local Whisper + NLLB-200 on desktop.
+                  Workers, D1, modular 5-provider Cloud AI routing (Groq, Cloudflare Workers AI, Azure Speech F0,
+                  opt-in Gemini 3.5 / OpenRouter Free, plus session-only BYOK), AndroidX Media3, WebCodecs H.264,
+                  and optional local Whisper + NLLB-200 on desktop.
                 </p>
               </div>
             </div>
