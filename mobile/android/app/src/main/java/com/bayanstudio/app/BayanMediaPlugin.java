@@ -576,6 +576,7 @@ public class BayanMediaPlugin extends Plugin {
         double offsetSec = call.getDouble("offsetSec", 0.0);
         double durationSec = call.getDouble("durationSec", 10.0);
         String glossaryJson = call.getString("glossaryJson", "");
+        JSObject extraHeaders = call.getObject("extraHeaders");
 
         if (filePath == null || endpointUrl == null) {
             call.reject("Missing chunk filePath or endpointUrl");
@@ -604,6 +605,18 @@ public class BayanMediaPlugin extends Plugin {
                 conn.setRequestProperty("X-Bayan-Session", sessionId);
                 conn.setRequestProperty("X-Bayan-Job-Id", jobId);
                 conn.setRequestProperty("X-Bayan-Chunk-Index", String.valueOf(chunkIndex));
+                if (extraHeaders != null) {
+                    java.util.Iterator<String> keys = extraHeaders.keys();
+                    while (keys.hasNext()) {
+                        String hk = keys.next();
+                        if (hk != null && hk.startsWith("X-Bayan-")) {
+                            String hv = extraHeaders.optString(hk, "");
+                            if (!hv.isEmpty() && hv.length() <= 256) {
+                                conn.setRequestProperty(hk, hv);
+                            }
+                        }
+                    }
+                }
 
                 try (DataOutputStream out = new DataOutputStream(conn.getOutputStream())) {
                     writeFormField(out, boundary, "source_language", sourceLanguage);
@@ -634,8 +647,10 @@ public class BayanMediaPlugin extends Plugin {
                 InputStream respStream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
                 String body = readStreamUtf8(respStream);
 
-                // Delete temp chunk file immediately if inside bayan_chunks cache
-                if (chunkFile.getParentFile() != null && "bayan_chunks".equals(chunkFile.getParentFile().getName())) {
+                // Delete temp chunk file only after a 2xx success so transient 5xx retries still find the chunk on disk
+                if (status >= 200 && status < 300
+                        && chunkFile.getParentFile() != null
+                        && "bayan_chunks".equals(chunkFile.getParentFile().getName())) {
                     chunkFile.delete();
                 }
 

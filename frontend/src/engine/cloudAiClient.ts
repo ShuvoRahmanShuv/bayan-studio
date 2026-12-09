@@ -536,6 +536,7 @@ export async function runCloudAiPipeline(opts: {
               offsetSec: ch.offsetSec,
               durationSec: ch.durationSec,
               glossaryJson,
+              extraHeaders: buildByokRequestHeaders(),
             });
             if (r.statusCode >= 200 && r.statusCode < 300) {
               resp = r;

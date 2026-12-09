@@ -346,8 +346,8 @@ export async function browserSetOfflineMode(offlineMode: boolean): Promise<Offli
   return {
     offline_mode: offlineMode,
     privacy_notice: offlineMode
-      ? "Strict Offline Lock active: zero outbound requests permitted. Cached models and app shell run 100% offline."
-      : "On-device AI mode: videos never leave your device. Only one-time model weights are fetched from Hugging Face Hub and cached locally.",
+      ? "Strict Offline Lock active: zero outbound requests permitted. Cached local desktop models and app shell run 100% offline."
+      : "Online mode active: original video files and MP4 rendering stay local on your device. Cloud AI sends only compact extracted audio chunks (<=60 s) with Zero Data Retention; Desktop Local Mode fetches cached ONNX weights once.",
   };
 }
 
@@ -631,12 +631,14 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
     }
     if (err instanceof CloudQuotaError) {
       const caps = await getDeviceCaps();
-      const desktopHint = !caps.isLowRamDevice ? " Local desktop fallback is available in Settings → AI Engine." : "";
+      const desktopHint = !caps.isLowRamDevice
+        ? " Switch to Desktop Local Mode or add a personal session key in Settings."
+        : " You can also add an optional personal API key for this session in Settings.";
       const resetNote = err.resetsAtUtc ? ` Resets at ${err.resetsAtUtc.replace("T", " ").slice(0, 16)} UTC.` : "";
       await updateJob({
         status: "failed",
         stage_message: "Daily free capacity exhausted · Retry later",
-        error_message: `${err.message}${resetNote}${desktopHint} No charges apply.`,
+        error_message: `${err.message}${resetNote}${desktopHint} Zero charges apply — no paid fallback exists.`,
       });
       return;
     }
