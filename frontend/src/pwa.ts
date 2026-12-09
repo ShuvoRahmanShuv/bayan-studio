@@ -39,9 +39,12 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
       (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
     ) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-          /* Non-fatal if SW unavailable in embedded view */
-        });
+        navigator.serviceWorker
+          .register("/sw.js", { scope: "/" })
+          .then((reg) => reg.update().catch(() => undefined))
+          .catch(() => {
+            /* Non-fatal if SW unavailable in embedded view */
+          });
       });
     }
   }
@@ -69,7 +72,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
         if (!active) {
           // Check Cache API directly in case SW just installed
           if (typeof caches !== "undefined") {
-            const c = await caches.open("bayan-studio-shell-v5.1");
+            const c = await caches.open("bayan-studio-shell-v5.2");
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };
           }
