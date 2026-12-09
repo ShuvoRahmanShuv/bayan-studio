@@ -1,0 +1,22 @@
+{
+  "appId": "com.bayanstudio.app",
+  "appName": "Bayan Studio",
+  "webDir": "../frontend/dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#090D16",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#090D16",
+      "showSpinner": false
+    }
+  }
+}

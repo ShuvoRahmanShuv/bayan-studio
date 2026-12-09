@@ -1,0 +1,169 @@
+import type { GlossaryEntry } from "../types";
+
+export interface BuiltinGlossaryRule {
+  sourcePattern: RegExp;
+  englishPatterns: RegExp[];
+  canonical: string;
+}
+
+const DEFAULT_SCHOLARLY_RULES: BuiltinGlossaryRule[] = [
+  {
+    sourcePattern: /الإمام\s+ابن\s+ت[يمن]+ية/,
+    englishPatterns: [
+      /\b(?:the\s+)?(?:imam|al[- ]?imam),?\s+(?:the\s+)?(?:son\s+of\s+)?(?:ibn\s+)?t[aeiye]{1,3}[mn]+[aeiy]{1,3}a*h?\b/gi,
+      /\bthe\s+imam\s+the\s+son\s+of\s+t[aeiye]{1,3}[mn]+[aeiy]{1,3}a*h?\b/gi,
+    ],
+    canonical: "Imam Ibn Taymiyyah",
+  },
+  {
+    sourcePattern: /ابن\s+ت[يمن]+ية/,
+    englishPatterns: [
+      /\b(?:the\s+)?son\s+of\s+t[aeiye]{1,3}[mn]+[aeiy]{1,3}a*h?\b/gi,
+      /\bibn\s+t[aeiye]{1,3}[mn]+[aeiy]{1,3}a*h?\b/gi,
+    ],
+    canonical: "Ibn Taymiyyah",
+  },
+  {
+    sourcePattern: /حران/,
+    englishPatterns: [/\b(?:haran|harran|horan)\b/gi],
+    canonical: "Harran",
+  },
+  {
+    sourcePattern: /القرآن\s+الكريم/,
+    englishPatterns: [
+      /\bthe\s+(?:holy|noble|glorious)?\s*(?:qur'?an|koran|kuran)\b/gi,
+    ],
+    canonical: "the Noble Qur'an",
+  },
+  {
+    sourcePattern: /القرآن/,
+    englishPatterns: [/\b(?:koran|kuran|quran)\b/gi],
+    canonical: "Qur'an",
+  },
+  {
+    sourcePattern: /رسول\s+الله/,
+    englishPatterns: [/\b(?:the\s+)?messenger\s+of\s+(?:god|allah)\b/gi],
+    canonical: "the Messenger of Allah",
+  },
+  {
+    sourcePattern: /النبي\s+محمد/,
+    englishPatterns: [/\b(?:the\s+)?prophet\s+m[ou]ham+ad\b/gi],
+    canonical: "Prophet Muhammad",
+  },
+  {
+    sourcePattern: /صحيح\s+البخاري/,
+    englishPatterns: [/\bsahih\s+(?:al[- ]?)?bukhari\b/gi],
+    canonical: "Sahih al-Bukhari",
+  },
+  {
+    sourcePattern: /صحيح\s+مسلم/,
+    englishPatterns: [/\bsahih\s+muslim\b/gi],
+    canonical: "Sahih Muslim",
+  },
+  {
+    sourcePattern: /السلف\s+الصالح/,
+    englishPatterns: [/\b(?:the\s+)?righteous\s+(?:predecessors|ancestors|salaf)\b/gi],
+    canonical: "the Righteous Predecessors (Salaf)",
+  },
+];
+
+const HIJRI_YEAR_MISRENDER_RE =
+  /\b(\d{1,4})(?:st|nd|rd|th)?,?\s*(?:(?:A\.?D\.?|B\.?C\.?E?\.?)\s*(?:to\s+(?:im)?migrate|for\s+(?:im)?migration)?|for\s+immigration|of\s+immigration|to\s+immigration|for\s+migration|of\s+migration|to\s+the\s+migration|to\s+(?:im)?migrate|for\s+migrating|to\s+hijra|for\s+hijra)\b/gi;
+
+const STANDALONE_HIJRI_RE =
+  /^\s*(?:for|to|of)\s+(?:the\s+)?(?:immigration|migration|emigration|hijrah?)\.?\s*$/i;
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function applyScholarlyGlossary(
+  sourceText: string,
+  translatedText: string,
+  sourceLang: string,
+  targetLang: string,
+  customEntries: GlossaryEntry[] = [],
+): string {
+  if (!translatedText || !translatedText.trim()) return translatedText;
+  let out = translatedText.trim();
+  const isTargetEn = (targetLang || "en").toLowerCase().startsWith("en");
+  const isSourceAr = (sourceLang || "").toLowerCase().startsWith("ar") || /[\u0600-\u06FF]/.test(sourceText);
+
+  if (isTargetEn && isSourceAr) {
+    for (const rule of DEFAULT_SCHOLARLY_RULES) {
+      if (rule.sourcePattern.test(sourceText)) {
+        for (const pat of rule.englishPatterns) {
+          out = out.replace(pat, rule.canonical);
+        }
+      }
+    }
+
+    if (/للهجرة|هجري|هجرية/.test(sourceText)) {
+      out = out.replace(HIJRI_YEAR_MISRENDER_RE, "$1 AH");
+      if (STANDALONE_HIJRI_RE.test(out)) {
+        out = "AH";
+      }
+      // Also attach AH cleanly if a 3-4 digit year appears without AH
+      const yrMatch = sourceText.match(/\b(\d{3,4})\s*للهجرة/);
+      if (yrMatch) {
+        const yr = yrMatch[1];
+        const bareYearRe = new RegExp(`\\b${yr}\\b(?!\\s*AH\\b)`);
+        if (bareYearRe.test(out)) {
+          out = out.replace(bareYearRe, `${yr} AH`);
+        }
+      }
+    }
+  }
+
+  // Apply user-defined custom glossary entries
+  for (const entry of customEntries) {
+    if (!entry.source_term?.trim() || !entry.target_term?.trim()) continue;
+    const matchesSource =
+      sourceText.toLowerCase().includes(entry.source_term.trim().toLowerCase());
+    if (!matchesSource) continue;
+
+    const aliases = (entry.aliases || "")
+      .split(",")
+      .map((a) => a.trim())
+      .filter(Boolean);
+    for (const alias of aliases) {
+      const re = new RegExp(`\\b${escapeRegex(alias)}\\b`, "gi");
+      out = out.replace(re, entry.target_term.trim());
+    }
+    // Also replace direct source term leak if untranslated
+    const directRe = new RegExp(escapeRegex(entry.source_term.trim()), "gi");
+    out = out.replace(directRe, entry.target_term.trim());
+  }
+
+  // Clean SentencePiece spacing artifacts
+  out = out
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  return out;
+}
+
+export const INITIAL_CUSTOM_GLOSSARY: Omit<GlossaryEntry, "id">[] = [
+  {
+    source_term: "ابن تيمية",
+    target_term: "Ibn Taymiyyah",
+    source_lang: "ar",
+    target_lang: "en",
+    aliases: "son of Timiyah,Ibn Timiya,Ibn Taimiya,Ibn Taymiya",
+  },
+  {
+    source_term: "حران",
+    target_term: "Harran",
+    source_lang: "ar",
+    target_lang: "en",
+    aliases: "Haran,Horan",
+  },
+  {
+    source_term: "القرآن الكريم",
+    target_term: "the Noble Qur'an",
+    source_lang: "ar",
+    target_lang: "en",
+    aliases: "the Holy Koran,the Quran,the Koran",
+  },
+];

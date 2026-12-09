@@ -1,0 +1,40 @@
+# Secrets, credentials & signing keys (NEVER commit)
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+local.properties
+
+# Downloaded open-source AI model weights
+models/
+
+# Python environments & caches
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime user uploads, database, exported proof videos & temporary QA artifacts
+backend/data/
+backend/tests/fixtures_generated/
+exports/*.mp4
+exports/*.webm
+
+# Node, Desktop & Android dependencies and build artifacts
+**/node_modules/
+frontend/dist/
+dist-desktop/
+dist-android/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/.gradle/
+mobile/android/capacitor-cordova-android-plugins/build/
+*.apk
+*.aab
+*.exe
+*.log

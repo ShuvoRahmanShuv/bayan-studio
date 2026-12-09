@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Bayan Studio — AI Video Caption &amp; Subtitle Translation Studio</title>
+    <meta
+      name="description"
+      content="100% free, private on-device AI video captioning, Arabic & multilingual subtitle translation, live timeline editor, and MP4 video export."
+    />
+    <meta name="theme-color" content="#0B1120" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var savedScheme = localStorage.getItem("color-scheme");
+        var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+        if (schemeMeta) {
+          schemeMeta.content = savedScheme === "light" || savedScheme === "dark" ? savedScheme : "light dark";
+        }
+      } catch (_err) {
+        /* Ignore blocked storage; follow OS preference. */
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="studio-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">ب</div>
+          <div>
+            <h1 class="brand-title">Bayan Studio</h1>
+            <p class="brand-subtitle">Local AI Video Caption &amp; Subtitle Translation Editor</p>
+          </div>
+        </div>
+
+        <nav class="main-nav" aria-label="Studio workspace navigation">
+          <button type="button" class="nav-tab active" data-view="home">Home &amp; New Video</button>
+          <button type="button" class="nav-tab" data-view="editor" id="nav-editor-tab">Caption Editor</button>
+          <button type="button" class="nav-tab" data-view="exports">
+            Exports (<span id="nav-exports-count">0</span>)
+          </button>
+          <button type="button" class="nav-tab" data-view="models">
+            AI Models (<span id="models-ready-count">0</span>)
+          </button>
+          <button type="button" class="nav-tab" data-view="settings">Glossary &amp; Settings</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <div id="health-pill" class="status-pill" aria-live="polite">Checking engine...</div>
+          <button
+            type="button"
+            id="runtime-switch-btn"
+            class="btn btn-ghost btn-sm"
+            hidden
+            title="Switch between On-Device Browser AI and Local Native Turbo Engine"
+          >
+            Switch Engine
+          </button>
+          <button
+            type="button"
+            id="pwa-install-btn"
+            class="btn btn-primary btn-sm"
+            hidden
+            title="Install Bayan Studio as an offline app on your device"
+          >
+            Install App
+          </button>
+          <button
+            type="button"
+            id="offline-toggle-btn"
+            class="btn btn-ghost btn-sm"
+            aria-pressed="false"
+            title="Lock Strict Offline Mode (zero network calls, cached models only)"
+          >
+            LOCAL · AUTO-CACHE
+          </button>
+          <button
+            type="button"
+            id="theme-toggle"
+            class="btn btn-ghost btn-sm theme-toggle"
+            aria-label="Toggle color theme"
+          >
+            <span class="theme-label-dark">Dark</span>
+            <span class="theme-label-light">Light</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="studio-main">
+        <!-- VIEW 1: HOME / UPLOAD VIDEO & PROJECTS -->
+        <section id="view-home" class="view-section">
+          <div class="hero-card">
+            <div class="hero-head">
+              <div>
+                <h2 class="hero-title">Upload a video and generate translated subtitles</h2>
+                <p class="hero-desc">
+                  100% local AI pipeline: extract audio, transcribe Arabic or multilingual speech with word timings,
+                  translate into synchronized subtitles, style them live over your video, and export a finished MP4.
+                </p>
+              </div>
+              <span class="privacy-chip">100% On-Device · $0 Forever</span>
+            </div>
+
+            <div class="device-status-strip">
+              <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Device AI performance mode">
+                <button type="button" class="tier-btn" data-tier="lightweight">
+                  <strong>Lightweight</strong>
+                  <span>Weak phones · ~154 MB</span>
+                </button>
+                <button type="button" class="tier-btn active" data-tier="balanced">
+                  <strong>Balanced</strong>
+                  <span>Laptops &amp; phones · ~352 MB</span>
+                </button>
+                <button type="button" class="tier-btn" data-tier="high_accuracy">
+                  <strong>High Accuracy</strong>
+                  <span>WebGPU / Desktop · ~1.4 GB</span>
+                </button>
+              </div>
+              <div class="offline-readiness-pills" aria-live="polite">
+                <span id="offline-pill-shell" class="readiness-pill">App Shell: Checking…</span>
+                <span id="offline-pill-models" class="readiness-pill">AI Models: Checking…</span>
+                <span id="offline-pill-workflow" class="readiness-pill">Offline Workflow: Checking…</span>
+              </div>
+            </div>
+
+            <div id="device-compat-banner" class="compat-banner" hidden role="status"></div>
+
+            <form id="upload-form" class="new-video-grid">
+              <div class="ingest-column">
+                <div
+                  id="dropzone"
+                  class="dropzone"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Choose or drop video or audio file"
+                >
+                  <input
+                    type="file"
+                    id="media-file-input"
+                    class="visually-hidden"
+                    accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,video/*,audio/*"
+                  />
+                  <div class="dropzone-icon" aria-hidden="true">▶</div>
+                  <p class="dropzone-primary" id="dropzone-filename">
+                    Drop a video here (MP4, MOV, MKV, WebM), or click to browse
+                  </p>
+                  <p class="dropzone-hint" id="dropzone-hint">
+                    Supports video and audio up to 250 MB — original video quality preserved for MP4 export
+                  </p>
+                </div>
+
+                <div id="preupload-preview-card" class="preupload-preview" hidden>
+                  <video id="preupload-video" controls muted playsinline hidden></video>
+                  <div id="preupload-meta" class="preupload-meta"></div>
+                </div>
+
+                <details class="mic-disclosure">
+                  <summary>Or record microphone audio locally</summary>
+                  <div class="recorder-inline">
+                    <button type="button" id="record-btn" class="btn btn-secondary btn-sm">Start Recording</button>
+                    <span id="record-timer" class="mono-badge">00:00</span>
+                    <meter id="record-meter" class="level-meter" min="0" max="1" value="0" aria-label="Mic level"></meter>
+                    <span id="record-status" class="recorder-hint">Local MediaRecorder capture</span>
+                  </div>
+                </details>
+              </div>
+
+              <div class="config-column">
+                <div class="options-2col">
+                  <div class="field">
+                    <label for="source-language">Spoken Language / Arabic Dialect</label>
+                    <select id="source-language" class="select-input" name="source_language"></select>
+                  </div>
+                  <div class="field">
+                    <label for="target-language">Subtitle Target Language</label>
+                    <select id="target-language" class="select-input" name="target_language"></select>
+                  </div>
+                </div>
+
+                <div class="options-2col">
+                  <div class="field">
+                    <label for="initial-caption-mode">Subtitle Display Mode</label>
+                    <select id="initial-caption-mode" class="select-input">
+                      <option value="translated" selected>Translated Subtitles Only</option>
+                      <option value="bilingual">Bilingual (Original + Translation)</option>
+                      <option value="original">Original Language Only</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="initial-preset">Initial Caption Style Preset</label>
+                    <select id="initial-preset" class="select-input"></select>
+                  </div>
+                </div>
+
+                <div class="options-2col">
+                  <div class="field">
+                    <label for="whisper-model">Local Speech Model (Whisper int8)</label>
+                    <select id="whisper-model" class="select-input"></select>
+                  </div>
+                  <div class="field">
+                    <label for="translation-provider">Local Translation Engine</label>
+                    <select id="translation-provider" class="select-input"></select>
+                  </div>
+                </div>
+
+                <div class="options-2col">
+                  <div class="field" id="translation-model-field">
+                    <label for="translation-model">NLLB Translation Weights</label>
+                    <select id="translation-model" class="select-input"></select>
+                  </div>
+                  <div class="field" id="asr-provider-field" hidden>
+                    <label for="asr-provider">Speech Provider Extension</label>
+                    <select id="asr-provider" class="select-input"></select>
+                  </div>
+                </div>
+
+                <p id="provider-note" class="provider-note"></p>
+                <div id="form-error" class="inline-alert" role="alert" hidden></div>
+
+                <button type="submit" id="submit-job-btn" class="btn btn-primary btn-lg" disabled>
+                  Generate Video Captions &amp; Open Editor
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="projects-section">
+            <div class="section-head">
+              <div>
+                <h2>Your Video Projects</h2>
+                <p class="section-caption">Click any project to edit captions, customize styling, or render MP4.</p>
+              </div>
+              <div class="projects-tools">
+                <label for="history-search" class="visually-hidden">Search projects</label>
+                <input
+                  type="search"
+                  id="history-search"
+                  class="text-input search-compact"
+                  placeholder="Search videos or captions..."
+                  autocomplete="off"
+                />
+                <span id="history-count" class="count-badge">0</span>
+              </div>
+            </div>
+            <div id="projects-grid" class="projects-grid" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: VIDEO CAPTION EDITOR -->
+        <section id="view-editor" class="view-section" hidden>
+          <div id="editor-empty-state" class="empty-card">
+            <h2>No video project open yet</h2>
+            <p>Upload a video from Home &amp; New Video or open an existing project to start editing captions.</p>
+            <button type="button" id="go-home-from-empty" class="btn btn-primary">Upload a Video</button>
+          </div>
+
+          <div id="editor-workspace" class="editor-workspace" hidden>
+            <div class="editor-topbar">
+              <div class="editor-title-block">
+                <h2 id="active-job-title" class="job-title"></h2>
+                <div id="active-job-meta" class="job-meta-row"></div>
+              </div>
+              <div class="editor-header-actions">
+                <button type="button" id="undo-btn" class="btn btn-ghost btn-sm" disabled title="Undo last caption edit">Undo</button>
+                <button type="button" id="redo-btn" class="btn btn-ghost btn-sm" disabled title="Redo caption edit">Redo</button>
+                <button type="button" id="cancel-job-btn" class="btn btn-danger btn-sm" hidden>Cancel AI</button>
+                <button type="button" id="retry-job-btn" class="btn btn-secondary btn-sm" hidden>Re-generate AI</button>
+                <button type="button" id="delete-job-btn" class="btn btn-ghost btn-sm">Delete Project</button>
+                <button type="button" id="quick-export-mp4-btn" class="btn btn-primary btn-sm">
+                  Export Subtitled MP4
+                </button>
+              </div>
+            </div>
+
+            <div id="progress-panel" class="progress-panel" hidden>
+              <div class="progress-text-row">
+                <span id="progress-stage" aria-live="polite">Processing...</span>
+                <span id="progress-percent" class="mono-badge">0%</span>
+              </div>
+              <progress id="progress-bar" max="100" value="0">0%</progress>
+            </div>
+
+            <div id="job-error-banner" class="inline-alert" role="alert" hidden></div>
+            <div id="uncertainty-summary-banner" class="warn-alert" role="status" hidden></div>
+
+            <div class="editor-split">
+              <!-- LEFT STAGE: VIDEO PREVIEW + INTERACTIVE TIMELINE -->
+              <div class="editor-stage-col">
+                <div class="video-stage-card">
+                  <div id="video-stage" class="video-stage">
+                    <video id="video-player" preload="metadata" playsinline hidden></video>
+                    <audio id="audio-player" controls preload="metadata" hidden></audio>
+                    <div id="audio-canvas-placeholder" class="audio-slate" hidden>
+                      <span class="audio-slate-tag">Audio Project — Export renders 720p Subtitled MP4</span>
+                    </div>
+                    <div id="live-caption-overlay" class="live-caption-overlay" aria-live="off"></div>
+                  </div>
+
+                  <div class="transport-bar">
+                    <div class="transport-group">
+                      <button type="button" id="skip-back-btn" class="btn btn-ghost btn-sm">−5s</button>
+                      <button type="button" id="play-pause-btn" class="btn btn-primary btn-sm">Play</button>
+                      <button type="button" id="skip-fwd-btn" class="btn btn-ghost btn-sm">+5s</button>
+                      <span id="timecode-readout" class="mono-badge">00:00.00 / 00:00.00</span>
+                    </div>
+                    <div class="transport-group">
+                      <label for="playback-rate" class="control-label">Speed</label>
+                      <select id="playback-rate" class="select-input select-sm">
+                        <option value="0.5">0.5×</option>
+                        <option value="0.75">0.75×</option>
+                        <option value="1" selected>1.0×</option>
+                        <option value="1.25">1.25×</option>
+                        <option value="1.5">1.5×</option>
+                        <option value="2">2.0×</option>
+                      </select>
+                      <label for="quick-mode-select" class="control-label">Mode</label>
+                      <select id="quick-mode-select" class="select-input select-sm">
+                        <option value="translated">Translated</option>
+                        <option value="bilingual">Bilingual</option>
+                        <option value="original">Original</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- INTERACTIVE CAPTION TIMELINE -->
+                <div class="timeline-card">
+                  <div class="timeline-toolbar">
+                    <div class="timeline-actions">
+                      <button type="button" id="tl-add-btn" class="btn btn-secondary btn-sm">+ Add Caption</button>
+                      <button type="button" id="tl-split-btn" class="btn btn-ghost btn-sm" disabled>Split at Playhead</button>
+                      <button type="button" id="tl-merge-btn" class="btn btn-ghost btn-sm" disabled>Merge Next</button>
+                      <button type="button" id="tl-delete-btn" class="btn btn-ghost btn-sm" disabled>Delete</button>
+                    </div>
+                    <div class="timeline-zoom">
+                      <label for="timeline-zoom" class="control-label">Zoom</label>
+                      <input type="range" id="timeline-zoom" min="1" max="5" step="0.5" value="1.5" />
+                    </div>
+                  </div>
+                  <div id="timeline-scroll" class="timeline-scroll">
+                    <div id="timeline-track" class="timeline-track" role="region" aria-label="Caption timeline">
+                      <div id="timeline-playhead" class="timeline-playhead"></div>
+                      <div id="timeline-blocks" class="timeline-blocks"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- RIGHT INSPECTOR: CAPTIONS | STYLE & PRESETS | EXPORT VIDEO -->
+              <aside class="inspector-col">
+                <div class="inspector-tabs" role="tablist">
+                  <button type="button" class="inspector-tab active" data-inspector="captions" role="tab">Captions</button>
+                  <button type="button" class="inspector-tab" data-inspector="style" role="tab">Style &amp; Presets</button>
+                  <button type="button" class="inspector-tab" data-inspector="export" role="tab">Export Video</button>
+                </div>
+
+                <!-- TAB 1: CAPTIONS LIST & EDITOR -->
+                <div id="inspector-captions" class="inspector-pane">
+                  <div class="captions-filter-bar">
+                    <input
+                      type="search"
+                      id="segment-search"
+                      class="text-input"
+                      placeholder="Filter captions (original or translated)..."
+                      autocomplete="off"
+                    />
+                    <label class="checkbox-field checkbox-compact" id="flagged-only-wrap" for="flagged-only-toggle" hidden>
+                      <input type="checkbox" id="flagged-only-toggle" />
+                      <span>Flagged</span>
+                    </label>
+                    <span id="segment-count-label" class="count-label"></span>
+                  </div>
+
+                  <details class="find-replace-box">
+                    <summary>Search &amp; Replace across captions</summary>
+                    <form id="find-replace-form" class="fr-grid">
+                      <input type="text" id="fr-find" class="text-input" placeholder="Find text..." required />
+                      <input type="text" id="fr-replace" class="text-input" placeholder="Replace with..." />
+                      <select id="fr-track" class="select-input select-sm">
+                        <option value="english">Translated</option>
+                        <option value="original">Original</option>
+                        <option value="both">Both tracks</option>
+                      </select>
+                      <button type="submit" class="btn btn-secondary btn-sm">Replace All</button>
+                    </form>
+                  </details>
+
+                  <div id="segments-container" class="segments-list" aria-live="polite"></div>
+                </div>
+
+                <!-- TAB 2: STYLE & PRESETS -->
+                <div id="inspector-style" class="inspector-pane" hidden>
+                  <div class="style-section">
+                    <h3 class="sub-heading">Platform Presets</h3>
+                    <div id="presets-grid" class="presets-grid"></div>
+                  </div>
+
+                  <div class="style-section">
+                    <h3 class="sub-heading">Customize Appearance (Live Preview &amp; MP4 Burn-In)</h3>
+                    <div class="style-controls-grid">
+                      <div class="field">
+                        <label for="st-caption-mode">Caption Track</label>
+                        <select id="st-caption-mode" class="select-input">
+                          <option value="translated">Translated Only</option>
+                          <option value="bilingual">Bilingual (Original + Translated)</option>
+                          <option value="original">Original Only</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="st-font-family">Font Family</label>
+                        <select id="st-font-family" class="select-input"></select>
+                      </div>
+                      <div class="field">
+                        <label for="st-font-size">Font Size (<span id="st-font-size-val">44</span>px)</label>
+                        <input type="range" id="st-font-size" min="18" max="96" value="44" />
+                      </div>
+                      <div class="field">
+                        <label for="st-font-weight">Font Weight</label>
+                        <select id="st-font-weight" class="select-input">
+                          <option value="bold">Bold</option>
+                          <option value="normal">Regular</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="st-text-color">Text Color</label>
+                        <input type="color" id="st-text-color" value="#FFFFFF" />
+                      </div>
+                      <div class="field">
+                        <label for="st-highlight-color">Active Word Highlight</label>
+                        <input type="color" id="st-highlight-color" value="#FFD43B" />
+                      </div>
+                      <div class="field">
+                        <label for="st-secondary-color">Bilingual Original Color</label>
+                        <input type="color" id="st-secondary-color" value="#E2E8F0" />
+                      </div>
+                      <div class="field">
+                        <label for="st-bg-color">Background Box Color</label>
+                        <input type="color" id="st-bg-color" value="#0B0F17" />
+                      </div>
+                      <div class="field">
+                        <label for="st-bg-opacity">Background Opacity (<span id="st-bg-opacity-val">68</span>%)</label>
+                        <input type="range" id="st-bg-opacity" min="0" max="100" value="68" />
+                      </div>
+                      <div class="field">
+                        <label for="st-outline-color">Outline / Stroke Color</label>
+                        <input type="color" id="st-outline-color" value="#000000" />
+                      </div>
+                      <div class="field">
+                        <label for="st-outline-width">Outline Width (<span id="st-outline-width-val">2.5</span>)</label>
+                        <input type="range" id="st-outline-width" min="0" max="8" step="0.5" value="2.5" />
+                      </div>
+                      <div class="field">
+                        <label for="st-shadow-depth">Shadow Depth (<span id="st-shadow-depth-val">1.5</span>)</label>
+                        <input type="range" id="st-shadow-depth" min="0" max="6" step="0.5" value="1.5" />
+                      </div>
+                      <div class="field">
+                        <label for="st-alignment">Vertical Anchor</label>
+                        <select id="st-alignment" class="select-input">
+                          <option value="bottom">Bottom</option>
+                          <option value="middle">Middle</option>
+                          <option value="top">Top</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="st-pos-y">Vertical Position (<span id="st-pos-y-val">86</span>%)</label>
+                        <input type="range" id="st-pos-y" min="6" max="95" value="86" />
+                      </div>
+                      <div class="field">
+                        <label for="st-max-width">Caption Width (<span id="st-max-width-val">86</span>%)</label>
+                        <input type="range" id="st-max-width" min="48" max="96" value="86" />
+                      </div>
+                      <div class="field">
+                        <label for="st-line-spacing">Line Spacing (<span id="st-line-spacing-val">1.28</span>)</label>
+                        <input type="range" id="st-line-spacing" min="1.0" max="1.9" step="0.05" value="1.28" />
+                      </div>
+                      <div class="field">
+                        <label for="st-max-lines">Max Lines</label>
+                        <select id="st-max-lines" class="select-input">
+                          <option value="1">1 line</option>
+                          <option value="2" selected>2 lines</option>
+                          <option value="3">3 lines</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="st-animation">Caption Animation</label>
+                        <select id="st-animation" class="select-input">
+                          <option value="none">None</option>
+                          <option value="fade">Smooth Fade</option>
+                          <option value="pop">Pop In</option>
+                          <option value="karaoke">Karaoke Active-Word Pop</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <label class="checkbox-field" for="st-active-word">
+                      <input type="checkbox" id="st-active-word" checked />
+                      <span>Highlight active spoken word (preview &amp; burned-in MP4)</span>
+                    </label>
+                  </div>
+
+                  <form id="save-preset-form" class="save-preset-row">
+                    <input type="text" id="custom-preset-name" class="text-input" placeholder="Save current style as preset..." required />
+                    <button type="submit" class="btn btn-secondary btn-sm">Save Preset</button>
+                  </form>
+                </div>
+
+                <!-- TAB 3: EXPORT VIDEO (PRIMARY OUTPUT) -->
+                <div id="inspector-export" class="inspector-pane" hidden>
+                  <div class="export-hero">
+                    <h3 class="sub-heading">Render Finished Subtitled Video (MP4)</h3>
+                    <p class="section-caption">
+                      Burns your styled captions directly into MP4 via FFmpeg + libass (HarfBuzz Arabic RTL shaping).
+                    </p>
+
+                    <div class="style-controls-grid">
+                      <div class="field">
+                        <label for="exp-resolution">Resolution</label>
+                        <select id="exp-resolution" class="select-input">
+                          <option value="original">Original Resolution (Preserve Aspect)</option>
+                          <option value="1080p">1080p Full HD</option>
+                          <option value="720p">720p HD (Fast)</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="exp-encoder">Video Encoder</label>
+                        <select id="exp-encoder" class="select-input">
+                          <option value="auto">Auto (Intel Quick Sync QSV → CPU fallback)</option>
+                          <option value="qsv">Intel Quick Sync (h264_qsv)</option>
+                          <option value="cpu">CPU High-Compatibility (libx264)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="export-checks">
+                      <label class="checkbox-field" for="exp-burn-in">
+                        <input type="checkbox" id="exp-burn-in" checked />
+                        <span>Burn subtitles permanently into video (recommended for YouTube/TikTok/Reels)</span>
+                      </label>
+                      <label class="checkbox-field" for="exp-soft-sub">
+                        <input type="checkbox" id="exp-soft-sub" />
+                        <span>Also embed toggleable soft subtitle track (MP4 mov_text)</span>
+                      </label>
+                    </div>
+
+                    <div class="export-meta-line">
+                      <span id="exp-encoder-badge" class="mono-badge">Checking QSV...</span>
+                      <span id="exp-size-estimate" class="mono-badge">Est. size: —</span>
+                    </div>
+
+                    <button type="button" id="render-mp4-btn" class="btn btn-primary btn-lg">
+                      Render &amp; Export Subtitled MP4
+                    </button>
+                  </div>
+
+                  <div class="style-section">
+                    <h3 class="sub-heading">Rendered MP4 Exports (This Video)</h3>
+                    <div id="job-exports-list" class="exports-list" aria-live="polite"></div>
+                  </div>
+
+                  <details class="sidecar-disclosure">
+                    <summary>Optional: Export Subtitle Sidecar Files (ASS / SRT / VTT / TXT)</summary>
+                    <div class="sidecar-row">
+                      <select id="export-track" class="select-input select-sm">
+                        <option value="english">Translated</option>
+                        <option value="bilingual">Bilingual</option>
+                        <option value="original">Original</option>
+                      </select>
+                      <select id="export-format" class="select-input select-sm">
+                        <option value="ass">ASS (Styled)</option>
+                        <option value="srt">SRT</option>
+                        <option value="vtt">VTT</option>
+                        <option value="txt">TXT</option>
+                      </select>
+                      <button type="button" id="download-export-btn" class="btn btn-secondary btn-sm">Download File</button>
+                      <button type="button" id="copy-english-btn" class="btn btn-ghost btn-sm">Copy Text</button>
+                    </div>
+                  </details>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: EXPORT HISTORY -->
+        <section id="view-exports" class="view-section" hidden>
+          <div class="section-head">
+            <div>
+              <h2>Video Export Queue &amp; History</h2>
+              <p class="section-caption" id="export-dir-caption"></p>
+            </div>
+          </div>
+          <div id="all-exports-list" class="exports-list" aria-live="polite"></div>
+        </section>
+
+        <!-- VIEW 4: AI MODELS -->
+        <section id="view-models" class="view-section" hidden>
+          <div class="section-head">
+            <div>
+              <h2>Local AI Models (100% Offline After Download)</h2>
+              <p id="models-storage-path" class="section-caption"></p>
+            </div>
+          </div>
+          <div id="models-page-list" class="models-grid" aria-live="polite"></div>
+        </section>
+
+        <!-- VIEW 5: GLOSSARY & SETTINGS -->
+        <section id="view-settings" class="view-section" hidden>
+          <div class="settings-grid">
+            <div class="settings-card">
+              <h2>Custom Terminology &amp; Scholarly Glossary</h2>
+              <p class="section-caption">
+                Enforces proper names, Hijri dates (AH), and Islamic or technical terminology during local translation.
+              </p>
+              <form id="glossary-form" class="glossary-form">
+                <input type="text" id="gl-source" class="text-input" placeholder="Source term (e.g. ابن القيم)" required />
+                <input type="text" id="gl-target" class="text-input" placeholder="Target term (e.g. Ibn al-Qayyim)" required />
+                <input type="text" id="gl-aliases" class="text-input" placeholder="Mis-translation aliases separated by | (optional)" />
+                <button type="submit" class="btn btn-primary btn-sm">Add Term</button>
+              </form>
+              <div id="glossary-list" class="glossary-list"></div>
+            </div>
+
+            <div class="settings-card">
+              <h2>Output Folder &amp; Privacy</h2>
+              <p class="section-caption">Choose where rendered subtitled MP4 files are saved on your computer.</p>
+              <form id="export-dir-form" class="save-preset-row">
+                <input type="text" id="export-dir-input" class="text-input" required />
+                <button type="submit" class="btn btn-secondary btn-sm">Save Folder</button>
+              </form>
+              <div class="privacy-box">
+                <h3>Zero-Server On-Device Privacy</h3>
+                <p id="privacy-status-text">
+                  All speech recognition, translation, caption styling, and MP4 rendering run directly on your device.
+                  Your videos are never uploaded to any external server.
+                </p>
+              </div>
+
+              <div class="privacy-box">
+                <h3>Free Multi-Platform Apps (PWA · Windows · Android)</h3>
+                <p class="section-caption">
+                  Bayan Studio is 100% free with zero subscriptions or paid APIs. Install it as a PWA on any phone/browser,
+                  or download standalone packages from free GitHub Releases:
+                </p>
+                <div class="dist-links-row">
+                  <button type="button" id="settings-install-pwa-btn" class="btn btn-primary btn-sm" hidden>
+                    Install Web App (PWA)
+                  </button>
+                  <a
+                    id="windows-release-link"
+                    class="btn btn-secondary btn-sm"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style="text-decoration: none"
+                  >
+                    Windows Installer (.exe)
+                  </a>
+                  <a
+                    id="android-release-link"
+                    class="btn btn-secondary btn-sm"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style="text-decoration: none"
+                  >
+                    Android App (.apk)
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="delete-dialog" class="modal-dialog" closedby="any" aria-labelledby="delete-dialog-title">
+      <h1 id="delete-dialog-title" class="dialog-title">Delete this video project?</h1>
+      <p class="dialog-body">
+        This permanently removes the uploaded source video, all edited captions, and any rendered MP4 exports linked to this project.
+      </p>
+      <form method="dialog" class="dialog-actions">
+        <button value="cancel" class="btn btn-secondary" autofocus>Cancel</button>
+        <button value="confirm" class="btn btn-danger">Delete permanently</button>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
