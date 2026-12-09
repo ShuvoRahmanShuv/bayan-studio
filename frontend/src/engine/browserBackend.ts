@@ -57,7 +57,6 @@ import {
   TARGET_LANGUAGES,
 } from "./stylePresets";
 import { buildSubtitleFileContent, computeCps, projectWordTimings } from "./subtitleSync";
-import { renderBurnedInVideoClientSide } from "./videoBurnIn";
 
 let workerInstance: Worker | null = null;
 const mediaObjectUrls = new Map<string, string>();
@@ -86,6 +85,23 @@ function makeId(prefix: string): string {
     return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function formatFriendlyAiError(raw: string): string {
+  const lower = (raw || "").toLowerCase();
+  if (lower.includes("strict offline")) {
+    return raw;
+  }
+  if (lower.includes("failed to fetch") || lower.includes("networkerror") || lower.includes("load failed")) {
+    return "Could not download AI model weights. Check your internet connection and click Retry, or switch to a cached model in AI Models.";
+  }
+  if (lower.includes("out of memory") || lower.includes("oom") || lower.includes("allocation failed") || lower.includes("bad_alloc")) {
+    return "Your device ran low on browser memory for this model size. Switch to Lightweight Mode (~154 MB) in Advanced AI Models and retry.";
+  }
+  if (lower.includes("unable to decode audio") || lower.includes("decodeaudiodata")) {
+    return "This file's audio track could not be decoded by your browser. Try an MP4 (H.264/AAC), WebM, WAV, or MP3 file.";
+  }
+  return raw || "An unexpected on-device AI error occurred. Click Re-generate AI to retry.";
 }
 
 function getWorker(): Worker {
@@ -307,6 +323,16 @@ export async function browserVerifyModel(modelId: string): Promise<ModelStatusIt
   return list.find((m) => m.id === spec.id)!;
 }
 
+export async function browserCancelModelDownload(modelId: string): Promise<void> {
+  const spec = findBrowserModel(modelId);
+  if (workerInstance) {
+    workerInstance.terminate();
+    workerInstance = null;
+  }
+  modelDownloadProgress.delete(spec.id);
+  await clearCachedModel(spec.repo_id);
+}
+
 export async function browserDeleteModel(modelId: string): Promise<void> {
   const spec = findBrowserModel(modelId);
   await clearCachedModel(spec.repo_id);
@@ -404,11 +430,16 @@ export async function browserFetchJob(jobId: string): Promise<JobDetail> {
 }
 
 async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
-  const updateJob = async (patch: Partial<StoredJob>) => {
-    const latest = (await idbGetJob(job.id)) ?? job;
-    const updated: StoredJob = { ...latest, ...patch, updated_at: nowIso() };
-    await idbSaveJob(updated);
-    return updated;
+  let writeChain: Promise<StoredJob> = Promise.resolve(job);
+  const updateJob = (patch: Partial<StoredJob>): Promise<StoredJob> => {
+    const run = async () => {
+      const latest = (await idbGetJob(job.id)) ?? job;
+      const updated: StoredJob = { ...latest, ...patch, updated_at: nowIso() };
+      await idbSaveJob(updated);
+      return updated;
+    };
+    writeChain = writeChain.then(run, run);
+    return writeChain;
   };
 
   try {
@@ -431,17 +462,20 @@ async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
     const reqId = makeId("run");
 
     await new Promise<void>((resolve, reject) => {
+      let jobFinished = false;
       const onMsg = async (ev: MessageEvent) => {
         const d = ev.data;
         if (!d || d.requestId !== reqId) return;
 
         if (d.type === "job_stage") {
+          if (jobFinished) return;
           await updateJob({
             status: d.status,
             progress: d.progress,
             stage_message: d.stage,
           });
         } else if (d.type === "job_cancelled") {
+          jobFinished = true;
           worker.removeEventListener("message", onMsg);
           await updateJob({
             status: "cancelled",
@@ -449,14 +483,17 @@ async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
           });
           resolve();
         } else if (d.type === "job_error") {
+          jobFinished = true;
           worker.removeEventListener("message", onMsg);
+          const friendly = formatFriendlyAiError(d.error || "Unknown AI worker error");
           await updateJob({
             status: "failed",
             stage_message: "On-device processing failed",
-            error_message: d.error || "Unknown AI worker error",
+            error_message: friendly,
           });
-          reject(new Error(d.error || "On-device AI worker error"));
+          reject(new Error(friendly));
         } else if (d.type === "job_done") {
+          jobFinished = true;
           worker.removeEventListener("message", onMsg);
           try {
             const customGlossary = await idbEnsureGlossarySeeded();
@@ -529,11 +566,11 @@ async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
       );
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
     await updateJob({
       status: "failed",
       stage_message: "On-device AI failed",
-      error_message: msg,
+      error_message: formatFriendlyAiError(rawMsg),
     });
   }
 }
@@ -907,9 +944,10 @@ export async function browserCreateVideoExport(
   cancelledExports.delete(expId);
   await idbSaveExport(record);
 
-  // Execute client-side WebCodecs/Canvas burn-in asynchronously so UI progress bar updates smoothly
+  // Execute client-side WebCodecs/Canvas burn-in asynchronously (lazy-loading mp4-muxer on demand)
   void (async () => {
     try {
+      const { renderBurnedInVideoClientSide } = await import("./videoBurnIn");
       const res = await renderBurnedInVideoClientSide({
         mediaBlob: mediaRec.blob,
         mediaKind: job.media_kind,

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,6 +19,7 @@ const MIME_TYPES = {
 };
 
 let mainWindow = null;
+let splashWindow = null;
 let staticServer = null;
 let staticPort = 0;
 let sidecarProc = null;
@@ -47,9 +48,17 @@ function startStaticServer(webRoot) {
           res.end("Forbidden");
           return;
         }
-        const target = fs.existsSync(safePath) && fs.statSync(safePath).isFile()
-          ? safePath
-          : path.join(webRoot, "index.html");
+        let target = path.join(webRoot, "index.html");
+        if (fs.existsSync(safePath)) {
+          const stat = fs.statSync(safePath);
+          if (stat.isFile()) {
+            target = safePath;
+          } else if (stat.isDirectory() && fs.existsSync(path.join(safePath, "index.html"))) {
+            target = path.join(safePath, "index.html");
+          }
+        } else if (cleanUrl.startsWith("/studio") && fs.existsSync(path.join(webRoot, "studio", "index.html"))) {
+          target = path.join(webRoot, "studio", "index.html");
+        }
         const ext = path.extname(target).toLowerCase();
         res.writeHead(200, {
           "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
@@ -132,19 +141,111 @@ async function maybeStartLocalTurboSidecar() {
   }
 }
 
+function createSplashWindow(iconPath) {
+  const splash = new BrowserWindow({
+    width: 440,
+    height: 300,
+    frame: false,
+    resizable: false,
+    movable: true,
+    transparent: false,
+    backgroundColor: "#0A0D14",
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    show: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const splashHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{width:440px;height:300px;background:radial-gradient(70% 60% at 50% 35%,#151F33 0%,#0A0D14 78%);
+      color:#FAF9F6;font-family:'Segoe UI',system-ui,sans-serif;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:14px;border:1px solid rgba(226,190,91,0.28);overflow:hidden;}
+    .title{font-size:22px;font-weight:700;letter-spacing:-0.02em;}
+    .sub{font-family:Consolas,monospace;font-size:11px;color:#E2BE5B;letter-spacing:0.2em;text-transform:uppercase;}
+    .bar{width:190px;height:3px;border-radius:99px;background:rgba(255,255,255,0.12);overflow:hidden;margin-top:8px;}
+    .bar i{display:block;width:45%;height:100%;background:linear-gradient(90deg,#CFA43A,#F0D176);animation:slide 1.2s ease-in-out infinite;}
+    .note{font-size:11.5px;color:#A4ADBE;}
+    @keyframes slide{0%{transform:translateX(-110%);}100%{transform:translateX(260%);}}
+  </style></head><body>
+    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="#131B2B" stroke="#E2BE5B" stroke-opacity="0.38" stroke-width="1.5"/>
+      <rect x="14.5" y="13" width="6.5" height="38" rx="3.25" fill="#FAF9F6"/>
+      <path d="M24.5 13H37.2C43.3 13 47.6 16.4 47.6 21.4C47.6 26.4 43.3 29.8 37.2 29.8H24.5V24.4H36.6C39.5 24.4 41.4 23.2 41.4 21.4C41.4 19.6 39.5 18.4 36.6 18.4H24.5V13Z" fill="#FAF9F6"/>
+      <rect x="27" y="19.8" width="2.4" height="3.2" rx="1.2" fill="#E2BE5B"/>
+      <rect x="31" y="18.8" width="2.4" height="5.2" rx="1.2" fill="#E2BE5B"/>
+      <rect x="35" y="20.1" width="2.4" height="2.6" rx="1.2" fill="#E2BE5B"/>
+      <path d="M24.5 33.4H39.4C46.1 33.4 50.8 37.1 50.8 42.2C50.8 47.3 46.1 51 39.4 51H24.5V45.5H38.8C42.2 45.5 44.4 44.2 44.4 42.2C44.4 40.2 42.2 38.9 38.8 38.9H24.5V33.4Z" fill="#E2BE5B"/>
+      <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#FAF9F6" fill-opacity="0.92"/>
+    </svg>
+    <div class="title">Bayan Studio</div>
+    <div class="sub">Version 5.1 · On-Device AI</div>
+    <div class="bar"><i></i></div>
+    <div class="note">Initializing local studio workspace…</div>
+  </body></html>`;
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`);
+  return splash;
+}
+
+function showAboutDialog() {
+  if (!mainWindow) return;
+  void dialog.showMessageBox(mainWindow, {
+    type: "info",
+    title: "About Bayan Studio",
+    message: "Bayan Studio v5.1.0",
+    detail:
+      "100% Private On-Device AI Video Captioning & Multilingual Subtitle Translation Studio.\n\n" +
+      "• Speech Recognition: Whisper (WebGPU / WASM & Local CTranslate2)\n" +
+      "• Translation: Opus-MT & NLLB-200 + Scholarly Glossary\n" +
+      "• Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4\n" +
+      "• Website: https://bayan-studio.pages.dev\n" +
+      "• License: MIT (Zero Subscriptions · $0 Forever)",
+    buttons: ["OK"],
+  });
+}
+
 async function createMainWindow() {
+  const iconPath = path.join(__dirname, "icon.ico");
+  splashWindow = createSplashWindow(iconPath);
+
   const webRoot = resolveWebRoot();
   const port = await startStaticServer(webRoot);
   await maybeStartLocalTurboSidecar();
 
-  const iconPath = path.join(__dirname, "icon.ico");
+  const menu = Menu.buildFromTemplate([
+    {
+      label: "File",
+      submenu: [{ role: "reload" }, { type: "separator" }, { role: "quit" }],
+    },
+    {
+      label: "Edit",
+      submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }],
+    },
+    {
+      label: "View",
+      submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }],
+    },
+    {
+      label: "Help",
+      submenu: [
+        { label: "Bayan Studio Website", click: () => void shell.openExternal("https://bayan-studio.pages.dev/") },
+        { label: "GitHub Releases", click: () => void shell.openExternal("https://github.com/ShuvoRahmanShuv/bayan-studio/releases") },
+        { type: "separator" },
+        { label: "About Bayan Studio", click: () => showAboutDialog() },
+      ],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
+
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    title: "Bayan Studio — AI Video Caption & Translation Studio",
-    backgroundColor: "#090D16",
+    show: false,
+    title: "Bayan Studio v5.1 — AI Video Caption & Translation Studio",
+    backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -153,6 +254,14 @@ async function createMainWindow() {
       nodeIntegration: false,
       sandbox: false,
     },
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+    mainWindow?.show();
   });
 
   // Allow users to choose destination folder cleanly when downloading MP4s/subtitles
@@ -173,7 +282,8 @@ async function createMainWindow() {
   });
 
   const query = sidecarBaseUrl ? `?sidecar=${encodeURIComponent(sidecarBaseUrl)}` : "";
-  await mainWindow.loadURL(`http://127.0.0.1:${port}/${query}`);
+  const entryRoute = fs.existsSync(path.join(webRoot, "studio", "index.html")) ? "/studio/" : "/";
+  await mainWindow.loadURL(`http://127.0.0.1:${port}${entryRoute}${query}`);
 }
 
 ipcMain.handle("bayan:pick-folder", async () => {

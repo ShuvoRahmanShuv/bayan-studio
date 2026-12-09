@@ -14,6 +14,7 @@ import {
   browserAddGlossaryEntry,
   browserCancelExport,
   browserCancelJob,
+  browserCancelModelDownload,
   browserCreateJob,
   browserCreatePreset,
   browserCreateVideoExport,
@@ -211,6 +212,10 @@ export async function verifyModel(modelId: string): Promise<ModelStatusItem> {
   });
   if (!resp.ok) throw new Error(await parseError(resp));
   return (await resp.json()) as ModelStatusItem;
+}
+
+export async function cancelModelDownload(modelId: string): Promise<void> {
+  if (activeRuntime === "browser") return browserCancelModelDownload(modelId);
 }
 
 export async function deleteModel(modelId: string): Promise<void> {

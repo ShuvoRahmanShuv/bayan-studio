@@ -187,9 +187,10 @@ export function renderCaptionsOnCanvas(
       ctx.translate(-centerX, -(blockTopY + blockH / 2));
     }
 
-    // Translucent background pill / box
-    if (style.bg_opacity > 0.03) {
-      ctx.fillStyle = hexToRgba(style.bg_color, style.bg_opacity);
+    // Translucent background pill / box (supports both 0..100 percent and 0..1 normalized opacity)
+    const normBgOpacity = style.bg_opacity > 1 ? style.bg_opacity / 100 : style.bg_opacity;
+    if (normBgOpacity > 0.03) {
+      ctx.fillStyle = hexToRgba(style.bg_color, normBgOpacity);
       drawRoundedRect(
         ctx,
         centerX - maxLineW / 2 - padX,
@@ -555,9 +556,11 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
         videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
         frame.close();
 
-        // Backpressure guard so memory remains low on mobile & laptops
+        // Backpressure guard & periodic main-thread yield so UI + Cancel remain fluid
         if (videoEncoder.encodeQueueSize > 8) {
           await new Promise((r) => setTimeout(r, 8));
+        } else if (i % 4 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
         }
 
         if (i % 6 === 0 || i === totalFrames - 1) {
@@ -596,6 +599,9 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
           });
           audioEncoder.encode(audioData);
           audioData.close();
+          if ((offset / chunkFrames) % 64 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
         }
         await audioEncoder.flush();
         audioEncoder.close();

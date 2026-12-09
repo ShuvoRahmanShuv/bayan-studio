@@ -3,701 +3,1042 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Bayan Studio — AI Video Caption &amp; Subtitle Translation Studio</title>
+    <title>Bayan Studio — AI Video Captions &amp; Multilingual Translation On Your Device</title>
     <meta
       name="description"
-      content="100% free, private on-device AI video captioning, Arabic & multilingual subtitle translation, live timeline editor, and MP4 video export."
+      content="Turn Arabic and multilingual videos into beautifully styled, perfectly synchronized subtitles with AI. Translate, customize and export finished MP4 videos — all directly on your own device."
     />
-    <meta name="theme-color" content="#0B1120" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Bayan Studio — Your Videos. Every Language. Beautifully Understood." />
+    <meta
+      property="og:description"
+      content="On-device AI video captioning, Arabic & multilingual subtitle translation, live timeline editing, and burned-in MP4 export. Web, Windows & Android — Free Forever."
+    />
+    <meta property="og:url" content="https://bayan-studio.pages.dev/" />
+    <meta property="og:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Bayan Studio — On-Device AI Video Captions &amp; Translation" />
+    <meta name="twitter:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
+
+    <meta name="theme-color" content="#0A0D14" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="preload" as="image" href="/media/hero-poster.jpg" fetchpriority="high" />
     <meta name="color-scheme" content="light dark" />
     <script>
       try {
         var savedScheme = localStorage.getItem("color-scheme");
         var schemeMeta = document.querySelector('meta[name="color-scheme"]');
-        if (schemeMeta) {
-          schemeMeta.content = savedScheme === "light" || savedScheme === "dark" ? savedScheme : "light dark";
+        if (savedScheme === "light" || savedScheme === "dark") {
+          document.documentElement.dataset.theme = savedScheme;
+          if (schemeMeta) schemeMeta.content = savedScheme;
         }
       } catch (_err) {
-        /* Ignore blocked storage; follow OS preference. */
+        /* Follow OS preference when storage is unavailable. */
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body>
-    <div id="app" class="studio-shell">
-      <header class="topbar">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">ب</div>
-          <div>
-            <h1 class="brand-title">Bayan Studio</h1>
-            <p class="brand-subtitle">Local AI Video Caption &amp; Subtitle Translation Editor</p>
-          </div>
-        </div>
+  <body class="landing-page" id="top">
+    <!-- FLOATING TRANSLUCENT PILL NAVIGATION -->
+    <header class="site-header">
+      <nav class="header-pill" aria-label="Primary navigation">
+        <a href="#top" class="brand-link" aria-label="Bayan Studio home">
+          <img src="/brand/bayan-icon-dark.svg" alt="" width="32" height="32" class="brand-icon brand-icon-dark" />
+          <img src="/brand/bayan-icon-light.svg" alt="" width="32" height="32" class="brand-icon brand-icon-light" />
+          <span class="brand-wordmark">
+            <strong>Bayan</strong><em>STUDIO</em>
+          </span>
+        </a>
 
-        <nav class="main-nav" aria-label="Studio workspace navigation">
-          <button type="button" class="nav-tab active" data-view="home">Home &amp; New Video</button>
-          <button type="button" class="nav-tab" data-view="editor" id="nav-editor-tab">Caption Editor</button>
-          <button type="button" class="nav-tab" data-view="exports">
-            Exports (<span id="nav-exports-count">0</span>)
-          </button>
-          <button type="button" class="nav-tab" data-view="models">
-            AI Models (<span id="models-ready-count">0</span>)
-          </button>
-          <button type="button" class="nav-tab" data-view="settings">Glossary &amp; Settings</button>
-        </nav>
+        <ul class="nav-links">
+          <li><a href="#top">Home</a></li>
+          <li><a href="#showreel">Showreel</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#languages">Languages</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
 
-        <div class="topbar-actions">
-          <div id="health-pill" class="status-pill" aria-live="polite">Checking engine...</div>
+        <div class="header-actions">
           <button
             type="button"
-            id="runtime-switch-btn"
-            class="btn btn-ghost btn-sm"
-            hidden
-            title="Switch between On-Device Browser AI and Local Native Turbo Engine"
-          >
-            Switch Engine
-          </button>
-          <button
-            type="button"
-            id="pwa-install-btn"
-            class="btn btn-primary btn-sm"
-            hidden
-            title="Install Bayan Studio as an offline app on your device"
-          >
-            Install App
-          </button>
-          <button
-            type="button"
-            id="offline-toggle-btn"
-            class="btn btn-ghost btn-sm"
-            aria-pressed="false"
-            title="Lock Strict Offline Mode (zero network calls, cached models only)"
-          >
-            LOCAL · AUTO-CACHE
-          </button>
-          <button
-            type="button"
-            id="theme-toggle"
-            class="btn btn-ghost btn-sm theme-toggle"
+            id="landing-theme-toggle"
+            class="icon-btn"
             aria-label="Toggle color theme"
+            title="Switch light or dark theme"
           >
-            <span class="theme-label-dark">Dark</span>
-            <span class="theme-label-light">Light</span>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          </button>
+
+          <a href="/studio/" class="btn btn-primary btn-sm btn-header-launch">Launch Studio</a>
+
+          <button
+            type="button"
+            id="mobile-menu-open"
+            class="icon-btn mobile-menu-btn"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="mobile-nav-drawer"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
           </button>
         </div>
-      </header>
+      </nav>
+    </header>
 
-      <main class="studio-main">
-        <!-- VIEW 1: HOME / UPLOAD VIDEO & PROJECTS -->
-        <section id="view-home" class="view-section">
-          <div class="hero-card">
-            <div class="hero-head">
-              <div>
-                <h2 class="hero-title">Upload a video and generate translated subtitles</h2>
-                <p class="hero-desc">
-                  100% local AI pipeline: extract audio, transcribe Arabic or multilingual speech with word timings,
-                  translate into synchronized subtitles, style them live over your video, and export a finished MP4.
-                </p>
-              </div>
-              <span class="privacy-chip">100% On-Device · $0 Forever</span>
-            </div>
-
-            <div class="device-status-strip">
-              <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Device AI performance mode">
-                <button type="button" class="tier-btn" data-tier="lightweight">
-                  <strong>Lightweight</strong>
-                  <span>Weak phones · ~154 MB</span>
-                </button>
-                <button type="button" class="tier-btn active" data-tier="balanced">
-                  <strong>Balanced</strong>
-                  <span>Laptops &amp; phones · ~352 MB</span>
-                </button>
-                <button type="button" class="tier-btn" data-tier="high_accuracy">
-                  <strong>High Accuracy</strong>
-                  <span>WebGPU / Desktop · ~1.4 GB</span>
-                </button>
-              </div>
-              <div class="offline-readiness-pills" aria-live="polite">
-                <span id="offline-pill-shell" class="readiness-pill">App Shell: Checking…</span>
-                <span id="offline-pill-models" class="readiness-pill">AI Models: Checking…</span>
-                <span id="offline-pill-workflow" class="readiness-pill">Offline Workflow: Checking…</span>
-              </div>
-            </div>
-
-            <div id="device-compat-banner" class="compat-banner" hidden role="status"></div>
-
-            <form id="upload-form" class="new-video-grid">
-              <div class="ingest-column">
-                <div
-                  id="dropzone"
-                  class="dropzone"
-                  tabindex="0"
-                  role="button"
-                  aria-label="Choose or drop video or audio file"
-                >
-                  <input
-                    type="file"
-                    id="media-file-input"
-                    class="visually-hidden"
-                    accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,video/*,audio/*"
-                  />
-                  <div class="dropzone-icon" aria-hidden="true">▶</div>
-                  <p class="dropzone-primary" id="dropzone-filename">
-                    Drop a video here (MP4, MOV, MKV, WebM), or click to browse
-                  </p>
-                  <p class="dropzone-hint" id="dropzone-hint">
-                    Supports video and audio up to 250 MB — original video quality preserved for MP4 export
-                  </p>
-                </div>
-
-                <div id="preupload-preview-card" class="preupload-preview" hidden>
-                  <video id="preupload-video" controls muted playsinline hidden></video>
-                  <div id="preupload-meta" class="preupload-meta"></div>
-                </div>
-
-                <details class="mic-disclosure">
-                  <summary>Or record microphone audio locally</summary>
-                  <div class="recorder-inline">
-                    <button type="button" id="record-btn" class="btn btn-secondary btn-sm">Start Recording</button>
-                    <span id="record-timer" class="mono-badge">00:00</span>
-                    <meter id="record-meter" class="level-meter" min="0" max="1" value="0" aria-label="Mic level"></meter>
-                    <span id="record-status" class="recorder-hint">Local MediaRecorder capture</span>
-                  </div>
-                </details>
-              </div>
-
-              <div class="config-column">
-                <div class="options-2col">
-                  <div class="field">
-                    <label for="source-language">Spoken Language / Arabic Dialect</label>
-                    <select id="source-language" class="select-input" name="source_language"></select>
-                  </div>
-                  <div class="field">
-                    <label for="target-language">Subtitle Target Language</label>
-                    <select id="target-language" class="select-input" name="target_language"></select>
-                  </div>
-                </div>
-
-                <div class="options-2col">
-                  <div class="field">
-                    <label for="initial-caption-mode">Subtitle Display Mode</label>
-                    <select id="initial-caption-mode" class="select-input">
-                      <option value="translated" selected>Translated Subtitles Only</option>
-                      <option value="bilingual">Bilingual (Original + Translation)</option>
-                      <option value="original">Original Language Only</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="initial-preset">Initial Caption Style Preset</label>
-                    <select id="initial-preset" class="select-input"></select>
-                  </div>
-                </div>
-
-                <div class="options-2col">
-                  <div class="field">
-                    <label for="whisper-model">Local Speech Model (Whisper int8)</label>
-                    <select id="whisper-model" class="select-input"></select>
-                  </div>
-                  <div class="field">
-                    <label for="translation-provider">Local Translation Engine</label>
-                    <select id="translation-provider" class="select-input"></select>
-                  </div>
-                </div>
-
-                <div class="options-2col">
-                  <div class="field" id="translation-model-field">
-                    <label for="translation-model">NLLB Translation Weights</label>
-                    <select id="translation-model" class="select-input"></select>
-                  </div>
-                  <div class="field" id="asr-provider-field" hidden>
-                    <label for="asr-provider">Speech Provider Extension</label>
-                    <select id="asr-provider" class="select-input"></select>
-                  </div>
-                </div>
-
-                <p id="provider-note" class="provider-note"></p>
-                <div id="form-error" class="inline-alert" role="alert" hidden></div>
-
-                <button type="submit" id="submit-job-btn" class="btn btn-primary btn-lg" disabled>
-                  Generate Video Captions &amp; Open Editor
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div class="projects-section">
-            <div class="section-head">
-              <div>
-                <h2>Your Video Projects</h2>
-                <p class="section-caption">Click any project to edit captions, customize styling, or render MP4.</p>
-              </div>
-              <div class="projects-tools">
-                <label for="history-search" class="visually-hidden">Search projects</label>
-                <input
-                  type="search"
-                  id="history-search"
-                  class="text-input search-compact"
-                  placeholder="Search videos or captions..."
-                  autocomplete="off"
-                />
-                <span id="history-count" class="count-badge">0</span>
-              </div>
-            </div>
-            <div id="projects-grid" class="projects-grid" aria-live="polite"></div>
-          </div>
-        </section>
-
-        <!-- VIEW 2: VIDEO CAPTION EDITOR -->
-        <section id="view-editor" class="view-section" hidden>
-          <div id="editor-empty-state" class="empty-card">
-            <h2>No video project open yet</h2>
-            <p>Upload a video from Home &amp; New Video or open an existing project to start editing captions.</p>
-            <button type="button" id="go-home-from-empty" class="btn btn-primary">Upload a Video</button>
-          </div>
-
-          <div id="editor-workspace" class="editor-workspace" hidden>
-            <div class="editor-topbar">
-              <div class="editor-title-block">
-                <h2 id="active-job-title" class="job-title"></h2>
-                <div id="active-job-meta" class="job-meta-row"></div>
-              </div>
-              <div class="editor-header-actions">
-                <button type="button" id="undo-btn" class="btn btn-ghost btn-sm" disabled title="Undo last caption edit">Undo</button>
-                <button type="button" id="redo-btn" class="btn btn-ghost btn-sm" disabled title="Redo caption edit">Redo</button>
-                <button type="button" id="cancel-job-btn" class="btn btn-danger btn-sm" hidden>Cancel AI</button>
-                <button type="button" id="retry-job-btn" class="btn btn-secondary btn-sm" hidden>Re-generate AI</button>
-                <button type="button" id="delete-job-btn" class="btn btn-ghost btn-sm">Delete Project</button>
-                <button type="button" id="quick-export-mp4-btn" class="btn btn-primary btn-sm">
-                  Export Subtitled MP4
-                </button>
-              </div>
-            </div>
-
-            <div id="progress-panel" class="progress-panel" hidden>
-              <div class="progress-text-row">
-                <span id="progress-stage" aria-live="polite">Processing...</span>
-                <span id="progress-percent" class="mono-badge">0%</span>
-              </div>
-              <progress id="progress-bar" max="100" value="0">0%</progress>
-            </div>
-
-            <div id="job-error-banner" class="inline-alert" role="alert" hidden></div>
-            <div id="uncertainty-summary-banner" class="warn-alert" role="status" hidden></div>
-
-            <div class="editor-split">
-              <!-- LEFT STAGE: VIDEO PREVIEW + INTERACTIVE TIMELINE -->
-              <div class="editor-stage-col">
-                <div class="video-stage-card">
-                  <div id="video-stage" class="video-stage">
-                    <video id="video-player" preload="metadata" playsinline hidden></video>
-                    <audio id="audio-player" controls preload="metadata" hidden></audio>
-                    <div id="audio-canvas-placeholder" class="audio-slate" hidden>
-                      <span class="audio-slate-tag">Audio Project — Export renders 720p Subtitled MP4</span>
-                    </div>
-                    <div id="live-caption-overlay" class="live-caption-overlay" aria-live="off"></div>
-                  </div>
-
-                  <div class="transport-bar">
-                    <div class="transport-group">
-                      <button type="button" id="skip-back-btn" class="btn btn-ghost btn-sm">−5s</button>
-                      <button type="button" id="play-pause-btn" class="btn btn-primary btn-sm">Play</button>
-                      <button type="button" id="skip-fwd-btn" class="btn btn-ghost btn-sm">+5s</button>
-                      <span id="timecode-readout" class="mono-badge">00:00.00 / 00:00.00</span>
-                    </div>
-                    <div class="transport-group">
-                      <label for="playback-rate" class="control-label">Speed</label>
-                      <select id="playback-rate" class="select-input select-sm">
-                        <option value="0.5">0.5×</option>
-                        <option value="0.75">0.75×</option>
-                        <option value="1" selected>1.0×</option>
-                        <option value="1.25">1.25×</option>
-                        <option value="1.5">1.5×</option>
-                        <option value="2">2.0×</option>
-                      </select>
-                      <label for="quick-mode-select" class="control-label">Mode</label>
-                      <select id="quick-mode-select" class="select-input select-sm">
-                        <option value="translated">Translated</option>
-                        <option value="bilingual">Bilingual</option>
-                        <option value="original">Original</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- INTERACTIVE CAPTION TIMELINE -->
-                <div class="timeline-card">
-                  <div class="timeline-toolbar">
-                    <div class="timeline-actions">
-                      <button type="button" id="tl-add-btn" class="btn btn-secondary btn-sm">+ Add Caption</button>
-                      <button type="button" id="tl-split-btn" class="btn btn-ghost btn-sm" disabled>Split at Playhead</button>
-                      <button type="button" id="tl-merge-btn" class="btn btn-ghost btn-sm" disabled>Merge Next</button>
-                      <button type="button" id="tl-delete-btn" class="btn btn-ghost btn-sm" disabled>Delete</button>
-                    </div>
-                    <div class="timeline-zoom">
-                      <label for="timeline-zoom" class="control-label">Zoom</label>
-                      <input type="range" id="timeline-zoom" min="1" max="5" step="0.5" value="1.5" />
-                    </div>
-                  </div>
-                  <div id="timeline-scroll" class="timeline-scroll">
-                    <div id="timeline-track" class="timeline-track" role="region" aria-label="Caption timeline">
-                      <div id="timeline-playhead" class="timeline-playhead"></div>
-                      <div id="timeline-blocks" class="timeline-blocks"></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- RIGHT INSPECTOR: CAPTIONS | STYLE & PRESETS | EXPORT VIDEO -->
-              <aside class="inspector-col">
-                <div class="inspector-tabs" role="tablist">
-                  <button type="button" class="inspector-tab active" data-inspector="captions" role="tab">Captions</button>
-                  <button type="button" class="inspector-tab" data-inspector="style" role="tab">Style &amp; Presets</button>
-                  <button type="button" class="inspector-tab" data-inspector="export" role="tab">Export Video</button>
-                </div>
-
-                <!-- TAB 1: CAPTIONS LIST & EDITOR -->
-                <div id="inspector-captions" class="inspector-pane">
-                  <div class="captions-filter-bar">
-                    <input
-                      type="search"
-                      id="segment-search"
-                      class="text-input"
-                      placeholder="Filter captions (original or translated)..."
-                      autocomplete="off"
-                    />
-                    <label class="checkbox-field checkbox-compact" id="flagged-only-wrap" for="flagged-only-toggle" hidden>
-                      <input type="checkbox" id="flagged-only-toggle" />
-                      <span>Flagged</span>
-                    </label>
-                    <span id="segment-count-label" class="count-label"></span>
-                  </div>
-
-                  <details class="find-replace-box">
-                    <summary>Search &amp; Replace across captions</summary>
-                    <form id="find-replace-form" class="fr-grid">
-                      <input type="text" id="fr-find" class="text-input" placeholder="Find text..." required />
-                      <input type="text" id="fr-replace" class="text-input" placeholder="Replace with..." />
-                      <select id="fr-track" class="select-input select-sm">
-                        <option value="english">Translated</option>
-                        <option value="original">Original</option>
-                        <option value="both">Both tracks</option>
-                      </select>
-                      <button type="submit" class="btn btn-secondary btn-sm">Replace All</button>
-                    </form>
-                  </details>
-
-                  <div id="segments-container" class="segments-list" aria-live="polite"></div>
-                </div>
-
-                <!-- TAB 2: STYLE & PRESETS -->
-                <div id="inspector-style" class="inspector-pane" hidden>
-                  <div class="style-section">
-                    <h3 class="sub-heading">Platform Presets</h3>
-                    <div id="presets-grid" class="presets-grid"></div>
-                  </div>
-
-                  <div class="style-section">
-                    <h3 class="sub-heading">Customize Appearance (Live Preview &amp; MP4 Burn-In)</h3>
-                    <div class="style-controls-grid">
-                      <div class="field">
-                        <label for="st-caption-mode">Caption Track</label>
-                        <select id="st-caption-mode" class="select-input">
-                          <option value="translated">Translated Only</option>
-                          <option value="bilingual">Bilingual (Original + Translated)</option>
-                          <option value="original">Original Only</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="st-font-family">Font Family</label>
-                        <select id="st-font-family" class="select-input"></select>
-                      </div>
-                      <div class="field">
-                        <label for="st-font-size">Font Size (<span id="st-font-size-val">44</span>px)</label>
-                        <input type="range" id="st-font-size" min="18" max="96" value="44" />
-                      </div>
-                      <div class="field">
-                        <label for="st-font-weight">Font Weight</label>
-                        <select id="st-font-weight" class="select-input">
-                          <option value="bold">Bold</option>
-                          <option value="normal">Regular</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="st-text-color">Text Color</label>
-                        <input type="color" id="st-text-color" value="#FFFFFF" />
-                      </div>
-                      <div class="field">
-                        <label for="st-highlight-color">Active Word Highlight</label>
-                        <input type="color" id="st-highlight-color" value="#FFD43B" />
-                      </div>
-                      <div class="field">
-                        <label for="st-secondary-color">Bilingual Original Color</label>
-                        <input type="color" id="st-secondary-color" value="#E2E8F0" />
-                      </div>
-                      <div class="field">
-                        <label for="st-bg-color">Background Box Color</label>
-                        <input type="color" id="st-bg-color" value="#0B0F17" />
-                      </div>
-                      <div class="field">
-                        <label for="st-bg-opacity">Background Opacity (<span id="st-bg-opacity-val">68</span>%)</label>
-                        <input type="range" id="st-bg-opacity" min="0" max="100" value="68" />
-                      </div>
-                      <div class="field">
-                        <label for="st-outline-color">Outline / Stroke Color</label>
-                        <input type="color" id="st-outline-color" value="#000000" />
-                      </div>
-                      <div class="field">
-                        <label for="st-outline-width">Outline Width (<span id="st-outline-width-val">2.5</span>)</label>
-                        <input type="range" id="st-outline-width" min="0" max="8" step="0.5" value="2.5" />
-                      </div>
-                      <div class="field">
-                        <label for="st-shadow-depth">Shadow Depth (<span id="st-shadow-depth-val">1.5</span>)</label>
-                        <input type="range" id="st-shadow-depth" min="0" max="6" step="0.5" value="1.5" />
-                      </div>
-                      <div class="field">
-                        <label for="st-alignment">Vertical Anchor</label>
-                        <select id="st-alignment" class="select-input">
-                          <option value="bottom">Bottom</option>
-                          <option value="middle">Middle</option>
-                          <option value="top">Top</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="st-pos-y">Vertical Position (<span id="st-pos-y-val">86</span>%)</label>
-                        <input type="range" id="st-pos-y" min="6" max="95" value="86" />
-                      </div>
-                      <div class="field">
-                        <label for="st-max-width">Caption Width (<span id="st-max-width-val">86</span>%)</label>
-                        <input type="range" id="st-max-width" min="48" max="96" value="86" />
-                      </div>
-                      <div class="field">
-                        <label for="st-line-spacing">Line Spacing (<span id="st-line-spacing-val">1.28</span>)</label>
-                        <input type="range" id="st-line-spacing" min="1.0" max="1.9" step="0.05" value="1.28" />
-                      </div>
-                      <div class="field">
-                        <label for="st-max-lines">Max Lines</label>
-                        <select id="st-max-lines" class="select-input">
-                          <option value="1">1 line</option>
-                          <option value="2" selected>2 lines</option>
-                          <option value="3">3 lines</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="st-animation">Caption Animation</label>
-                        <select id="st-animation" class="select-input">
-                          <option value="none">None</option>
-                          <option value="fade">Smooth Fade</option>
-                          <option value="pop">Pop In</option>
-                          <option value="karaoke">Karaoke Active-Word Pop</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <label class="checkbox-field" for="st-active-word">
-                      <input type="checkbox" id="st-active-word" checked />
-                      <span>Highlight active spoken word (preview &amp; burned-in MP4)</span>
-                    </label>
-                  </div>
-
-                  <form id="save-preset-form" class="save-preset-row">
-                    <input type="text" id="custom-preset-name" class="text-input" placeholder="Save current style as preset..." required />
-                    <button type="submit" class="btn btn-secondary btn-sm">Save Preset</button>
-                  </form>
-                </div>
-
-                <!-- TAB 3: EXPORT VIDEO (PRIMARY OUTPUT) -->
-                <div id="inspector-export" class="inspector-pane" hidden>
-                  <div class="export-hero">
-                    <h3 class="sub-heading">Render Finished Subtitled Video (MP4)</h3>
-                    <p class="section-caption">
-                      Burns your styled captions directly into MP4 via FFmpeg + libass (HarfBuzz Arabic RTL shaping).
-                    </p>
-
-                    <div class="style-controls-grid">
-                      <div class="field">
-                        <label for="exp-resolution">Resolution</label>
-                        <select id="exp-resolution" class="select-input">
-                          <option value="original">Original Resolution (Preserve Aspect)</option>
-                          <option value="1080p">1080p Full HD</option>
-                          <option value="720p">720p HD (Fast)</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="exp-encoder">Video Encoder</label>
-                        <select id="exp-encoder" class="select-input">
-                          <option value="auto">Auto (Intel Quick Sync QSV → CPU fallback)</option>
-                          <option value="qsv">Intel Quick Sync (h264_qsv)</option>
-                          <option value="cpu">CPU High-Compatibility (libx264)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div class="export-checks">
-                      <label class="checkbox-field" for="exp-burn-in">
-                        <input type="checkbox" id="exp-burn-in" checked />
-                        <span>Burn subtitles permanently into video (recommended for YouTube/TikTok/Reels)</span>
-                      </label>
-                      <label class="checkbox-field" for="exp-soft-sub">
-                        <input type="checkbox" id="exp-soft-sub" />
-                        <span>Also embed toggleable soft subtitle track (MP4 mov_text)</span>
-                      </label>
-                    </div>
-
-                    <div class="export-meta-line">
-                      <span id="exp-encoder-badge" class="mono-badge">Checking QSV...</span>
-                      <span id="exp-size-estimate" class="mono-badge">Est. size: —</span>
-                    </div>
-
-                    <button type="button" id="render-mp4-btn" class="btn btn-primary btn-lg">
-                      Render &amp; Export Subtitled MP4
-                    </button>
-                  </div>
-
-                  <div class="style-section">
-                    <h3 class="sub-heading">Rendered MP4 Exports (This Video)</h3>
-                    <div id="job-exports-list" class="exports-list" aria-live="polite"></div>
-                  </div>
-
-                  <details class="sidecar-disclosure">
-                    <summary>Optional: Export Subtitle Sidecar Files (ASS / SRT / VTT / TXT)</summary>
-                    <div class="sidecar-row">
-                      <select id="export-track" class="select-input select-sm">
-                        <option value="english">Translated</option>
-                        <option value="bilingual">Bilingual</option>
-                        <option value="original">Original</option>
-                      </select>
-                      <select id="export-format" class="select-input select-sm">
-                        <option value="ass">ASS (Styled)</option>
-                        <option value="srt">SRT</option>
-                        <option value="vtt">VTT</option>
-                        <option value="txt">TXT</option>
-                      </select>
-                      <button type="button" id="download-export-btn" class="btn btn-secondary btn-sm">Download File</button>
-                      <button type="button" id="copy-english-btn" class="btn btn-ghost btn-sm">Copy Text</button>
-                    </div>
-                  </details>
-                </div>
-              </aside>
-            </div>
-          </div>
-        </section>
-
-        <!-- VIEW 3: EXPORT HISTORY -->
-        <section id="view-exports" class="view-section" hidden>
-          <div class="section-head">
-            <div>
-              <h2>Video Export Queue &amp; History</h2>
-              <p class="section-caption" id="export-dir-caption"></p>
-            </div>
-          </div>
-          <div id="all-exports-list" class="exports-list" aria-live="polite"></div>
-        </section>
-
-        <!-- VIEW 4: AI MODELS -->
-        <section id="view-models" class="view-section" hidden>
-          <div class="section-head">
-            <div>
-              <h2>Local AI Models (100% Offline After Download)</h2>
-              <p id="models-storage-path" class="section-caption"></p>
-            </div>
-          </div>
-          <div id="models-page-list" class="models-grid" aria-live="polite"></div>
-        </section>
-
-        <!-- VIEW 5: GLOSSARY & SETTINGS -->
-        <section id="view-settings" class="view-section" hidden>
-          <div class="settings-grid">
-            <div class="settings-card">
-              <h2>Custom Terminology &amp; Scholarly Glossary</h2>
-              <p class="section-caption">
-                Enforces proper names, Hijri dates (AH), and Islamic or technical terminology during local translation.
-              </p>
-              <form id="glossary-form" class="glossary-form">
-                <input type="text" id="gl-source" class="text-input" placeholder="Source term (e.g. ابن القيم)" required />
-                <input type="text" id="gl-target" class="text-input" placeholder="Target term (e.g. Ibn al-Qayyim)" required />
-                <input type="text" id="gl-aliases" class="text-input" placeholder="Mis-translation aliases separated by | (optional)" />
-                <button type="submit" class="btn btn-primary btn-sm">Add Term</button>
-              </form>
-              <div id="glossary-list" class="glossary-list"></div>
-            </div>
-
-            <div class="settings-card">
-              <h2>Output Folder &amp; Privacy</h2>
-              <p class="section-caption">Choose where rendered subtitled MP4 files are saved on your computer.</p>
-              <form id="export-dir-form" class="save-preset-row">
-                <input type="text" id="export-dir-input" class="text-input" required />
-                <button type="submit" class="btn btn-secondary btn-sm">Save Folder</button>
-              </form>
-              <div class="privacy-box">
-                <h3>Zero-Server On-Device Privacy</h3>
-                <p id="privacy-status-text">
-                  All speech recognition, translation, caption styling, and MP4 rendering run directly on your device.
-                  Your videos are never uploaded to any external server.
-                </p>
-              </div>
-
-              <div class="privacy-box">
-                <h3>Free Multi-Platform Apps (PWA · Windows · Android)</h3>
-                <p class="section-caption">
-                  Bayan Studio is 100% free with zero subscriptions or paid APIs. Install it as a PWA on any phone/browser,
-                  or download standalone packages from free GitHub Releases:
-                </p>
-                <div class="dist-links-row">
-                  <button type="button" id="settings-install-pwa-btn" class="btn btn-primary btn-sm" hidden>
-                    Install Web App (PWA)
-                  </button>
-                  <a
-                    id="windows-release-link"
-                    class="btn btn-secondary btn-sm"
-                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style="text-decoration: none"
-                  >
-                    Windows Installer (.exe)
-                  </a>
-                  <a
-                    id="android-release-link"
-                    class="btn btn-secondary btn-sm"
-                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style="text-decoration: none"
-                  >
-                    Android App (.apk)
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
-
-    <dialog id="delete-dialog" class="modal-dialog" closedby="any" aria-labelledby="delete-dialog-title">
-      <h1 id="delete-dialog-title" class="dialog-title">Delete this video project?</h1>
-      <p class="dialog-body">
-        This permanently removes the uploaded source video, all edited captions, and any rendered MP4 exports linked to this project.
-      </p>
-      <form method="dialog" class="dialog-actions">
-        <button value="cancel" class="btn btn-secondary" autofocus>Cancel</button>
-        <button value="confirm" class="btn btn-danger">Delete permanently</button>
-      </form>
+    <!-- MOBILE NAVIGATION DRAWER (<dialog>) -->
+    <dialog id="mobile-nav-drawer" class="mobile-drawer" aria-label="Mobile navigation">
+      <div class="drawer-panel">
+        <div class="drawer-head">
+          <span class="brand-link">
+            <img src="/brand/bayan-icon-dark.svg" alt="" width="28" height="28" class="brand-icon brand-icon-dark" />
+            <img src="/brand/bayan-icon-light.svg" alt="" width="28" height="28" class="brand-icon brand-icon-light" />
+            <span class="brand-wordmark"><strong>Bayan</strong><em>STUDIO</em></span>
+          </span>
+          <button type="button" id="mobile-menu-close" class="icon-btn" aria-label="Close navigation menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <ul class="drawer-nav">
+          <li><a href="#top">Home</a></li>
+          <li><a href="#showreel">Video Showreel</a></li>
+          <li><a href="#interactive-studio">Interactive Preview</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#languages">Languages</a></li>
+          <li><a href="#how-it-works">How It Works</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
+        <a href="/studio/" class="btn btn-primary" style="margin-top: auto">Launch Studio — Free</a>
+      </div>
     </dialog>
 
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <!-- SECTION 1: IMMERSIVE CINEMATIC VIDEO HERO -->
+    <section class="cinema-hero" aria-label="Hero">
+      <div class="hero-video-layer" aria-hidden="true">
+        <video
+          id="hero-bg-video"
+          class="hero-bg-video"
+          autoplay
+          muted
+          loop
+          playsinline
+          preload="metadata"
+          poster="/media/hero-poster.jpg"
+          data-src-webm="/media/hero-bg.webm"
+          data-src-mp4="/media/hero-bg.mp4"
+        ></video>
+        <div class="hero-scrim"></div>
+      </div>
 
-    <script type="module" src="/src/main.ts"></script>
+      <div class="container hero-inner">
+        <p class="hero-eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          ON-DEVICE AI VIDEO CAPTIONS · WEB, WINDOWS &amp; ANDROID · FREE FOREVER
+        </p>
+
+        <h1 class="hero-title">
+          Your Videos. Every Language. <em>Beautifully Understood.</em>
+        </h1>
+
+        <p class="hero-subtitle">
+          Turn Arabic and multilingual videos into beautifully styled, perfectly synchronized subtitles with AI.
+          Translate, customize and export finished MP4 videos — all directly on your own device.
+        </p>
+
+        <div class="hero-cta-row">
+          <a href="/studio/" class="btn btn-gold btn-lg">Start Creating — Free</a>
+          <a href="#features" class="btn btn-hero-outline btn-lg">Explore Features</a>
+        </div>
+
+        <!-- PEEKING MULTI-VIDEO QUICK REEL DOCK (VEED / CAPTIONS.AI INSPIRED) -->
+        <div class="hero-reel-dock" aria-label="Featured subtitled video demonstrations">
+          <button type="button" class="hero-reel-chip active" data-select-demo="demo1-arabic-doc">
+            <img src="/media/demo1-arabic-doc-poster.jpg" alt="" width="64" height="36" loading="eager" />
+            <span>
+              <strong>Arabic → English</strong>
+              <em>Documentary Serif · 16:9</em>
+            </span>
+          </button>
+          <button type="button" class="hero-reel-chip" data-select-demo="demo2-bilingual-rtl">
+            <img src="/media/demo2-bilingual-rtl-poster.jpg" alt="" width="36" height="64" loading="eager" />
+            <span>
+              <strong>Bilingual Arabic + EN</strong>
+              <em>HarfBuzz RTL · 9:16</em>
+            </span>
+          </button>
+          <button type="button" class="hero-reel-chip" data-select-demo="demo3-tiktok-karaoke">
+            <img src="/media/demo3-tiktok-karaoke-poster.jpg" alt="" width="36" height="64" loading="eager" />
+            <span>
+              <strong>Active-Word Karaoke</strong>
+              <em>TikTok Highlight · 9:16</em>
+            </span>
+          </button>
+          <button type="button" class="hero-reel-chip" data-select-demo="demo4-bengali-podcast">
+            <img src="/media/demo4-bengali-podcast-poster.jpg" alt="" width="64" height="36" loading="eager" />
+            <span>
+              <strong>Bengali → English</strong>
+              <em>Podcast Clean · 16:9</em>
+            </span>
+          </button>
+          <button type="button" class="hero-reel-chip" data-select-demo="demo5-urdu-short">
+            <img src="/media/demo5-urdu-short-poster.jpg" alt="" width="36" height="64" loading="eager" />
+            <span>
+              <strong>Urdu → English</strong>
+              <em>Social Reels · 9:16</em>
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          id="hero-video-toggle"
+          class="hero-motion-btn"
+          aria-pressed="false"
+          title="Pause or play background hero video"
+        >
+          ❚❚ Background Video
+        </button>
+      </div>
+    </section>
+
+    <main>
+      <!-- SECTION 2: PREMIUM VIDEO SHOWREEL GALLERY -->
+      <section class="band showreel-band" id="showreel">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Real Bayan Studio Video Outputs</p>
+            <h2 class="section-title">One Studio. Every Language. Endless Possibilities.</h2>
+            <p class="section-desc">
+              Every video below is rendered directly through Bayan Studio's HarfBuzz RTL and active-word ASS subtitle
+              engine with real spoken Arabic, Bengali, Urdu, and English audio. Unmute any clip or expand to full cinema
+              view.
+            </p>
+          </div>
+
+          <!-- FEATURED CINEMA SPOTLIGHT PLAYER -->
+          <div class="featured-cinema-grid reveal-up">
+            <div class="featured-player-shell">
+              <div class="featured-video-stage" id="featured-video-stage">
+                <video
+                  id="featured-demo-video"
+                  class="featured-demo-video"
+                  muted
+                  loop
+                  playsinline
+                  preload="none"
+                  poster="/media/demo1-arabic-doc-poster.jpg"
+                  data-demo-id="demo1-arabic-doc"
+                ></video>
+
+                <div class="video-hud-top">
+                  <span id="featured-lang-badge" class="cinema-pill">ARABIC MSA → ENGLISH</span>
+                  <span id="featured-preset-badge" class="cinema-pill cinema-pill-gold">Documentary Serif</span>
+                </div>
+
+                <div class="video-hud-bottom">
+                  <div class="video-hud-actions">
+                    <button type="button" id="featured-play-btn" class="hud-btn" aria-label="Play or pause featured demo">
+                      ❚❚ Pause
+                    </button>
+                    <button type="button" id="featured-mute-btn" class="hud-btn" aria-pressed="false">
+                      🔇 Unmute Audio
+                    </button>
+                  </div>
+                  <button type="button" id="featured-expand-btn" class="hud-btn hud-btn-gold">
+                    ⤢ Expand Cinema View
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="featured-meta-panel">
+              <p id="featured-usecase" class="inspector-kicker">Historical Documentary · 16:9 Landscape</p>
+              <h3 id="featured-title" class="featured-title">Arabic Historical Lecture → Documentary English</h3>
+              <p id="featured-desc" class="featured-desc">
+                Modern Standard Arabic narration automatically transcribed on-device, refined through Bayan's scholarly
+                glossary (`ابن تيمية` → `Ibn Taymiyyah`, `661 للهجرة` → `661 AH`), and burned into crisp broadcast serif
+                subtitles.
+              </p>
+
+              <div class="featured-transcript-box">
+                <span class="transcript-chip">Original Spoken Sample</span>
+                <p id="featured-sample-orig" class="featured-sample-orig rtl-text" lang="ar">
+                  ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة
+                </p>
+                <span class="transcript-chip" style="margin-top: 0.65rem">Rendered Subtitle Output</span>
+                <p id="featured-sample-trans" class="featured-sample-trans">
+                  Imam Ibn Taymiyyah was born in the city of Harran in 661 AH.
+                </p>
+              </div>
+
+              <div class="featured-cta-row">
+                <a href="/studio/" class="btn btn-primary btn-sm">Create This Style in Studio →</a>
+                <span class="meta-tag">Real Bayan Studio Render</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ASYMMETRIC MULTI-VIDEO SHOWCASE STRIP (MIXED 9:16 VERTICAL + 16:9 LANDSCAPE) -->
+          <div class="reel-showcase-grid reveal-up" role="list" aria-label="Bayan Studio video demonstration gallery">
+            <!-- DEMO 2: VERTICAL 9:16 BILINGUAL RTL -->
+            <article class="reel-card reel-card-portrait active-capable" role="listitem" data-demo-card="demo2-bilingual-rtl">
+              <div class="reel-media">
+                <video
+                  class="reel-video"
+                  muted
+                  loop
+                  playsinline
+                  preload="none"
+                  poster="/media/demo2-bilingual-rtl-poster.jpg"
+                  data-src-webm="/media/demo2-bilingual-rtl.webm"
+                  data-src-mp4="/media/demo2-bilingual-rtl.mp4"
+                ></video>
+                <div class="reel-scrim"></div>
+                <span class="reel-badge">9:16 · Bilingual RTL</span>
+                <div class="reel-card-controls">
+                  <button type="button" class="reel-ctrl-btn" data-card-mute="demo2-bilingual-rtl" aria-label="Toggle sound for Bilingual RTL demo">🔇</button>
+                  <button type="button" class="reel-ctrl-btn" data-card-expand="demo2-bilingual-rtl" aria-label="Expand Bilingual RTL demo">⤢</button>
+                </div>
+                <div class="reel-overlay-info">
+                  <h3>Arabic + English Bilingual</h3>
+                  <p>Islamic Lecture · HarfBuzz Stacked RTL</p>
+                </div>
+              </div>
+            </article>
+
+            <!-- DEMO 3: VERTICAL 9:16 KARAOKE -->
+            <article class="reel-card reel-card-portrait" role="listitem" data-demo-card="demo3-tiktok-karaoke">
+              <div class="reel-media">
+                <video
+                  class="reel-video"
+                  muted
+                  loop
+                  playsinline
+                  preload="none"
+                  poster="/media/demo3-tiktok-karaoke-poster.jpg"
+                  data-src-webm="/media/demo3-tiktok-karaoke.webm"
+                  data-src-mp4="/media/demo3-tiktok-karaoke.mp4"
+                ></video>
+                <div class="reel-scrim"></div>
+                <span class="reel-badge reel-badge-gold">9:16 · TikTok Karaoke</span>
+                <div class="reel-card-controls">
+                  <button type="button" class="reel-ctrl-btn" data-card-mute="demo3-tiktok-karaoke" aria-label="Toggle sound for Karaoke demo">🔇</button>
+                  <button type="button" class="reel-ctrl-btn" data-card-expand="demo3-tiktok-karaoke" aria-label="Expand Karaoke demo">⤢</button>
+                </div>
+                <div class="reel-overlay-info">
+                  <h3>Active-Word Karaoke Pop</h3>
+                  <p>Creator Shorts · Word-Synced Highlight</p>
+                </div>
+              </div>
+            </article>
+
+            <!-- DEMO 5: VERTICAL 9:16 URDU -> ENGLISH REELS -->
+            <article class="reel-card reel-card-portrait" role="listitem" data-demo-card="demo5-urdu-short">
+              <div class="reel-media">
+                <video
+                  class="reel-video"
+                  muted
+                  loop
+                  playsinline
+                  preload="none"
+                  poster="/media/demo5-urdu-short-poster.jpg"
+                  data-src-webm="/media/demo5-urdu-short.webm"
+                  data-src-mp4="/media/demo5-urdu-short.mp4"
+                ></video>
+                <div class="reel-scrim"></div>
+                <span class="reel-badge">9:16 · Urdu → English</span>
+                <div class="reel-card-controls">
+                  <button type="button" class="reel-ctrl-btn" data-card-mute="demo5-urdu-short" aria-label="Toggle sound for Urdu to English demo">🔇</button>
+                  <button type="button" class="reel-ctrl-btn" data-card-expand="demo5-urdu-short" aria-label="Expand Urdu to English demo">⤢</button>
+                </div>
+                <div class="reel-overlay-info">
+                  <h3>Urdu Social Reels</h3>
+                  <p>Educational Short · Pill Captions</p>
+                </div>
+              </div>
+            </article>
+
+            <!-- STACKED LANDSCAPE PAIR: DEMO 1 + DEMO 4 -->
+            <div class="reel-landscape-stack">
+              <article class="reel-card reel-card-landscape active" role="listitem" data-demo-card="demo1-arabic-doc">
+                <div class="reel-media">
+                  <video
+                    class="reel-video"
+                    muted
+                    loop
+                    playsinline
+                    preload="none"
+                    poster="/media/demo1-arabic-doc-poster.jpg"
+                    data-src-webm="/media/demo1-arabic-doc.webm"
+                    data-src-mp4="/media/demo1-arabic-doc.mp4"
+                  ></video>
+                  <div class="reel-scrim"></div>
+                  <span class="reel-badge reel-badge-gold">16:9 · Arabic → English</span>
+                  <div class="reel-card-controls">
+                    <button type="button" class="reel-ctrl-btn" data-card-mute="demo1-arabic-doc" aria-label="Toggle sound for Arabic Documentary demo">🔇</button>
+                    <button type="button" class="reel-ctrl-btn" data-card-expand="demo1-arabic-doc" aria-label="Expand Arabic Documentary demo">⤢</button>
+                  </div>
+                  <div class="reel-overlay-info">
+                    <h3>Arabic Historical Documentary</h3>
+                    <p>Scholarly Glossary · Documentary Serif</p>
+                  </div>
+                </div>
+              </article>
+
+              <article class="reel-card reel-card-landscape" role="listitem" data-demo-card="demo4-bengali-podcast">
+                <div class="reel-media">
+                  <video
+                    class="reel-video"
+                    muted
+                    loop
+                    playsinline
+                    preload="none"
+                    poster="/media/demo4-bengali-podcast-poster.jpg"
+                    data-src-webm="/media/demo4-bengali-podcast.webm"
+                    data-src-mp4="/media/demo4-bengali-podcast.mp4"
+                  ></video>
+                  <div class="reel-scrim"></div>
+                  <span class="reel-badge">16:9 · Bengali → English</span>
+                  <div class="reel-card-controls">
+                    <button type="button" class="reel-ctrl-btn" data-card-mute="demo4-bengali-podcast" aria-label="Toggle sound for Bengali Podcast demo">🔇</button>
+                    <button type="button" class="reel-ctrl-btn" data-card-expand="demo4-bengali-podcast" aria-label="Expand Bengali Podcast demo">⤢</button>
+                  </div>
+                  <div class="reel-overlay-info">
+                    <h3>Bengali Podcast → English</h3>
+                    <p>Multilingual Interview · YouTube Clean</p>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <p class="media-perf-note">
+            Smart playback enabled: demo videos lazy-load as you scroll, pause automatically when offscreen, cap
+            concurrent streams on mobile, and respect Reduce Motion &amp; Data Saver preferences.
+          </p>
+        </div>
+      </section>
+
+      <!-- SECTION 3: INTERACTIVE BEFORE / AFTER & STUDIO EDITOR WORKSPACE PREVIEW -->
+      <section class="band band-subtle" id="interactive-studio">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Interactive Studio Preview</p>
+            <h2 class="section-title">Inspect live Before/After styling &amp; synchronized transcripts</h2>
+            <p class="section-desc">
+              Switch between Bilingual RTL, TikTok Karaoke, YouTube Clean, and Documentary Serif in real time—or toggle
+              Before/After to compare raw footage against finished captions.
+            </p>
+          </div>
+
+          <div class="showcase-shell reveal-up" role="region" aria-label="Interactive Bayan Studio editor preview">
+            <div class="showcase-topbar">
+              <div class="showcase-dots" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+                <span class="showcase-file" style="width: auto; height: auto; background: none">
+                  ibn_taymiyyah_lecture_720p.mp4
+                </span>
+              </div>
+              <div class="showcase-controls" role="group" aria-label="Caption preset preview">
+                <button type="button" class="style-chip active" data-demo-style="bilingual">Bilingual RTL</button>
+                <button type="button" class="style-chip" data-demo-style="karaoke">TikTok Karaoke</button>
+                <button type="button" class="style-chip" data-demo-style="youtube">YouTube Clean</button>
+                <button type="button" class="style-chip" data-demo-style="documentary">Documentary</button>
+              </div>
+            </div>
+
+            <div class="showcase-body">
+              <div class="showcase-stage">
+                <div class="stage-hud">
+                  <span class="stage-badge">AR (MSA) → EN · HarfBuzz RTL · 24 fps H.264</span>
+                  <button
+                    type="button"
+                    id="demo-before-after-btn"
+                    class="stage-toggle-btn"
+                    aria-pressed="true"
+                  >
+                    Viewing: After (With Subtitles)
+                  </button>
+                </div>
+
+                <div class="stage-visual-subject">
+                  <div class="stage-arch-frame">
+                    <p class="stage-arch-label">On-Device Speech Waveform · 16 kHz Mono</p>
+                    <div class="stage-waveform" id="demo-waveform" aria-hidden="true">
+                      <i style="height: 14px"></i><i style="height: 24px"></i><i style="height: 18px"></i>
+                      <i style="height: 29px"></i><i style="height: 16px"></i><i style="height: 26px"></i>
+                      <i style="height: 31px"></i><i style="height: 20px"></i><i style="height: 12px"></i>
+                      <i style="height: 25px"></i><i style="height: 30px"></i><i style="height: 19px"></i>
+                      <i style="height: 15px"></i><i style="height: 27px"></i><i style="height: 22px"></i>
+                      <i style="height: 13px"></i><i style="height: 24px"></i><i style="height: 17px"></i>
+                    </div>
+                  </div>
+
+                  <div id="demo-captions-layer" class="stage-captions" aria-live="polite"></div>
+                </div>
+
+                <div class="stage-timeline">
+                  <button
+                    type="button"
+                    id="demo-play-btn"
+                    class="stage-play-btn"
+                    aria-label="Pause interactive preview"
+                  >
+                    ❚❚
+                  </button>
+                  <div class="stage-track" role="group" aria-label="Sample caption cues">
+                    <button type="button" class="stage-cue-pill active" data-demo-cue="0">
+                      00:00 · Imam Ibn Taymiyyah was born in Harran…
+                    </button>
+                    <button type="button" class="stage-cue-pill" data-demo-cue="1">
+                      00:05 · Then he moved with his family to Damascus…
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="showcase-inspector">
+                <p class="inspector-kicker">Synchronized Bilingual Transcript</p>
+
+                <article class="cue-inspect-card active" data-inspect-cue="0" style="cursor: pointer">
+                  <div class="cue-time-row">
+                    <span>#1 · 00:00.00 – 00:05.38</span>
+                    <span>10.8 CPS · Verified</span>
+                  </div>
+                  <p class="cue-ar" lang="ar">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة</p>
+                  <p class="cue-en">Imam Ibn Taymiyyah was born in the city of Harran, 661 AH.</p>
+                </article>
+
+                <article class="cue-inspect-card" data-inspect-cue="1" style="cursor: pointer">
+                  <div class="cue-time-row">
+                    <span>#2 · 00:05.38 – 00:11.88</span>
+                    <span>15.2 CPS · Verified</span>
+                  </div>
+                  <p class="cue-ar" lang="ar">ثم انتقل مع أسرته إلى دمشق حيث طلب العلم وحفظ القرآن الكريم</p>
+                  <p class="cue-en">
+                    Then he moved with his family to Damascus where he sought knowledge and preserved the Noble Qur'an.
+                  </p>
+                </article>
+
+                <div class="glossary-tags" aria-label="Glossary terminology preserved">
+                  <span class="meta-tag">ابن تيمية → Ibn Taymiyyah</span>
+                  <span class="meta-tag">661 للهجرة → 661 AH</span>
+                  <span class="meta-tag">القرآن الكريم → Noble Qur'an</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5-STAGE PIPELINE WALKTHROUGH -->
+          <div class="pipeline-block reveal-up" id="showcase">
+            <div class="pipeline-tabs" role="tablist" aria-label="Bayan Studio processing stages">
+              <button type="button" class="pipeline-tab active" data-pipeline-stage="speech" role="tab">
+                1. Audio Extraction
+              </button>
+              <button type="button" class="pipeline-tab" data-pipeline-stage="asr" role="tab">
+                2. Whisper ASR
+              </button>
+              <button type="button" class="pipeline-tab" data-pipeline-stage="translate" role="tab">
+                3. Translation + Glossary
+              </button>
+              <button type="button" class="pipeline-tab" data-pipeline-stage="style" role="tab">
+                4. Timeline &amp; Style
+              </button>
+              <button type="button" class="pipeline-tab" data-pipeline-stage="export" role="tab">
+                5. MP4 Video Export
+              </button>
+            </div>
+
+            <div class="pipeline-panel">
+              <div>
+                <h3 id="pipeline-stage-title" style="margin: 0 0 0.7rem; font-size: 1.24rem; letter-spacing: -0.015em"></h3>
+                <p id="pipeline-stage-desc" style="margin: 0 0 1.2rem; color: var(--text-secondary); line-height: 1.65"></p>
+                <a href="/studio/" class="btn btn-secondary btn-sm">Try this workflow in Studio →</a>
+              </div>
+              <div class="pipeline-output-box">
+                <p id="pipeline-output-label" class="inspector-kicker" style="margin-bottom: 0.75rem"></p>
+                <div id="pipeline-output-body"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: ASYMMETRIC BENTO CAPABILITIES -->
+      <section class="band" id="features">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Studio Capabilities</p>
+            <h2 class="section-title">Crafted for multilingual creators who demand precision</h2>
+            <p class="section-desc">
+              A complete timeline caption editor and hardware-accelerated renderer — without cloud queues, watermarks, or
+              monthly bills.
+            </p>
+          </div>
+
+          <div class="bento-grid reveal-up">
+            <article class="bento-card bento-wide">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+              </div>
+              <span class="bento-kicker">HarfBuzz RTL + Scholarly Glossary</span>
+              <h3>Arabic, Dialects &amp; Complex Scripts Done Right</h3>
+              <p>
+                Connected cursive Arabic, Urdu, and Persian rendering with dedicated selectors for MSA, Egyptian, Gulf,
+                Levantine, and Moroccan Arabic—paired with customizable terminology rules that preserve proper names and
+                Hijri (AH) dates.
+              </p>
+            </article>
+
+            <article class="bento-card bento-wide">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+              </div>
+              <span class="bento-kicker">WebCodecs H.264 &amp; Intel QSV</span>
+              <h3>Finished Subtitled MP4s — Not Just Text Files</h3>
+              <p>
+                Permanently burn styled captions directly into crisp H.264 + AAC MP4 videos on your own device via
+                WebCodecs (or Intel Quick Sync QSV on Windows Desktop), plus optional ASS, SRT, and VTT sidecars.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              </div>
+              <h3>WebGPU + WASM Background AI</h3>
+              <p>Quantized Whisper and Opus-MT / NLLB-200 run in an isolated Web Worker so editing never stutters.</p>
+            </article>
+
+            <article class="bento-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16"/><path d="M17 4v16"/><path d="M2 12h20"/></svg>
+              </div>
+              <h3>Interactive Caption Timeline</h3>
+              <p>Click cues to jump playback, split at playhead, merge lines, bulk find-and-replace, and Undo/Redo.</p>
+            </article>
+
+            <article class="bento-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </div>
+              <h3>6 Broadcast Style Presets</h3>
+              <p>YouTube Clean, TikTok Karaoke, Instagram Reels, Documentary Serif, Lecture, and Bilingual RTL stacking.</p>
+            </article>
+
+            <article class="bento-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <h3>CPS Speed &amp; Overlap Guards</h3>
+              <p>Automatic balanced 2-line wrapping and reading-speed flags highlight dense segments for quick review.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: VERIFIED LANGUAGES & DIALECT MATRIX -->
+      <section class="band band-subtle" id="languages">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Verified Language Support</p>
+            <h2 class="section-title">Honest multilingual speech &amp; translation coverage</h2>
+            <p class="section-desc">
+              Only languages verified with our Whisper + Opus-MT / NLLB-200 local pipelines are listed below.
+            </p>
+          </div>
+
+          <div class="lang-grid reveal-up">
+            <div class="lang-pill-card">
+              <strong>Arabic (MSA)</strong>
+              <span class="lang-native rtl-text" lang="ar">العربية الفصحى</span>
+              <span class="lang-tag">Verified · RTL + Glossary</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Arabic Dialects</strong>
+              <span class="lang-native rtl-text" lang="ar">مصري · خليجي · شامي · مغربي</span>
+              <span class="lang-tag">Dialect Selector · NLLB-200</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Urdu</strong>
+              <span class="lang-native rtl-text" lang="ur">اردو</span>
+              <span class="lang-tag">Verified · RTL (Select Manually)</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Persian (Farsi)</strong>
+              <span class="lang-native rtl-text" lang="fa">فارسی</span>
+              <span class="lang-tag">Verified · RTL</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Bengali</strong>
+              <span class="lang-native" lang="bn">বাংলা</span>
+              <span class="lang-tag">Verified · Select Manually</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Turkish</strong>
+              <span class="lang-native">Türkçe</span>
+              <span class="lang-tag">Verified · LTR</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Hindi</strong>
+              <span class="lang-native">हिन्दी</span>
+              <span class="lang-tag">Verified · LTR</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>English</strong>
+              <span class="lang-native">English</span>
+              <span class="lang-tag">Verified · Default Target</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>French &amp; Spanish</strong>
+              <span class="lang-native">Français · Español</span>
+              <span class="lang-tag">Supported · Whisper + NLLB</span>
+            </div>
+            <div class="lang-pill-card">
+              <strong>Indonesian</strong>
+              <span class="lang-native">Bahasa Indonesia</span>
+              <span class="lang-tag">Supported · Whisper + NLLB</span>
+            </div>
+          </div>
+
+          <div class="honest-note reveal-up">
+            <strong>Honest accuracy note:</strong> Modern Standard Arabic achieves strong accuracy even on Balanced Mode
+            (~352 MB), while colloquial Egyptian/Maghrebi Arabic, Urdu, and Bengali benefit from selecting the spoken
+            language manually (avoiding Urdu/Hindi or Bengali/Devanagari script drift) and using High Accuracy Mode on
+            capable desktops. Every caption remains editable inline before MP4 burn-in.
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6: CONNECTED 4-STEP WORKFLOW RAIL -->
+      <section class="band" id="how-it-works">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Workflow</p>
+            <h2 class="section-title">Four steps from raw footage to published video</h2>
+            <p class="section-desc">Zero account registration, zero cloud upload queues, and zero watermarks.</p>
+          </div>
+
+          <ol class="workflow-rail reveal-up">
+            <li class="rail-step">
+              <span class="rail-num">01</span>
+              <h3>Drop your video</h3>
+              <p>Import MP4, MOV, MKV, WebM, or voice audio directly from your desktop or phone gallery.</p>
+            </li>
+            <li class="rail-step">
+              <span class="rail-num">02</span>
+              <h3>Choose languages</h3>
+              <p>Auto-detect or select an exact Arabic dialect, Bengali, Urdu, Persian, Turkish, or English target.</p>
+            </li>
+            <li class="rail-step">
+              <span class="rail-num">03</span>
+              <h3>Edit &amp; style live</h3>
+              <p>Polish any caption on the timeline, switch presets, and preview frame-accurate RTL or Karaoke overlays.</p>
+            </li>
+            <li class="rail-step">
+              <span class="rail-num">04</span>
+              <h3>Export burned-in MP4</h3>
+              <p>Render a crisp H.264 MP4 directly on your own device, ready for YouTube, Reels, Shorts, or lectures.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- SECTION 7: PRIVACY & ON-DEVICE ARCHITECTURE SPLIT -->
+      <section class="band band-subtle" id="privacy">
+        <div class="container">
+          <div class="privacy-split reveal-up">
+            <div>
+              <p class="section-kicker">On-Device AI &amp; Privacy</p>
+              <h2 class="section-title" style="text-align: start">Zero central AI servers. Your footage stays on your device.</h2>
+              <p class="section-desc" style="text-align: start; margin-bottom: 1.5rem">
+                Bayan Studio runs quantized open-source speech recognition, neural translation, and H.264 video
+                compositing locally inside your browser, desktop app, or Android phone.
+              </p>
+              <ul class="privacy-checklist">
+                <li><strong>0 bytes of video uploaded:</strong> Audio decoding, inference, and MP4 rendering never leave your machine.</li>
+                <li><strong>Transparent one-time model caching:</strong> Downloads only your selected tier (~154 MB Lightweight or ~352 MB Balanced) from Hugging Face Hub and caches it persistently.</li>
+                <li><strong>Strict Offline Lock:</strong> Toggle offline lock after first setup to run completely air-gapped with zero network traffic.</li>
+              </ul>
+            </div>
+
+            <div class="telemetry-card" aria-label="On-device privacy and performance architecture">
+              <p class="inspector-kicker">Verified v5.1 Architecture</p>
+              <div class="telemetry-row">
+                <span>Video Data Uploaded to Cloud</span>
+                <strong class="ok-val">0 Bytes</strong>
+              </div>
+              <div class="telemetry-row">
+                <span>Default Laptop / Phone Tier</span>
+                <strong>Balanced (~352 MB)</strong>
+              </div>
+              <div class="telemetry-row">
+                <span>Low-RAM Mobile Tier</span>
+                <strong>Lightweight (~154 MB)</strong>
+              </div>
+              <div class="telemetry-row">
+                <span>High-Accuracy Desktop Tier</span>
+                <strong>Opt-In (~1.4 GB WebGPU)</strong>
+              </div>
+              <div class="telemetry-row">
+                <span>Hosting &amp; Usage Cost</span>
+                <strong class="ok-val">$0 Forever</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 8: CROSS-PLATFORM DOWNLOADS (v5.1.0) -->
+      <section class="band" id="download">
+        <div class="container">
+          <div class="section-head reveal-up">
+            <p class="section-kicker">Consistent Brand Across Every Platform</p>
+            <h2 class="section-title">Web, PWA, Windows Desktop &amp; Android — all v5.1</h2>
+            <p class="section-desc">
+              Start immediately in your browser or install standalone v5.1 packages free from GitHub Releases. Native
+              packages exclude marketing videos to stay fast and lean.
+            </p>
+          </div>
+
+          <div class="platforms-grid reveal-up">
+            <article class="platform-card">
+              <span class="platform-meta">INSTANT · ANY MODERN BROWSER</span>
+              <h3>Web Studio</h3>
+              <p>
+                Open immediately in Chrome, Edge, or Brave with WebGPU / WASM AI and WebCodecs H.264 MP4 export. Zero
+                installation required.
+              </p>
+              <a href="/studio/" class="btn btn-primary btn-sm">Launch Web Studio</a>
+            </article>
+
+            <article class="platform-card">
+              <span class="platform-meta">OFFLINE SHELL · MOBILE &amp; DESKTOP</span>
+              <h3>Installable PWA</h3>
+              <p>
+                Install Bayan Studio to your Android home screen or desktop dock with our updated v5.1 adaptive icons and
+                offline app shell.
+              </p>
+              <button type="button" id="landing-pwa-install-btn" class="btn btn-primary btn-sm" hidden>
+                Install App Now
+              </button>
+              <a href="/studio/" class="btn btn-secondary btn-sm">Open &amp; Add to Home Screen</a>
+            </article>
+
+            <article class="platform-card">
+              <span class="platform-meta">WINDOWS 10 / 11 · X64 · V5.1.0</span>
+              <h3>Windows Desktop</h3>
+              <p>
+                Branded standalone installer with dedicated splash window, About dialog, zero terminal windows, and
+                automatic Intel Quick Sync QSV support.
+              </p>
+              <a
+                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Setup.exe"
+                class="btn btn-secondary btn-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download v5.1 Setup (.exe)
+              </a>
+            </article>
+
+            <article class="platform-card">
+              <span class="platform-meta">ANDROID 8+ · SIGNED APK · V5.1.0</span>
+              <h3>Android App</h3>
+              <p>
+                Dedicated Android app with our new v5.1 adaptive icon, obsidian splash screen, gallery import, on-device
+                AI, and native Share Sheet export.
+              </p>
+              <a
+                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Android.apk"
+                class="btn btn-secondary btn-sm"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download v5.1 APK (.apk)
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 9: FINAL CTA BAND -->
+      <section class="band band-subtle">
+        <div class="container">
+          <div class="final-cta-card reveal-up">
+            <p class="section-kicker">Start in Seconds</p>
+            <h2 class="section-title" style="max-width: 18ch; margin-inline: auto">
+              Your Next Video Deserves Better Captions.
+            </h2>
+            <p class="section-desc" style="max-width: 52ch; margin: 0 auto 2rem">
+              Launch the dedicated Bayan Studio creative workspace right now — drop a video, generate synchronized
+              translated captions on-device, and export a finished MP4.
+            </p>
+            <a href="/studio/" class="btn btn-gold btn-lg">Launch Bayan Studio — Free</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- BRANDED FOOTER -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-col">
+            <a href="#top" class="footer-logo-link" aria-label="Bayan Studio home">
+              <img src="/brand/bayan-logo-horizontal-dark.svg" alt="Bayan Studio" width="176" height="45" class="brand-logo-dark" />
+              <img src="/brand/bayan-logo-horizontal-light.svg" alt="Bayan Studio" width="176" height="45" class="brand-logo-light" />
+            </a>
+            <p style="margin: 0.75rem 0 0; font-size: 0.86rem; color: var(--text-secondary); max-width: 34ch; line-height: 1.6">
+              Independent, zero-cost, on-device AI video captioning and multilingual subtitle translation studio.
+            </p>
+          </div>
+
+          <div class="footer-col">
+            <h4>Product</h4>
+            <ul>
+              <li><a href="/studio/">Launch Studio</a></li>
+              <li><a href="#showreel">Video Showreel</a></li>
+              <li><a href="#features">Features</a></li>
+              <li><a href="#languages">Verified Languages</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4>Downloads (v5.1.0)</h4>
+            <ul>
+              <li>
+                <a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">
+                  All GitHub Releases
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Setup.exe"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Windows Installer (.exe)
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Android.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Android APK (.apk)
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/SHA256SUMS.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  SHA-256 Checksums
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4>Documentation &amp; Legal</h4>
+            <ul>
+              <li>
+                <a href="https://github.com/ShuvoRahmanShuv/bayan-studio" target="_blank" rel="noopener noreferrer">
+                  GitHub Repository
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/docs/PRIVACY_AND_DATA_FLOW.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Privacy &amp; Data Flow
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/THIRD_PARTY_NOTICES.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Third-Party Notices
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/docs/V51_HOMEPAGE_MEDIA_REPORT.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Demo Media &amp; Licensing
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>Bayan Studio v5.1 · Independent On-Device AI Video Captioning</span>
+          <span>Powered by open-source Whisper, Opus-MT, NLLB-200, ONNX Runtime Web &amp; WebCodecs</span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- CINEMA VIDEO LIGHTBOX MODAL (<dialog>) -->
+    <dialog id="video-lightbox" class="video-lightbox" aria-labelledby="lightbox-title">
+      <div class="lightbox-shell">
+        <div class="lightbox-head">
+          <div>
+            <p id="lightbox-kicker" class="inspector-kicker" style="margin-bottom: 0.2rem"></p>
+            <h2 id="lightbox-title" class="lightbox-title"></h2>
+          </div>
+          <button type="button" id="lightbox-close-btn" class="icon-btn" aria-label="Close expanded video player">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="lightbox-stage">
+          <video id="lightbox-video" controls playsinline loop></video>
+        </div>
+        <div class="lightbox-foot">
+          <p id="lightbox-caption" class="lightbox-caption"></p>
+          <a href="/studio/" class="btn btn-gold btn-sm">Try in Bayan Studio →</a>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/landing.ts"></script>
   </body>
 </html>

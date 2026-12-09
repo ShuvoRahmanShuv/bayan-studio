@@ -65,6 +65,59 @@ const DEFAULT_SCHOLARLY_RULES: BuiltinGlossaryRule[] = [
     englishPatterns: [/\b(?:the\s+)?righteous\s+(?:predecessors|ancestors|salaf)\b/gi],
     canonical: "the Righteous Predecessors (Salaf)",
   },
+  {
+    sourcePattern: /ابن\s+قيم\s+الجوزية/,
+    englishPatterns: [/\b(?:the\s+)?(?:son\s+of\s+)?(?:ibn\s+)?(?:qayy?im|value)\s+(?:al[- ]?)?jawz(?:iy?yah?|iya)\b/gi],
+    canonical: "Ibn Qayyim al-Jawziyyah",
+  },
+  {
+    sourcePattern: /ابن\s+القيم/,
+    englishPatterns: [/\b(?:the\s+)?(?:son\s+of\s+(?:the\s+)?value|ibn\s+(?:al[- ]?)?qayy?im)\b/gi],
+    canonical: "Ibn al-Qayyim",
+  },
+  {
+    sourcePattern: /الإمام\s+أحمد/,
+    englishPatterns: [/\b(?:the\s+)?imam\s+ahm[ae]d\b/gi],
+    canonical: "Imam Ahmad",
+  },
+  {
+    sourcePattern: /الإمام\s+الشافعي/,
+    englishPatterns: [/\b(?:the\s+)?imam\s+(?:al[- ]?)?shafi'?i\b/gi],
+    canonical: "Imam al-Shafi'i",
+  },
+  {
+    sourcePattern: /صلى\s+الله\s+عليه\s+وسلم/,
+    englishPatterns: [
+      /\b(?:may\s+)?(?:god|allah)(?:'s)?\s+(?:prayers?|blessings?)\s+and\s+peace\s+be\s+upon\s+him\b/gi,
+      /\bpeace\s+be\s+upon\s+him\b/gi,
+    ],
+    canonical: "(peace and blessings be upon him)",
+  },
+  {
+    sourcePattern: /رحمه\s+الله/,
+    englishPatterns: [/\b(?:may\s+)?(?:god|allah)\s+have\s+mercy\s+(?:on|upon)\s+him\b/gi],
+    canonical: "(may Allah have mercy on him)",
+  },
+  {
+    sourcePattern: /رضي\s+الله\s+عنه/,
+    englishPatterns: [/\b(?:may\s+)?(?:god|allah)\s+be\s+pleased\s+with\s+him\b/gi],
+    canonical: "(may Allah be pleased with him)",
+  },
+  {
+    sourcePattern: /إن\s+شاء\s+الله/,
+    englishPatterns: [/\bif\s+god\s+wills\b/gi, /\bgod\s+willing\b/gi],
+    canonical: "in sha' Allah",
+  },
+  {
+    sourcePattern: /السنة\s+النبوية/,
+    englishPatterns: [/\b(?:the\s+)?prophetic\s+(?:year|sunnah?)\b/gi],
+    canonical: "the Prophetic Sunnah",
+  },
+  {
+    sourcePattern: /طلب\s+العلم/,
+    englishPatterns: [/\b(?:asked|asking)\s+for\s+science\b/gi, /\bsought\s+science\b/gi],
+    canonical: "sought knowledge",
+  },
 ];
 
 const HIJRI_YEAR_MISRENDER_RE =
@@ -123,7 +176,7 @@ export function applyScholarlyGlossary(
     if (!matchesSource) continue;
 
     const aliases = (entry.aliases || "")
-      .split(",")
+      .split(/[,|]/)
       .map((a) => a.trim())
       .filter(Boolean);
     for (const alias of aliases) {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 64" width="248" height="64" fill="none" role="img" aria-label="Bayan Studio">
+  <rect x="12" y="10" width="7" height="44" rx="3.5" fill="currentColor" />
+  <path d="M23 10H37.2C43.9 10 48.6 13.8 48.6 19.6C48.6 25.4 43.9 29.2 37.2 29.2H23V23H36.6C39.8 23 41.9 21.6 41.9 19.6C41.9 17.6 39.8 16.2 36.6 16.2H23V10Z" fill="currentColor" />
+  <rect x="26" y="17.8" width="2.6" height="3.6" rx="1.3" fill="currentColor" fill-opacity="0.7" />
+  <rect x="30.4" y="16.6" width="2.6" height="6" rx="1.3" fill="currentColor" fill-opacity="0.7" />
+  <rect x="34.8" y="18.2" width="2.6" height="2.8" rx="1.3" fill="currentColor" fill-opacity="0.7" />
+  <path d="M23 33.8H39.8C47.2 33.8 52.4 38 52.4 43.9C52.4 49.8 47.2 54 39.8 54H23V47.6H39.1C42.9 47.6 45.4 46.1 45.4 43.9C45.4 41.7 42.9 40.2 39.1 40.2H23V33.8Z" fill="currentColor" />
+  <rect x="26" y="42.1" width="12.5" height="3.6" rx="1.8" fill="currentColor" fill-opacity="0.7" />
+  <text x="68" y="34" fill="currentColor" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.6">Bayan</text>
+  <text x="69.5" y="50" fill="currentColor" fill-opacity="0.72" font-family="'IBM Plex Mono', 'Segoe UI', monospace" font-size="10.5" font-weight="600" letter-spacing="3.6">STUDIO</text>
+</svg>

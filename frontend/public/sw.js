@@ -1,11 +1,16 @@
-const SHELL_CACHE = "bayan-studio-shell-v4";
+const SHELL_CACHE = "bayan-studio-shell-v5.1";
 const SHELL_CORE_URLS = [
-  "./",
-  "./index.html",
-  "./manifest.webmanifest",
-  "./icons/icon.svg",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
+  "/",
+  "/index.html",
+  "/studio/",
+  "/studio/index.html",
+  "/manifest.webmanifest",
+  "/favicon.ico",
+  "/icons/icon.svg",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/brand/bayan-icon-dark.svg",
+  "/brand/bayan-icon-light.svg",
 ];
 
 self.addEventListener("install", (event) => {
@@ -38,9 +43,11 @@ self.addEventListener("message", async (event) => {
   try {
     const cache = await caches.open(SHELL_CACHE);
     const keys = await cache.keys();
-    const hasIndex = keys.some((r) => r.url.endsWith("/") || r.url.endsWith("/index.html"));
+    const hasStudio = keys.some(
+      (r) => r.url.endsWith("/studio/") || r.url.endsWith("/studio/index.html") || r.url.endsWith("/index.html"),
+    );
     event.ports?.[0]?.postMessage({
-      shellReady: hasIndex && keys.length >= 2,
+      shellReady: hasStudio && keys.length >= 2,
       cachedAssetCount: keys.length,
     });
   } catch {
@@ -53,10 +60,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Never intercept local backend API routes or Hugging Face ONNX model downloads
+  // Never intercept local backend API routes, marketing showcase videos (/media/), or Hugging Face ONNX model downloads
   // (Transformers.js caches ONNX shards directly in its own 'transformers-cache' Cache API store)
   if (
     url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/media/") ||
     url.hostname.includes("huggingface.co") ||
     url.hostname.includes("hf.co") ||
     url.hostname.includes("cdn-lfs")
@@ -64,8 +72,40 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin application shell & bundled JS/CSS/WASM assets: cache-first with background refresh
+  // Same-origin application shell & bundled JS/CSS/WASM assets
   if (url.origin === self.location.origin) {
+    // HTML document navigations: Network-First so new deployments never serve stale hashed chunk links,
+    // with automatic route-aware Cache fallback when offline.
+    if (req.mode === "navigate") {
+      event.respondWith(
+        caches.open(SHELL_CACHE).then(async (cache) => {
+          try {
+            const live = await fetch(req);
+            if (live && live.ok && live.type === "basic") {
+              cache.put(req, live.clone()).catch(() => undefined);
+            }
+            return live;
+          } catch {
+            const exact = await cache.match(req);
+            if (exact) return exact;
+            if (url.pathname.startsWith("/studio")) {
+              const studioFallback =
+                (await cache.match("/studio/index.html")) || (await cache.match("/studio/"));
+              if (studioFallback) return studioFallback;
+            }
+            const fallback = (await cache.match("/index.html")) || (await cache.match("/"));
+            if (fallback) return fallback;
+            return new Response("Offline — cached Bayan Studio shell unavailable for this route.", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            });
+          }
+        }),
+      );
+      return;
+    }
+
+    // Hashed static assets & icons: Cache-First with background refresh
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         const cached = await cache.match(req);
@@ -85,12 +125,7 @@ self.addEventListener("fetch", (event) => {
         const live = await networkPromise;
         if (live) return live;
 
-        // Offline SPA navigation fallback
-        if (req.mode === "navigate") {
-          const fallback = (await cache.match("./index.html")) || (await cache.match("./"));
-          if (fallback) return fallback;
-        }
-        return new Response("Offline — cached Bayan Studio shell unavailable for this resource.", {
+        return new Response("Offline — cached Bayan Studio asset unavailable.", {
           status: 503,
           headers: { "Content-Type": "text/plain; charset=utf-8" },
         });
