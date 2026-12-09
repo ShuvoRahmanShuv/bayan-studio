@@ -41,9 +41,9 @@ const REEL_DEMOS: ReelDemoSpec[] = [
     sampleOrigRtl: true,
     sampleOrigLang: "ar",
     sampleTrans: "Imam Ibn Taymiyyah was born in the city of Harran in 661 AH.",
-    poster: "/media/demo1-arabic-doc-poster.jpg",
-    mp4: "/media/demo1-arabic-doc.mp4",
-    webm: "/media/demo1-arabic-doc.webm",
+    poster: "/media/demo1-arabic-doc-poster.jpg?v=511",
+    mp4: "/media/demo1-arabic-doc.mp4?v=511",
+    webm: "/media/demo1-arabic-doc.webm?v=511",
   },
   {
     id: "demo2-bilingual-rtl",
@@ -58,9 +58,9 @@ const REEL_DEMOS: ReelDemoSpec[] = [
     sampleOrigRtl: true,
     sampleOrigLang: "ar",
     sampleTrans: "Beneficial knowledge is a light that opens doors to understanding and wisdom.",
-    poster: "/media/demo2-bilingual-rtl-poster.jpg",
-    mp4: "/media/demo2-bilingual-rtl.mp4",
-    webm: "/media/demo2-bilingual-rtl.webm",
+    poster: "/media/demo2-bilingual-rtl-poster.jpg?v=511",
+    mp4: "/media/demo2-bilingual-rtl.mp4?v=511",
+    webm: "/media/demo2-bilingual-rtl.webm?v=511",
   },
   {
     id: "demo3-tiktok-karaoke",
@@ -75,9 +75,9 @@ const REEL_DEMOS: ReelDemoSpec[] = [
     sampleOrigRtl: false,
     sampleOrigLang: "en",
     sampleTrans: "Burn bold active-word karaoke captions right on your own device.",
-    poster: "/media/demo3-tiktok-karaoke-poster.jpg",
-    mp4: "/media/demo3-tiktok-karaoke.mp4",
-    webm: "/media/demo3-tiktok-karaoke.webm",
+    poster: "/media/demo3-tiktok-karaoke-poster.jpg?v=511",
+    mp4: "/media/demo3-tiktok-karaoke.mp4?v=511",
+    webm: "/media/demo3-tiktok-karaoke.webm?v=511",
   },
   {
     id: "demo4-bengali-podcast",
@@ -92,9 +92,9 @@ const REEL_DEMOS: ReelDemoSpec[] = [
     sampleOrigRtl: false,
     sampleOrigLang: "bn",
     sampleTrans: "In this episode, see how Bengali speech translates into crisp English subtitles on-device.",
-    poster: "/media/demo4-bengali-podcast-poster.jpg",
-    mp4: "/media/demo4-bengali-podcast.mp4",
-    webm: "/media/demo4-bengali-podcast.webm",
+    poster: "/media/demo4-bengali-podcast-poster.jpg?v=511",
+    mp4: "/media/demo4-bengali-podcast.mp4?v=511",
+    webm: "/media/demo4-bengali-podcast.webm?v=511",
   },
   {
     id: "demo5-urdu-short",
@@ -109,9 +109,9 @@ const REEL_DEMOS: ReelDemoSpec[] = [
     sampleOrigRtl: true,
     sampleOrigLang: "ur",
     sampleTrans: "Prepare your Urdu and Arabic videos with English subtitles in seconds.",
-    poster: "/media/demo5-urdu-short-poster.jpg",
-    mp4: "/media/demo5-urdu-short.mp4",
-    webm: "/media/demo5-urdu-short.webm",
+    poster: "/media/demo5-urdu-short-poster.jpg?v=511",
+    mp4: "/media/demo5-urdu-short.mp4?v=511",
+    webm: "/media/demo5-urdu-short.webm?v=511",
   },
 ];
 
@@ -204,9 +204,74 @@ const PIPELINE_STAGES: PipelineStage[] = [
   },
 ];
 
-function isSaveDataEnabled(): boolean {
-  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return Boolean(conn?.saveData);
+interface PlaybackProfile {
+  tier: "reduced" | "mobile" | "balanced" | "high";
+  allowAutoplay: boolean;
+  maxConcurrent: number;
+  heroMp4: string;
+  heroWebm: string;
+}
+
+const HERO_MP4_HD = "/media/hero-bg.mp4?v=511";
+const HERO_MP4_LITE = "/media/hero-bg-lite.mp4?v=511";
+const HERO_WEBM = "/media/hero-bg.webm?v=511";
+
+function detectPlaybackProfile(reduceMotion: boolean): PlaybackProfile {
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  const saveData = Boolean(nav.connection?.saveData);
+  const netType = nav.connection?.effectiveType || "";
+  if (reduceMotion || saveData || netType === "slow-2g" || netType === "2g") {
+    return {
+      tier: "reduced",
+      allowAutoplay: false,
+      maxConcurrent: 0,
+      heroMp4: HERO_MP4_LITE,
+      heroWebm: HERO_WEBM,
+    };
+  }
+  const width = window.innerWidth;
+  const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+  const cores = navigator.hardwareConcurrency || 0;
+  const memGb = nav.deviceMemory || 0;
+
+  if (
+    width < 768 ||
+    coarsePointer ||
+    netType === "3g" ||
+    (memGb > 0 && memGb <= 4) ||
+    (cores > 0 && cores <= 4)
+  ) {
+    return {
+      tier: "mobile",
+      allowAutoplay: true,
+      maxConcurrent: 1,
+      heroMp4: HERO_MP4_LITE,
+      heroWebm: HERO_WEBM,
+    };
+  }
+
+  // Dedicated high-core desktop stations (12+ threads & >=16GB RAM on >=1440px) get 3 concurrent demos;
+  // typical ultrabooks/laptops (e.g. 4C/8T Intel i5 + Intel UHD 620) get balanced max 2 concurrent demos.
+  if (width >= 1440 && cores >= 12 && (memGb === 0 || memGb >= 16)) {
+    return {
+      tier: "high",
+      allowAutoplay: true,
+      maxConcurrent: 3,
+      heroMp4: HERO_MP4_HD,
+      heroWebm: HERO_WEBM,
+    };
+  }
+
+  return {
+    tier: "balanced",
+    allowAutoplay: true,
+    maxConcurrent: 2,
+    heroMp4: HERO_MP4_HD,
+    heroWebm: HERO_WEBM,
+  };
 }
 
 /**
@@ -249,8 +314,7 @@ function safePlay(video: HTMLVideoElement, allowUnmutedFallback = false): Promis
 
 function initLanding(): void {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const saveData = isSaveDataEnabled();
-  const allowAutoplay = !reduceMotion && !saveData;
+  let profile = detectPlaybackProfile(reduceMotion);
 
   const themeBtn = document.getElementById("landing-theme-toggle") as HTMLButtonElement | null;
   initThemeToggle(themeBtn);
@@ -288,65 +352,12 @@ function initLanding(): void {
   });
 
   // ------------------------------------------------------------------
-  // 1. HERO CINEMATIC BACKGROUND VIDEO (Hardware-Decoded H.264 MP4)
+  // 1 & 2. UNIFIED DEVICE-AWARE VIDEO ORCHESTRATOR (HERO + SHOWREEL + LIGHTBOX)
   // ------------------------------------------------------------------
+  const heroSection = document.querySelector<HTMLElement>(".cinema-hero");
   const heroVideo = document.getElementById("hero-bg-video") as HTMLVideoElement | null;
   const heroToggleBtn = document.getElementById("hero-video-toggle") as HTMLButtonElement | null;
-  let heroUserPaused = false;
 
-  const syncHeroToggleLabel = () => {
-    if (!heroToggleBtn || !heroVideo) return;
-    const isPaused = heroVideo.paused;
-    heroToggleBtn.textContent = isPaused ? "▶ Play Video" : "❚❚ Background Video";
-    heroToggleBtn.setAttribute("aria-pressed", String(isPaused));
-  };
-
-  if (heroVideo) {
-    heroVideo.muted = true;
-    heroVideo.addEventListener("play", syncHeroToggleLabel);
-    heroVideo.addEventListener("pause", syncHeroToggleLabel);
-
-    if (allowAutoplay) {
-      ensureVideoSrc(heroVideo, "/media/hero-bg.mp4", "/media/hero-bg.webm");
-      void safePlay(heroVideo).then(syncHeroToggleLabel);
-    } else {
-      heroVideo.pause();
-      syncHeroToggleLabel();
-    }
-
-    heroToggleBtn?.addEventListener("click", () => {
-      ensureVideoSrc(heroVideo, "/media/hero-bg.mp4", "/media/hero-bg.webm");
-      if (heroVideo.paused) {
-        heroUserPaused = false;
-        void safePlay(heroVideo).then(syncHeroToggleLabel);
-      } else {
-        heroUserPaused = true;
-        heroVideo.pause();
-        syncHeroToggleLabel();
-      }
-    });
-
-    const heroSection = document.querySelector(".cinema-hero");
-    if (heroSection && "IntersectionObserver" in window) {
-      const heroObs = new IntersectionObserver(
-        (entries) => {
-          const visible = entries[0]?.isIntersecting ?? false;
-          if (!visible && !heroVideo.paused) {
-            heroVideo.pause();
-          } else if (visible && allowAutoplay && !heroUserPaused && !document.hidden) {
-            void safePlay(heroVideo);
-          }
-          syncHeroToggleLabel();
-        },
-        { threshold: 0.1 },
-      );
-      heroObs.observe(heroSection);
-    }
-  }
-
-  // ------------------------------------------------------------------
-  // 2. MULTI-VIDEO SHOWREEL + FEATURED PLAYER + CINEMA LIGHTBOX
-  // ------------------------------------------------------------------
   const featuredVideo = document.getElementById("featured-demo-video") as HTMLVideoElement | null;
   const featuredStage = document.getElementById("featured-video-stage");
   const featuredLangBadge = document.getElementById("featured-lang-badge");
@@ -374,7 +385,24 @@ function initLanding(): void {
     .filter((v): v is HTMLVideoElement => Boolean(v));
 
   let activeDemoId = REEL_DEMOS[0].id;
-  let featuredInView = false;
+  let heroUserPaused = false;
+  let featuredUserPaused = false;
+  let heroRatio = 1;
+  let featuredRatio = 0;
+  const cardRatios = new Map<HTMLElement, number>();
+  let hoveredCard: HTMLElement | null = null;
+
+  const syncHeroToggleLabel = () => {
+    if (!heroToggleBtn || !heroVideo) return;
+    const isPaused = heroVideo.paused;
+    heroToggleBtn.textContent = isPaused ? "▶ Play Video" : "❚❚ Background Video";
+    heroToggleBtn.setAttribute("aria-pressed", String(isPaused));
+  };
+
+  const syncFeaturedPlayBtn = () => {
+    if (!featuredPlayBtn || !featuredVideo) return;
+    featuredPlayBtn.textContent = featuredVideo.paused ? "▶ Play" : "❚❚ Pause";
+  };
 
   const syncAudioButtons = () => {
     if (featuredMuteBtn && featuredVideo) {
@@ -401,10 +429,153 @@ function initLanding(): void {
     syncAudioButtons();
   };
 
-  const syncFeaturedPlayBtn = () => {
-    if (!featuredPlayBtn || !featuredVideo) return;
-    featuredPlayBtn.textContent = featuredVideo.paused ? "▶ Play" : "❚❚ Pause";
+  const pauseWithoutReset = (video: HTMLVideoElement | null) => {
+    if (video && !video.paused) {
+      video.pause();
+    }
   };
+
+  /**
+   * Single authority over all homepage <video> elements:
+   * - Never resets currentTime on scroll or pause/resume.
+   * - Hero gets exclusive GPU decode priority while visible (unless user explicitly unmuted a demo).
+   * - Enforces device-tier concurrency budget (1 mobile, 2 laptop/Intel UHD, 3 high-end desktop).
+   */
+  const reconcilePlayback = () => {
+    // 1. Tab hidden or cinema lightbox open -> pause all inline videos cleanly
+    if (document.hidden || lightbox?.open) {
+      pauseWithoutReset(heroVideo);
+      pauseWithoutReset(featuredVideo);
+      allReelVideos.forEach((v) => pauseWithoutReset(v));
+      syncHeroToggleLabel();
+      syncFeaturedPlayBtn();
+      syncAudioButtons();
+      return;
+    }
+
+    // Check if user explicitly unmuted a showreel video (must never be interrupted by hero priority)
+    const activeUnmutedDemo =
+      (featuredVideo && !featuredVideo.muted && !featuredVideo.paused ? featuredVideo : null) ||
+      allReelVideos.find((v) => !v.muted && !v.paused) ||
+      null;
+
+    // 2. Hero priority while hero is in view
+    if (heroVideo && heroRatio >= 0.25 && !activeUnmutedDemo) {
+      if (profile.allowAutoplay && !heroUserPaused) {
+        ensureVideoSrc(heroVideo, profile.heroMp4, profile.heroWebm);
+        if (heroVideo.paused) {
+          void safePlay(heroVideo).then(syncHeroToggleLabel);
+        }
+      } else {
+        pauseWithoutReset(heroVideo);
+      }
+      pauseWithoutReset(featuredVideo);
+      allReelVideos.forEach((v) => pauseWithoutReset(v));
+      syncHeroToggleLabel();
+      syncFeaturedPlayBtn();
+      syncAudioButtons();
+      return;
+    }
+
+    // 3. Outside Hero (or user listening to an unmuted demo) -> pause hero cleanly
+    pauseWithoutReset(heroVideo);
+    syncHeroToggleLabel();
+
+    if (!profile.allowAutoplay && !activeUnmutedDemo) {
+      pauseWithoutReset(featuredVideo);
+      allReelVideos.forEach((v) => pauseWithoutReset(v));
+      syncFeaturedPlayBtn();
+      syncAudioButtons();
+      return;
+    }
+
+    // Build ranked candidate list within device concurrency budget
+    type Candidate = {
+      video: HTMLVideoElement;
+      mp4: string;
+      webm: string;
+      score: number;
+    };
+    const candidates: Candidate[] = [];
+
+    if (featuredVideo && (featuredRatio >= 0.15 || !featuredVideo.muted) && !featuredUserPaused) {
+      const spec = REEL_DEMOS.find((d) => d.id === activeDemoId) ?? REEL_DEMOS[0];
+      let score = 0;
+      if (!featuredVideo.muted) score += 1000;
+      else if (featuredRatio >= 0.35) score += 220 + featuredRatio * 50;
+      else score += featuredRatio * 90;
+      candidates.push({ video: featuredVideo, mp4: spec.mp4, webm: spec.webm, score });
+    }
+
+    for (const card of reelCards) {
+      const vid = card.querySelector<HTMLVideoElement>("video.reel-video");
+      if (!vid) continue;
+      const ratio = cardRatios.get(card) ?? 0;
+      const isHovered = hoveredCard === card;
+      const isUnmuted = !vid.muted;
+      if (ratio < 0.15 && !isHovered && !isUnmuted) continue;
+      const mp4 = vid.dataset.srcMp4 || "";
+      const webm = vid.dataset.srcWebm || "";
+      if (!mp4) continue;
+      let score = ratio * 100;
+      if (isUnmuted) score += 1000;
+      if (isHovered) score += 500;
+      candidates.push({ video: vid, mp4, webm, score });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const budget = Math.max(activeUnmutedDemo ? 1 : 0, profile.maxConcurrent);
+    const winners = new Set<HTMLVideoElement>(candidates.slice(0, budget).map((c) => c.video));
+
+    // Pause losers first so hardware decoder slots free up before starting winners
+    if (featuredVideo && !winners.has(featuredVideo)) {
+      pauseWithoutReset(featuredVideo);
+    }
+    for (const vid of allReelVideos) {
+      if (!winners.has(vid)) {
+        pauseWithoutReset(vid);
+      }
+    }
+
+    for (const c of candidates.slice(0, budget)) {
+      ensureVideoSrc(c.video, c.mp4, c.webm);
+      if (c.video.paused) {
+        void safePlay(c.video, !c.video.muted).then(() => {
+          syncFeaturedPlayBtn();
+          syncAudioButtons();
+        });
+      }
+    }
+
+    syncFeaturedPlayBtn();
+    syncAudioButtons();
+  };
+
+  if (heroVideo) {
+    heroVideo.muted = true;
+    heroVideo.addEventListener("play", syncHeroToggleLabel);
+    heroVideo.addEventListener("pause", syncHeroToggleLabel);
+
+    if (profile.allowAutoplay) {
+      ensureVideoSrc(heroVideo, profile.heroMp4, profile.heroWebm);
+      void safePlay(heroVideo).then(syncHeroToggleLabel);
+    } else {
+      heroVideo.pause();
+      syncHeroToggleLabel();
+    }
+
+    heroToggleBtn?.addEventListener("click", () => {
+      ensureVideoSrc(heroVideo, profile.heroMp4, profile.heroWebm);
+      if (heroVideo.paused) {
+        heroUserPaused = false;
+        void safePlay(heroVideo).then(syncHeroToggleLabel);
+      } else {
+        heroUserPaused = true;
+        heroVideo.pause();
+        syncHeroToggleLabel();
+      }
+    });
+  }
 
   if (featuredVideo) {
     featuredVideo.addEventListener("play", syncFeaturedPlayBtn);
@@ -414,8 +585,10 @@ function initLanding(): void {
       const spec = REEL_DEMOS.find((d) => d.id === activeDemoId) ?? REEL_DEMOS[0];
       ensureVideoSrc(featuredVideo, spec.mp4, spec.webm);
       if (featuredVideo.paused) {
+        featuredUserPaused = false;
         void safePlay(featuredVideo, true).then(syncFeaturedPlayBtn);
       } else {
+        featuredUserPaused = true;
         featuredVideo.pause();
         syncFeaturedPlayBtn();
       }
@@ -453,13 +626,16 @@ function initLanding(): void {
       featuredVideo.dataset.demoId = spec.id;
       ensureVideoSrc(featuredVideo, spec.mp4, spec.webm);
       if (opts.unmute) {
+        featuredUserPaused = false;
         muteEveryVideoExcept(featuredVideo);
+        pauseWithoutReset(heroVideo);
         featuredVideo.muted = false;
         featuredVideo.volume = 1;
       } else {
         featuredVideo.muted = true;
       }
-      if (opts.userInitiated || (allowAutoplay && featuredInView)) {
+      if (opts.userInitiated) {
+        featuredUserPaused = false;
         void safePlay(featuredVideo, true).then(() => {
           syncFeaturedPlayBtn();
           syncAudioButtons();
@@ -476,8 +652,9 @@ function initLanding(): void {
   const openLightbox = (demoId: string) => {
     const spec = REEL_DEMOS.find((d) => d.id === demoId) ?? REEL_DEMOS[0];
     if (!lightbox || !lightboxVideo) return;
-    featuredVideo?.pause();
-    allReelVideos.forEach((v) => v.pause());
+    pauseWithoutReset(heroVideo);
+    pauseWithoutReset(featuredVideo);
+    allReelVideos.forEach((v) => pauseWithoutReset(v));
     muteEveryVideoExcept(lightboxVideo);
 
     if (lightboxKicker) lightboxKicker.textContent = `${spec.langBadge} · ${spec.presetBadge}`;
@@ -496,11 +673,7 @@ function initLanding(): void {
     lightboxVideo.pause();
     lightboxVideo.muted = true;
     lightbox.close();
-    if (allowAutoplay && featuredInView && featuredVideo) {
-      featuredVideo.muted = true;
-      void safePlay(featuredVideo);
-    }
-    enforceReelPlaybackCap();
+    reconcilePlayback();
   };
 
   lightboxCloseBtn?.addEventListener("click", closeLightbox);
@@ -509,6 +682,8 @@ function initLanding(): void {
   });
   lightbox?.addEventListener("cancel", () => {
     lightboxVideo?.pause();
+    if (lightboxVideo) lightboxVideo.muted = true;
+    window.setTimeout(reconcilePlayback, 50);
   });
 
   heroReelChips.forEach((chip) => {
@@ -526,8 +701,10 @@ function initLanding(): void {
     const spec = REEL_DEMOS.find((d) => d.id === activeDemoId) ?? REEL_DEMOS[0];
     ensureVideoSrc(featuredVideo, spec.mp4, spec.webm);
     if (featuredVideo.paused) {
+      featuredUserPaused = false;
       void safePlay(featuredVideo, true).then(syncFeaturedPlayBtn);
     } else {
+      featuredUserPaused = true;
       featuredVideo.pause();
       syncFeaturedPlayBtn();
     }
@@ -539,7 +716,9 @@ function initLanding(): void {
     ensureVideoSrc(featuredVideo, spec.mp4, spec.webm);
     const nextMuted = !featuredVideo.muted;
     if (!nextMuted) {
+      featuredUserPaused = false;
       muteEveryVideoExcept(featuredVideo);
+      pauseWithoutReset(heroVideo);
       featuredVideo.muted = false;
       featuredVideo.volume = 1;
       void safePlay(featuredVideo, true).then(() => {
@@ -554,82 +733,45 @@ function initLanding(): void {
 
   featuredExpandBtn?.addEventListener("click", () => openLightbox(activeDemoId));
 
-  // Concurrency-capped IntersectionObserver for Showreel gallery cards
-  const visibleCards = new Set<HTMLElement>();
-  const enforceReelPlaybackCap = () => {
-    if (!allowAutoplay || document.hidden || lightbox?.open) {
-      allReelVideos.forEach((v) => {
-        if (v.muted) v.pause();
-      });
-      return;
-    }
-    const maxConcurrent = window.innerWidth >= 1024 ? 5 : window.innerWidth >= 640 ? 2 : 1;
-    let playingCount = 0;
-    for (const card of reelCards) {
-      const vid = card.querySelector<HTMLVideoElement>("video.reel-video");
-      if (!vid) continue;
-      const mp4 = vid.dataset.srcMp4 || "";
-      const webm = vid.dataset.srcWebm || "";
-      // Keep user-unmuted card playing regardless of cap
-      if (!vid.muted && visibleCards.has(card)) {
-        if (mp4) ensureVideoSrc(vid, mp4, webm);
-        void safePlay(vid, true);
-        playingCount++;
-        continue;
-      }
-      if (visibleCards.has(card) && playingCount < maxConcurrent) {
-        if (mp4) ensureVideoSrc(vid, mp4, webm);
-        void safePlay(vid);
-        playingCount++;
-      } else {
-        if (!vid.paused) vid.pause();
-      }
-    }
-  };
-
+  // Single IntersectionObserver with multi-step ratios feeding reconcilePlayback()
   if ("IntersectionObserver" in window) {
-    if (featuredStage && featuredVideo) {
-      const featObs = new IntersectionObserver(
-        (entries) => {
-          featuredInView = entries[0]?.isIntersecting ?? false;
-          const spec = REEL_DEMOS.find((d) => d.id === activeDemoId) ?? REEL_DEMOS[0];
-          if (featuredInView && allowAutoplay && !document.hidden && !lightbox?.open) {
-            ensureVideoSrc(featuredVideo, spec.mp4, spec.webm);
-            void safePlay(featuredVideo).then(syncFeaturedPlayBtn);
-          } else if (!featuredInView && !featuredVideo.paused) {
-            featuredVideo.pause();
-            syncFeaturedPlayBtn();
-          }
-        },
-        { threshold: 0.15 },
-      );
-      featObs.observe(featuredStage);
-    }
-
-    const cardObs = new IntersectionObserver(
+    const mediaObs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const el = entry.target as HTMLElement;
-          if (entry.isIntersecting) visibleCards.add(el);
-          else visibleCards.delete(el);
+          const ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+          if (el === heroSection) {
+            heroRatio = ratio;
+          } else if (el === featuredStage) {
+            featuredRatio = ratio;
+          } else if (el.hasAttribute("data-demo-card")) {
+            cardRatios.set(el, ratio);
+          }
         }
-        enforceReelPlaybackCap();
+        reconcilePlayback();
       },
-      { threshold: 0.15 },
+      { threshold: [0, 0.15, 0.25, 0.35, 0.6, 0.85] },
     );
-    reelCards.forEach((c) => cardObs.observe(c));
+    if (heroSection) mediaObs.observe(heroSection);
+    if (featuredStage) mediaObs.observe(featuredStage);
+    reelCards.forEach((c) => mediaObs.observe(c));
   }
 
-  // Card click, hover preview, sound toggle & lightbox expand
+  // Card hover promotion, click spotlight, sound toggle & lightbox expand
   reelCards.forEach((card) => {
     const demoId = card.dataset.demoCard || REEL_DEMOS[0].id;
-    const vid = card.querySelector<HTMLVideoElement>("video.reel-video");
-    const spec = REEL_DEMOS.find((d) => d.id === demoId) ?? REEL_DEMOS[0];
 
     card.addEventListener("mouseenter", () => {
-      if (!vid || saveData) return;
-      ensureVideoSrc(vid, spec.mp4, spec.webm);
-      void safePlay(vid);
+      if (!profile.allowAutoplay) return;
+      hoveredCard = card;
+      reconcilePlayback();
+    });
+
+    card.addEventListener("mouseleave", () => {
+      if (hoveredCard === card) {
+        hoveredCard = null;
+        reconcilePlayback();
+      }
     });
 
     card.addEventListener("click", (ev) => {
@@ -651,9 +793,13 @@ function initLanding(): void {
       const nextMuted = !vid.muted;
       if (!nextMuted) {
         muteEveryVideoExcept(vid);
+        pauseWithoutReset(heroVideo);
         vid.muted = false;
         vid.volume = 1;
-        void safePlay(vid, true).then(syncAudioButtons);
+        void safePlay(vid, true).then(() => {
+          syncAudioButtons();
+          reconcilePlayback();
+        });
       } else {
         vid.muted = true;
         syncAudioButtons();
@@ -668,20 +814,15 @@ function initLanding(): void {
     });
   });
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      heroVideo?.pause();
-      featuredVideo?.pause();
-      allReelVideos.forEach((v) => v.pause());
-    } else {
-      if (allowAutoplay && !heroUserPaused && heroVideo) {
-        void safePlay(heroVideo);
-      }
-      if (allowAutoplay && featuredInView && featuredVideo && !lightbox?.open) {
-        void safePlay(featuredVideo);
-      }
-      enforceReelPlaybackCap();
-    }
+  document.addEventListener("visibilitychange", reconcilePlayback);
+
+  let resizeTimer: number | null = null;
+  window.addEventListener("resize", () => {
+    if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      profile = detectPlaybackProfile(reduceMotion);
+      reconcilePlayback();
+    }, 200);
   });
 
   selectFeaturedDemo(REEL_DEMOS[0].id, { scrollIntoView: false, userInitiated: false, unmute: false });
@@ -797,9 +938,23 @@ function initLanding(): void {
   });
 
   const bars = waveformEl ? Array.from(waveformEl.querySelectorAll<HTMLElement>("i")) : [];
+  const interactiveSection = document.getElementById("interactive-studio");
+  let interactiveInView = false;
+  if (interactiveSection && "IntersectionObserver" in window) {
+    const intObs = new IntersectionObserver(
+      (entries) => {
+        interactiveInView = entries[0]?.isIntersecting ?? false;
+      },
+      { threshold: 0.05 },
+    );
+    intObs.observe(interactiveSection);
+  } else {
+    interactiveInView = true;
+  }
+
   if (!reduceMotion) {
     window.setInterval(() => {
-      if (!playing || document.hidden) return;
+      if (!playing || document.hidden || !interactiveInView) return;
       const cue = DEMO_CUES[activeCueIdx];
       activeWordIdx++;
       if (activeWordIdx >= cue.words.length) {
@@ -807,8 +962,8 @@ function initLanding(): void {
         activeCueIdx = (activeCueIdx + 1) % DEMO_CUES.length;
       }
       bars.forEach((bar, i) => {
-        const h = 8 + Math.round(((Math.sin((activeWordIdx + i) * 0.85) + 1) / 2) * 24);
-        bar.style.height = `${h}px`;
+        const scale = 0.25 + ((Math.sin((activeWordIdx + i) * 0.85) + 1) / 2) * 0.75;
+        bar.style.transform = `scaleY(${scale.toFixed(3)})`;
       });
       renderShowcase();
     }, 520);

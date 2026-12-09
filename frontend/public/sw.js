@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bayan-studio-shell-v5.2";
+const SHELL_CACHE = "bayan-studio-shell-v5.3";
 const SHELL_CORE_URLS = [
   "/",
   "/index.html",
