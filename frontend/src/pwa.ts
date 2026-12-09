@@ -47,9 +47,25 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
       "serviceWorker" in navigator &&
       (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
     ) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      const bootTs = Date.now();
+      const swReloadKey = "bayan_sw_upgraded_v6_2_1";
+
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController) return;
+        if (Date.now() - bootTs > 5000) return;
+        try {
+          if (window.sessionStorage.getItem(swReloadKey)) return;
+          window.sessionStorage.setItem(swReloadKey, "1");
+        } catch {
+          return;
+        }
+        window.location.reload();
+      });
+
       window.addEventListener("load", () => {
         navigator.serviceWorker
-          .register("/sw.js", { scope: "/" })
+          .register("/sw.js", { scope: "/", updateViaCache: "none" })
           .then((reg) => reg.update().catch(() => undefined))
           .catch(() => {
             /* Non-fatal if SW unavailable in embedded view */
@@ -81,7 +97,13 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
         if (!active) {
           // Check Cache API directly in case SW just installed
           if (typeof caches !== "undefined") {
-            const c = await caches.open("bayan-studio-shell-v5.4");
+            const allKeys = await caches.keys();
+            const shellName =
+              allKeys
+                .filter((k) => k.startsWith("bayan-studio-shell-"))
+                .sort()
+                .pop() || "bayan-studio-shell-v6.2.1";
+            const c = await caches.open(shellName);
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };
           }

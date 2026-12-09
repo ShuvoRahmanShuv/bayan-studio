@@ -1,9 +1,7 @@
-const SHELL_CACHE = "bayan-studio-shell-v6.2";
+const SHELL_CACHE = "bayan-studio-shell-v6.2.1";
 const SHELL_CORE_URLS = [
   "/",
-  "/index.html",
   "/studio/",
-  "/studio/index.html",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/icons/icon.svg",
@@ -17,7 +15,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_CORE_URLS).catch(() => undefined))
+      .then((cache) =>
+        Promise.allSettled(
+          SHELL_CORE_URLS.map((u) => cache.add(new Request(u, { cache: "reload" }))),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -82,8 +84,15 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(
         caches.open(SHELL_CACHE).then(async (cache) => {
           try {
-            const live = await fetch(req);
-            if (live && live.ok && live.type === "basic") {
+            const live = await fetch(req.url, {
+              cache: "no-cache",
+              credentials: "same-origin",
+              redirect: "manual",
+            });
+            if (live && live.type === "opaqueredirect") {
+              return live;
+            }
+            if (live && live.ok && live.type === "basic" && !live.redirected) {
               cache.put(req, live.clone()).catch(() => undefined);
             }
             return live;
