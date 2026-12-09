@@ -45,16 +45,19 @@ import {
   browserStartModelDownload,
   browserUpdateSegment,
   browserVerifyModel,
+  getAiExecutionMode,
   getDeviceCapabilitiesSnapshot,
   getDeviceTier,
+  setAiExecutionMode,
   setDeviceTier,
 } from "./engine/browserBackend";
-import type { DeviceCapabilities, DeviceTier } from "./engine/modelCatalog";
+import type { AiExecutionMode, DeviceCapabilities, DeviceTier } from "./engine/modelCatalog";
+import type { NativePickedMedia } from "./engine/nativeAndroidBridge";
 
 export type RuntimeMode = "browser" | "local_server";
 
-export { getDeviceCapabilitiesSnapshot, getDeviceTier, setDeviceTier };
-export type { DeviceCapabilities, DeviceTier };
+export { getAiExecutionMode, getDeviceCapabilitiesSnapshot, getDeviceTier, setAiExecutionMode, setDeviceTier };
+export type { AiExecutionMode, DeviceCapabilities, DeviceTier, NativePickedMedia };
 
 let activeRuntime: RuntimeMode = "browser";
 let runtimeDetected = false;
@@ -309,7 +312,8 @@ export async function fetchJob(jobId: string): Promise<JobDetail> {
 }
 
 export interface CreateJobPayload {
-  file: File;
+  file: File | null;
+  nativeMedia?: NativePickedMedia | null;
   asrProvider: string;
   translationProvider: string;
   translationModel: string;
@@ -323,6 +327,7 @@ export interface CreateJobPayload {
 
 export async function createJob(payload: CreateJobPayload): Promise<JobSummary> {
   if (activeRuntime === "browser") return browserCreateJob(payload);
+  if (!payload.file) throw new Error("Local server mode requires a File upload.");
   const form = new FormData();
   form.append("file", payload.file, payload.file.name);
   form.append("asr_provider", payload.asrProvider);

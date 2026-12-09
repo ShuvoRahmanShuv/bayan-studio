@@ -370,11 +370,12 @@ async function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void
 
 async function decodeAudioSafe(blob: Blob): Promise<AudioBuffer | null> {
   try {
+    // Pass ArrayBuffer directly without .slice(0) to avoid doubling video RAM footprint
     const buf = await blob.arrayBuffer();
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     try {
-      const decoded = await ctx.decodeAudioData(buf.slice(0));
+      const decoded = await ctx.decodeAudioData(buf);
       return decoded;
     } finally {
       await ctx.close();

@@ -1,6 +1,7 @@
 import type { ModelStatusItem } from "../types";
 
 export type DeviceTier = "lightweight" | "balanced" | "high_accuracy";
+export type AiExecutionMode = "cloud_ai" | "local_ai";
 
 export interface BrowserModelSpec {
   id: string;
@@ -31,6 +32,8 @@ export interface DeviceCapabilities {
   deviceMemoryGb: number | null;
   hardwareConcurrency: number;
   isMobile: boolean;
+  isLowRamDevice: boolean;
+  recommendedAiMode: AiExecutionMode;
   recommendedTier: DeviceTier;
   warnings: string[];
 }
@@ -187,29 +190,33 @@ export async function detectDeviceCapabilities(): Promise<DeviceCapabilities> {
       : null;
   const hardwareConcurrency = navigator.hardwareConcurrency || 4;
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isCapacitorNative = Boolean(
+    (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+  );
+  const isLowRamDevice = isMobile || isCapacitorNative || (deviceMemoryGb !== null && deviceMemoryGb <= 6);
 
-  // Default laptops, desktops, and modern phones to Balanced (~352 MB) for fast
-  // first-run startup. Weak <= 4 GB phones default to Lightweight (~154 MB).
-  // High Accuracy (~1.4 GB) stays opt-in so first-time users are never blocked by a huge download.
+  // Mobile & 3 GB-6 GB devices ALWAYS default to Cloud AI (0 MB local AI RAM).
+  // Desktop devices also get instant Cloud AI by default, with optional Local On-Device ONNX mode.
+  const recommendedAiMode: AiExecutionMode = "cloud_ai";
+
   let recommendedTier: DeviceTier = "balanced";
-  if (isMobile && (deviceMemoryGb === null || deviceMemoryGb <= 4)) {
+  if (isLowRamDevice) {
     recommendedTier = "lightweight";
   } else {
     recommendedTier = "balanced";
   }
 
   const warnings: string[] = [];
-  if (!hasWebGpu) {
-    warnings.push("WebGPU not active on this browser — running automatically on WebAssembly (CPU) fallback.");
+  if (isLowRamDevice) {
+    warnings.push(
+      "Mobile / Low-RAM Optimization active: Cloud AI handles transcription and translation with zero local model downloads (0 MB AI RAM).",
+    );
   }
-  if (!hasWebCodecs) {
-    warnings.push("WebCodecs H.264 encoder unavailable — video export will use MediaRecorder fallback.");
+  if (!hasWebCodecs && !isCapacitorNative) {
+    warnings.push("WebCodecs H.264 encoder unavailable — video export uses MediaRecorder fallback or the native Android app.");
   }
   if (!hasCacheApi) {
-    warnings.push("Cache API unavailable (private/incognito window?) — models cannot be persisted offline.");
-  }
-  if (isMobile && deviceMemoryGb !== null && deviceMemoryGb <= 4) {
-    warnings.push("Low device RAM detected (~4 GB). Use Lightweight Mode; NLLB-200 600M may exceed mobile browser memory.");
+    warnings.push("Cache API unavailable (private/incognito window?) — offline app shell cannot be persisted.");
   }
 
   return {
@@ -221,7 +228,9 @@ export async function detectDeviceCapabilities(): Promise<DeviceCapabilities> {
     hasCacheApi,
     deviceMemoryGb,
     hardwareConcurrency,
-    isMobile,
+    isMobile: isMobile || isCapacitorNative,
+    isLowRamDevice,
+    recommendedAiMode,
     recommendedTier,
     warnings,
   };

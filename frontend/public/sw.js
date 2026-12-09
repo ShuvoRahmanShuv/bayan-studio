@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bayan-studio-shell-v5.3";
+const SHELL_CACHE = "bayan-studio-shell-v5.4";
 const SHELL_CORE_URLS = [
   "/",
   "/index.html",
@@ -66,6 +66,7 @@ self.addEventListener("fetch", (event) => {
     req.headers.has("range") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/media/") ||
+    url.hostname.includes("workers.dev") ||
     url.hostname.includes("huggingface.co") ||
     url.hostname.includes("hf.co") ||
     url.hostname.includes("cdn-lfs")

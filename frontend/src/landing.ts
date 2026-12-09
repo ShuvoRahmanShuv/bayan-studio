@@ -7,7 +7,7 @@ const isCapacitorNative = Boolean(
   (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
 );
 if (isCapacitorNative && !window.location.pathname.includes("/studio")) {
-  window.location.replace("/studio/");
+  window.location.replace("/studio/index.html");
 }
 
 interface ReelDemoSpec {

@@ -28,6 +28,7 @@ exports/*.webm
 # Node, Desktop & Android dependencies and build artifacts
 **/node_modules/
 .wrangler/
+**/.wrangler/
 frontend/dist/
 dist-desktop/
 dist-android/
@@ -39,3 +40,5 @@ mobile/android/capacitor-cordova-android-plugins/build/
 *.aab
 *.exe
 *.log
+
+releases/
