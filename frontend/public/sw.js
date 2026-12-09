@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bayan-studio-shell-v5.1";
+const SHELL_CACHE = "bayan-studio-shell-v5.2";
 const SHELL_CORE_URLS = [
   "/",
   "/index.html",
@@ -63,6 +63,7 @@ self.addEventListener("fetch", (event) => {
   // Never intercept local backend API routes, marketing showcase videos (/media/), or Hugging Face ONNX model downloads
   // (Transformers.js caches ONNX shards directly in its own 'transformers-cache' Cache API store)
   if (
+    req.headers.has("range") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/media/") ||
     url.hostname.includes("huggingface.co") ||
