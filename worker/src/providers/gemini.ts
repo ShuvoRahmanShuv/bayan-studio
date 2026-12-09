@@ -28,7 +28,7 @@ import {
 let geminiCooldownUntilMs = 0;
 
 export function getGeminiHealth(env: Env): ProviderHealthSnapshot {
-  const configured = Boolean(env.GEMINI_API_KEY);
+  const configured = Boolean(env.GEMINI_API_KEY?.trim());
   const inCooldown = geminiCooldownUntilMs > Date.now();
   return {
     id: "google_gemini_free_consented",
@@ -67,7 +67,7 @@ export function isGeminiConsentedEligible(
   allowConsent: boolean | undefined,
   byokKey?: string,
 ): boolean {
-  const key = byokKey || env.GEMINI_API_KEY;
+  const key = (byokKey || env.GEMINI_API_KEY || "").trim();
   if (!key) return false;
   if (allowConsent !== true) return false;
   if (!byokKey && Date.now() < geminiCooldownUntilMs) return false;
@@ -87,14 +87,26 @@ export async function runGeminiConsentedTranscribe(
   if (!isGeminiConsentedEligible(env, allowConsent, byokKey)) {
     throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
   }
-  const apiKey = byokKey || env.GEMINI_API_KEY!;
+  const apiKey = (byokKey || env.GEMINI_API_KEY || "").trim();
   const model = "gemini-3.5-transcribe";
   const t0 = Date.now();
   const audioB64 = uint8ToBase64(req.audioBytes);
   const langPrompt =
     req.sourceLanguage && req.sourceLanguage !== "auto"
-      ? `Transcribe this spoken ${req.sourceLanguage} audio accurately in its original native script (never transliterate Bengali to Devanagari or Urdu to Hindi). Return JSON: {"detected_language":"xx","segments":[{"start":0.0,"end":3.5,"text":"..."}]}.`
-      : `Detect the spoken language and transcribe accurately in its original native script. Return JSON: {"detected_language":"xx","segments":[{"start":0.0,"end":3.5,"text":"..."}]}.`;
+      ? `Transcribe this spoken ${req.sourceLanguage} audio accurately in its original native script with punctuation. Never transliterate Bengali to Devanagari or Urdu to Hindi.`
+      : `Detect the spoken language and transcribe accurately in its original native script with punctuation.`;
+
+  const rawMime = (req.mimeType || "").toLowerCase().split(";")[0].trim();
+  const fname = (req.filename || "").toLowerCase();
+  const audioMime = rawMime.startsWith("audio/")
+    ? rawMime
+    : fname.endsWith(".wav")
+      ? "audio/wav"
+      : fname.endsWith(".m4a") || fname.endsWith(".mp4")
+        ? "audio/mp4"
+        : fname.endsWith(".ogg") || fname.endsWith(".opus")
+          ? "audio/ogg"
+          : "audio/mpeg";
 
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -112,7 +124,7 @@ export async function runGeminiConsentedTranscribe(
               { text: langPrompt },
               {
                 inlineData: {
-                  mimeType: req.mimeType || "audio/wav",
+                  mimeType: audioMime,
                   data: audioB64,
                 },
               },
@@ -121,7 +133,6 @@ export async function runGeminiConsentedTranscribe(
         ],
         generationConfig: {
           temperature: 0,
-          responseMimeType: "application/json",
         },
       }),
     },
@@ -140,24 +151,30 @@ export async function runGeminiConsentedTranscribe(
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
-  const parsed = JSON.parse(raw.replace(/```json\s*|```/gi, "")) as {
-    detected_language?: string;
-    segments?: Array<{ start?: number; end?: number; text?: string }>;
-  };
+  const totalDur = Math.max(1, req.declaredDurationSec || 10);
+  const segs: Array<{ start: number; end: number; text: string; words: [] }> = [];
 
-  const segs = (parsed.segments || [])
-    .filter((s) => typeof s.text === "string" && s.text.trim())
-    .map((s) => {
-      const s0 = Number((s.start ?? 0).toFixed(3));
-      const e0 = Math.max(s0 + 0.3, Number((s.end ?? s0 + 2).toFixed(3)));
-      return { start: s0, end: e0, text: (s.text || "").trim(), words: [] };
-    });
+  // gemini-3.5-transcribe returns clean plain transcript text; split by sentence punctuation proportionally
+  const sentences = raw
+    .split(/(?<=[.!?؟،])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const parts = sentences.length ? sentences : raw ? [raw] : [];
+  const totalChars = parts.reduce((acc, s) => acc + Math.max(1, s.length), 0) || 1;
+  let cursor = 0;
+  for (const text of parts) {
+    const dur = Math.max(0.5, (Math.max(1, text.length) / totalChars) * totalDur);
+    const s0 = Number(cursor.toFixed(3));
+    const e0 = Number(Math.min(totalDur, cursor + dur).toFixed(3));
+    segs.push({ start: s0, end: Math.max(s0 + 0.35, e0), text, words: [] });
+    cursor = e0;
+  }
 
   return {
     provider: "google_gemini_free_consented",
     model,
-    detectedLanguage: normalizeLangShort(parsed.detected_language || req.whisperLang || "ar"),
-    durationSec: Math.max(req.declaredDurationSec || 1, segs.length ? segs[segs.length - 1].end : 1),
+    detectedLanguage: normalizeLangShort(req.whisperLang || req.sourceLanguage || "ar"),
+    durationSec: totalDur,
     segments: segs,
     latencyMs: Date.now() - t0,
     estNeurons: 0,
@@ -177,7 +194,7 @@ export async function runGeminiConsentedTextTranslation(
   if (!isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent, byokKey)) {
     throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
   }
-  const apiKey = byokKey || env.GEMINI_API_KEY!;
+  const apiKey = (byokKey || env.GEMINI_API_KEY || "").trim();
   const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
   const t0 = Date.now();
   const resultMap = new Map<number, string>();

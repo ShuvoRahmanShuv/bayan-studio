@@ -22,6 +22,24 @@ import {
 const OPENROUTER_DAILY_FREE_GUARD_REQ = 45; // Safety margin under OpenRouter's 50 req/day free cap
 const OPENROUTER_RPM_LIMIT = 18; // Safety margin under 20 req/min free cap
 
+/**
+ * Strict Free-Only Model Allowlist — ZERO paid models permitted under any circumstance.
+ * Every candidate must either be OpenRouter's free meta-router (`openrouter/free`)
+ * or carry the explicit `:free` variant suffix.
+ */
+const FREE_OPENROUTER_ALLOWLIST = [
+  "openrouter/free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "google/gemma-4-26b-a4b-it:free",
+] as const;
+
+export function assertStrictlyFreeOpenRouterModel(modelId: string): void {
+  const isFree = modelId === "openrouter/free" || modelId.endsWith(":free");
+  if (!isFree) {
+    throw new Error(`OPENROUTER_PAID_MODEL_BLOCKED: Refused non-free model "${modelId}".`);
+  }
+}
+
 let openRouterCooldownUntilMs = 0;
 const recentMinuteTimestamps: number[] = [];
 
@@ -34,7 +52,7 @@ function checkRpmWindow(): boolean {
 }
 
 export function getOpenRouterHealth(env: Env, openRouterDailyReqs: number): ProviderHealthSnapshot {
-  const configured = Boolean(env.OPENROUTER_API_KEY);
+  const configured = Boolean(env.OPENROUTER_API_KEY?.trim());
   const inCooldown = openRouterCooldownUntilMs > Date.now();
   const exhausted = openRouterDailyReqs >= OPENROUTER_DAILY_FREE_GUARD_REQ;
 
@@ -57,7 +75,7 @@ export function getOpenRouterHealth(env: Env, openRouterDailyReqs: number): Prov
       word_timestamps: false,
     },
     models: {
-      text_translation: ["nvidia/nemotron-3-nano-30b-a3b:free", "openrouter/free"],
+      text_translation: [...FREE_OPENROUTER_ALLOWLIST],
     },
     privacy: {
       zero_data_retention: false,
@@ -80,7 +98,7 @@ export function isOpenRouterEligible(
   openRouterDailyReqs: number,
   byokKey?: string,
 ): boolean {
-  const key = byokKey || env.OPENROUTER_API_KEY;
+  const key = (byokKey || env.OPENROUTER_API_KEY || "").trim();
   if (!key) return false;
   // Require explicit opt-in consent when using shared free tier (or user supplied their own personal key)
   if (!byokKey && req.allowOpenRouterFreeConsent !== true && req.allowGeminiFreeTierConsent !== true) return false;
@@ -95,14 +113,14 @@ export async function runOpenRouterFreeTextTranslation(
   req: TextTranslateRequest,
   byokKey?: string,
 ): Promise<TextTranslateResult> {
-  const key = byokKey || env.OPENROUTER_API_KEY;
+  const key = (byokKey || env.OPENROUTER_API_KEY || "").trim();
   if (!key) throw new Error("OPENROUTER_UNCONFIGURED");
 
   const t0 = Date.now();
-  const candidates = ["nvidia/nemotron-3-nano-30b-a3b:free", "openrouter/free"];
+  const candidates = [...FREE_OPENROUTER_ALLOWLIST];
   const resultMap = new Map<number, string>();
   const batchSize = 20;
-  let usedModel = candidates[0];
+  let usedModel: string = candidates[0];
 
   for (let i = 0; i < req.cues.length; i += batchSize) {
     const batch = req.cues.slice(i, i + batchSize);
@@ -113,6 +131,7 @@ export async function runOpenRouterFreeTextTranslation(
     let lastErr: Error | null = null;
 
     for (const modelId of candidates) {
+      assertStrictlyFreeOpenRouterModel(modelId);
       if (!byokKey) recentMinuteTimestamps.push(Date.now());
       try {
         const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -126,7 +145,7 @@ export async function runOpenRouterFreeTextTranslation(
           body: JSON.stringify({
             model: modelId,
             temperature: 0.1,
-            max_tokens: Math.min(2048, Math.max(256, batch.length * 90)),
+            max_tokens: Math.min(2048, Math.max(1024, batch.length * 160)),
             messages: [
               { role: "system", content: systemPrompt },
               { role: "user", content: userPayload },
@@ -135,10 +154,6 @@ export async function runOpenRouterFreeTextTranslation(
         });
 
         if (!resp.ok) {
-          if (resp.status === 429 && !byokKey) {
-            const waitSec = Number(resp.headers.get("retry-after") || "90") || 90;
-            openRouterCooldownUntilMs = Date.now() + Math.min(3600, waitSec) * 1000;
-          }
           lastErr = new Error(`OPENROUTER_${resp.status}`);
           continue;
         }
@@ -146,18 +161,36 @@ export async function runOpenRouterFreeTextTranslation(
           model?: string;
           choices?: Array<{ message?: { content?: string } }>;
         };
-        content = (data?.choices?.[0]?.message?.content || "").trim();
-        usedModel = data?.model || modelId;
-        if (content) {
+        const candidateText = (data?.choices?.[0]?.message?.content || "").trim();
+        const candidateParsed = candidateText ? extractJsonArray(candidateText) : null;
+        const firstCue = batch[0]?.text?.trim() || "";
+        const firstOut = candidateParsed?.[0]?.translation?.trim() || "";
+        const looksUntranslatedEcho =
+          req.sourceLanguage.slice(0, 2) !== req.targetLanguage.slice(0, 2) &&
+          firstCue.length > 8 &&
+          firstOut === firstCue;
+        if (
+          candidateText &&
+          !looksUntranslatedEcho &&
+          (candidateParsed?.length || parseNumberedLines(candidateText, batch.map((b) => b.id)).size > 0)
+        ) {
+          content = candidateText;
+          usedModel = data?.model || modelId;
           lastErr = null;
           break;
         }
+        lastErr = new Error(`OPENROUTER_EMPTY_OR_UNPARSED:${modelId}`);
       } catch (e) {
         lastErr = e instanceof Error ? e : new Error(String(e));
       }
     }
 
-    if (lastErr && !content) throw lastErr;
+    if (lastErr && !content) {
+      if (!byokKey && lastErr.message.includes("429")) {
+        openRouterCooldownUntilMs = Date.now() + 90_000;
+      }
+      throw lastErr;
+    }
 
     const parsed = extractJsonArray(content);
     if (parsed) {

@@ -40,6 +40,7 @@ import {
   isGroqEligible,
   runGroqAsr,
   runGroqContextualTranslation,
+  runGroqDirectSpeechToEnglish,
 } from "./groq";
 import { getOpenRouterHealth, isOpenRouterEligible, runOpenRouterFreeTextTranslation } from "./openrouter";
 import type {
@@ -177,17 +178,56 @@ export async function routeAsrRequest(
     throw new Error("QUOTA_EXHAUSTED: All configured free cloud ASR providers have reached free capacity.");
   }
 
+  // Explicit consented/allowlisted provider validation selection (never bypasses consent or free caps)
+  if (req.preferredAsrProvider === "gemini") {
+    if (!geminiCanRun) {
+      throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED: Gemini requires explicit free-tier consent and configured key.");
+    }
+    const asr = await runGeminiConsentedTranscribe(env, req, true);
+    return {
+      asr,
+      fallbackUsed: false,
+      routeReason: "Explicit consented route: Google Gemini 3.5 Transcribe.",
+      userStatus: "cloud_ai_ready",
+    };
+  }
+  if (req.preferredAsrProvider === "azure" && azureCanRun) {
+    const asr = await runAzureSpeechF0Asr(env, req);
+    return {
+      asr,
+      fallbackUsed: false,
+      routeReason: `Explicit route: Microsoft Azure AI Speech F0 (${asr.model}).`,
+      userStatus: "cloud_ai_ready",
+    };
+  }
+
   let fallbackUsed = false;
   let failureNotes: string[] = [];
 
   // Route 1: Groq Speech API (Primary when GROQ_API_KEY is configured)
   if (groqCanRun) {
     try {
-      const asr = await runGroqAsr(env, req, "whisper-large-v3-turbo");
+      if (req.groqDirectTranslate) {
+        // Direct Speech -> English translation strictly uses whisper-large-v3 (NEVER turbo!)
+        const asr = await runGroqDirectSpeechToEnglish(env, {
+          audioBytes: req.audioBytes,
+          filename: req.filename,
+          mimeType: req.mimeType,
+          declaredDurationSec: req.declaredDurationSec,
+        });
+        return {
+          asr,
+          fallbackUsed: false,
+          routeReason: "Primary route: Groq whisper-large-v3 direct speech-to-English (/audio/translations).",
+          userStatus: "cloud_ai_ready",
+        };
+      }
+      const groqModel = req.groqModelOverride === "whisper-large-v3" ? "whisper-large-v3" : "whisper-large-v3-turbo";
+      const asr = await runGroqAsr(env, req, groqModel);
       return {
         asr,
         fallbackUsed: false,
-        routeReason: "Primary route: Groq whisper-large-v3-turbo (within free audio quota and 25 MB cap).",
+        routeReason: `Primary route: Groq ${groqModel} (within free audio quota and 25 MB cap).`,
         userStatus: "cloud_ai_ready",
       };
     } catch (err) {
@@ -298,6 +338,26 @@ export async function routeTextTranslation(
   const groqCanRun = isGroqEligible(env, 1024, q.groqAudioSecUsed, q.groqAudioSecBudget);
   const geminiConsented = isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
   const openRouterConsented = isOpenRouterEligible(env, req, q.openRouterDailyReqs);
+
+  // Explicit allowlisted provider selection (never bypasses consent, free allowlist, or daily free caps)
+  if (req.preferredMtProvider === "groq" && groqCanRun) {
+    const res = await runGroqContextualTranslation(env, req);
+    return { result: res, routeReason: `Explicit Groq contextual translation (${res.modelUsed}).` };
+  }
+  if (req.preferredMtProvider === "gemini") {
+    if (!geminiConsented) {
+      throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
+    }
+    const res = await runGeminiConsentedTextTranslation(env, req);
+    return { result: res, routeReason: `Explicit consented Google Gemini contextual translation (${res.modelUsed}).` };
+  }
+  if (req.preferredMtProvider === "openrouter") {
+    if (!openRouterConsented) {
+      throw new Error("OPENROUTER_CONSENT_OR_QUOTA_BLOCKED");
+    }
+    const res = await runOpenRouterFreeTextTranslation(env, req);
+    return { result: res, routeReason: `Explicit consented OpenRouter Free contextual translation (${res.modelUsed}).` };
+  }
 
   // If Cloudflare Neurons > 80% used and Groq key is configured, offload text translation to Groq first
   if (cfBudgetPct >= 0.8 && groqCanRun) {
