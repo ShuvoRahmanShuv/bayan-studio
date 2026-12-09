@@ -6,7 +6,7 @@
     <title>Bayan Studio — Creative Video Caption &amp; Translation Workspace</title>
     <meta
       name="description"
-      content="On-device AI video captioning, Arabic & multilingual translation, live timeline editing, broadcast caption presets, and burned-in MP4 export."
+      content="AI video captioning and multilingual subtitle translation — original video files and MP4 rendering stay local on your device, lightweight Zero-Data-Retention Cloud AI handles audio on phones, and optional offline Local AI runs on desktop."
     />
     <meta property="og:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
     <meta name="theme-color" content="#0A0D14" />
@@ -73,7 +73,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v5.2 Mobile-First Cloud AI</span>
+              <span class="brand-subtitle">v6.1 Cloud &amp; Local AI</span>
             </div>
           </a>
           <button
@@ -155,7 +155,7 @@
             id="runtime-switch-btn"
             class="btn btn-ghost btn-xs"
             hidden
-            title="Switch between On-Device Browser AI and Local Native Turbo Engine"
+            title="Switch between Standalone Studio Mode (Cloud AI / optional Local AI) and Local Python Engine"
           >
             Switch Engine
           </button>
@@ -182,8 +182,9 @@
                 <p class="studio-kicker">New Video Project</p>
                 <h1 class="studio-page-title">Drop your video here</h1>
                 <p class="studio-page-desc">
-                  Generate translated subtitles in seconds — powered by lightweight Cloud AI (0 MB model RAM on phones)
-                  with live timeline editing and hardware-accelerated MP4 export.
+                  Original video files, editing, and MP4 rendering stay local on your device. Compact extracted audio
+                  chunks (&le;60 s) are transcribed and translated via Zero-Data-Retention Cloud AI (0 MB model RAM on
+                  phones), or switch to offline Local AI on &ge;8 GB desktops.
                 </p>
               </div>
               <div class="studio-status-chips">
@@ -215,7 +216,8 @@
                     Drop your video here (MP4, MOV, MKV, WebM), or click to browse
                   </p>
                   <p class="dropzone-hint" id="dropzone-hint">
-                    Supports video &amp; audio up to 1 GB — processed 100% locally on your device
+                    Original video stays local on your device (0 bytes of video uploaded) · Cloud AI sends only compact
+                    audio chunks (&le;60 s) with Zero Data Retention
                   </p>
                 </div>
 
@@ -270,9 +272,10 @@
                   <label class="consent-label">
                     <input type="checkbox" id="cloud-consent-checkbox" />
                     <span>
-                      <strong>Cloud AI Privacy Consent:</strong> Send only compact extracted audio chunks (&le;60s) to
-                      Bayan Studio's free Cloudflare Workers AI gateway (<em>Zero Data Retention</em> — discarded
-                      immediately, never used for model training). Your original video stays on your device.
+                      <strong>Cloud AI Audio Consent:</strong> Your original video file, timeline edits, and final MP4
+                      export stay strictly on your device. With this checked, only compact extracted audio chunks
+                      (&le;60 s) are sent over HTTPS to Bayan Studio's free Cloudflare Workers AI gateway
+                      (<em>Zero Data Retention</em> — discarded immediately, never used for model training).
                     </span>
                   </label>
                 </div>
@@ -747,7 +750,7 @@
             <div class="settings-card">
               <h2>Custom Terminology &amp; Scholarly Glossary</h2>
               <p class="section-caption">
-                Enforces proper names, Hijri dates (AH), and Islamic or technical terminology during local translation.
+                Enforces proper names, Hijri dates (AH), and Islamic or technical terminology during Cloud AI and local translation.
               </p>
               <form id="glossary-form" class="glossary-form">
                 <input type="text" id="gl-source" class="text-input" placeholder="Source term (e.g. ابن القيم)" required />
@@ -766,11 +769,13 @@
                 <button type="submit" class="btn btn-secondary btn-sm">Save Folder</button>
               </form>
               <div class="privacy-box">
-                <h3>Transparent Hybrid Privacy (Cloud AI + Optional Local Mode)</h3>
+                <h3>Transparent Hybrid Privacy (Local Video · Zero-Retention Cloud Audio)</h3>
                 <p id="privacy-status-text">
-                  Your original video files stay 100% on your device (0 bytes of video uploaded; Cloudflare R2 is
-                  disabled). In Cloud AI mode, only compact extracted audio chunks (&le;60 s) are sent over HTTPS to
-                  Zero-Data-Retention providers with your consent. Desktop Local Mode runs 100% offline on-device.
+                  <strong>Local video vs. cloud audio:</strong> Your original video files, caption editing, and final
+                  burned-in MP4 export stay 100% local on your device (0 bytes of video uploaded; Cloudflare R2 is
+                  disabled). In Cloud AI mode (default on phones), only compact extracted audio chunks (&le;60 s) are
+                  sent over HTTPS to Zero-Data-Retention providers with your consent. Optional Desktop Local Mode
+                  (&ge;8 GB PCs) runs speech recognition and translation 100% offline on-device.
                 </p>
               </div>
 

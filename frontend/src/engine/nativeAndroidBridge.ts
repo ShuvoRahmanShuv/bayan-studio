@@ -70,6 +70,7 @@ interface BayanMediaPluginContract {
     offsetSec: number;
     durationSec: number;
     glossaryJson?: string;
+    extraHeaders?: Record<string, string>;
   }): Promise<{ statusCode: number; bodyText: string }>;
   exportSubtitledVideo(opts: {
     exportId: string;
@@ -165,6 +166,7 @@ export async function nativeUploadAudioChunk(opts: {
   offsetSec: number;
   durationSec: number;
   glossaryJson?: string;
+  extraHeaders?: Record<string, string>;
 }): Promise<{ statusCode: number; bodyText: string }> {
   const plugin = getBayanMediaPlugin();
   if (!plugin) throw new Error("Native Android uploader unavailable");

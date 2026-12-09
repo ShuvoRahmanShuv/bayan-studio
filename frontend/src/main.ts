@@ -525,8 +525,8 @@ class BayanVideoStudio {
       await this.refreshOfflineReadiness();
       this.showToast(
         next === "browser"
-          ? "Switched to 100% On-Device Browser AI (Zero Server)"
-          : "Switched to Local Native Turbo Engine (FFmpeg QSV)",
+          ? "Switched to Standalone Studio Mode (Local video & MP4 export · Cloud AI or optional Local AI)"
+          : "Switched to Local Native Turbo Engine (100% Local Python + FFmpeg QSV)",
       );
     });
 
@@ -1062,7 +1062,7 @@ class BayanVideoStudio {
       const localDetected = isLocalServerDetected();
       this.runtimeSwitchBtn.hidden = !localDetected;
       this.runtimeSwitchBtn.textContent =
-        mode === "local_server" ? "Use On-Device Browser AI" : "Use Local Turbo Engine";
+        mode === "local_server" ? "Use Standalone Mode (Cloud / Local)" : "Use Local Turbo Engine";
 
       if (mode === "browser") {
         const caps = await getDeviceCapabilitiesSnapshot();
@@ -1217,12 +1217,19 @@ class BayanVideoStudio {
   }
 
   private renderOfflineToggle(offline: boolean): void {
+    const isCloudActive = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
     this.offlineToggleBtn.setAttribute("aria-pressed", String(offline));
     this.offlineToggleBtn.classList.toggle("offline-locked", offline);
-    this.offlineToggleBtn.textContent = offline ? "OFFLINE LOCKED" : "LOCAL · AUTO-CACHE";
+    this.offlineToggleBtn.textContent = offline
+      ? "OFFLINE LOCKED"
+      : isCloudActive
+        ? "CLOUD AI · ZDR"
+        : "LOCAL · AUTO-CACHE";
     this.privacyStatusText.textContent = offline
-      ? "Strict Offline Mode is LOCKED: zero outbound network requests permitted; only cached local AI models run."
-      : "Local AI Mode: your videos never leave your PC. Internet is used only if you download an open-source model in AI Models.";
+      ? "Strict Offline Lock active: zero outbound network requests permitted. Only cached local desktop AI models and local MP4 rendering run."
+      : isCloudActive
+        ? "Local Video vs. Cloud Audio: Your original video file, timeline editing, and final burned-in MP4 export stay 100% local on your device (0 bytes of video uploaded). Only compact extracted audio chunks (<=60 s) are sent over HTTPS to Cloudflare Workers AI (Zero Data Retention — discarded immediately, never used for model training) with your consent. Switch to Desktop Local Mode on >=8 GB PCs for 100% offline speech AI."
+        : "Desktop Local AI Mode: Original videos, speech audio, and MP4 rendering stay 100% on your PC. Internet is used only when downloading open-source Whisper/NLLB weights in AI Models.";
   }
 
   private async toggleOfflineMode(): Promise<void> {

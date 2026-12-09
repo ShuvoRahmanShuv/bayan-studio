@@ -1,7 +1,7 @@
 {
   "name": "Bayan Studio — AI Video Caption & Translation Studio",
   "short_name": "Bayan Studio",
-  "description": "100% private on-device AI video captioning, Arabic & multilingual subtitle translation, live timeline editor, and MP4 export.",
+  "description": "Multilingual AI video captioning and translation studio — original videos and MP4 rendering stay local on your device, lightweight Zero-Data-Retention Cloud AI powers phones, and optional offline Local AI runs on desktop.",
   "id": "/studio/",
   "start_url": "/studio/",
   "scope": "/",
