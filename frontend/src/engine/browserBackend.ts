@@ -13,7 +13,12 @@ import type {
 import type { CreateJobPayload } from "../api";
 import {
   CloudQuotaError,
+  describeEffectiveCloudRouting,
   fetchCloudGatewayHealth,
+  fetchCloudProvidersCatalog,
+  formatModelDisplayName,
+  getCachedCloudProvidersCatalog,
+  getCloudAiRoutingPrefs,
   runCloudAiPipeline,
   syncProjectMetadataToCloudD1,
 } from "./cloudAiClient";
@@ -247,7 +252,9 @@ export async function browserFetchHealth(): Promise<HealthResponse> {
   await idbEnsureGlossarySeeded();
 
   const nativeAndroid = isNativeAndroidMediaAvailable();
-  const cloudHealth = offlineMode ? { status: "unreachable" as const } : await fetchCloudGatewayHealth();
+  const [cloudHealth, cloudProviders] = offlineMode
+    ? [{ status: "unreachable" as const }, null]
+    : await Promise.all([fetchCloudGatewayHealth(), fetchCloudProvidersCatalog()]);
 
   return {
     status: "ok",
@@ -263,6 +270,7 @@ export async function browserFetchHealth(): Promise<HealthResponse> {
     cloud_database_connected: Boolean(cloudHealth.infrastructure?.database?.includes("D1")),
     cloud_quota_pct: cloudHealth.quota?.daily_pct_used,
     cloud_resets_at_utc: cloudHealth.quota?.resets_at_utc,
+    cloud_providers: cloudProviders,
     native_android_media: nativeAndroid,
     models_dir:
       aiMode === "cloud_ai"
@@ -536,6 +544,8 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
 
   try {
     const customGlossary = await idbEnsureGlossarySeeded();
+    const routingPrefs = getCloudAiRoutingPrefs();
+    const providersCatalog = getCachedCloudProvidersCatalog() || (await fetchCloudProvidersCatalog());
     const result = await runCloudAiPipeline({
       jobId: job.id,
       file,
@@ -546,6 +556,8 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       sourceLanguage: job.source_language,
       targetLanguage: job.target_language,
       glossary: customGlossary,
+      routingPrefs,
+      providersCatalog,
       onProgress: (status, pct, stageMsg) => {
         void updateJob({
           status: status as StoredJob["status"],
@@ -594,6 +606,12 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
     });
 
     const savedSegs = await idbReplaceSegments(job.id, segInputs);
+    const actualAsrLabel = formatModelDisplayName(result.provider, result.asrModel);
+    const actualMtLabel =
+      result.translationProvider && result.translationProvider !== "passthrough"
+        ? formatModelDisplayName(result.translationProvider, result.translationModel)
+        : null;
+    const providerSummary = actualMtLabel ? `${actualAsrLabel} → ${actualMtLabel}` : actualAsrLabel;
     await updateJob({
       status: "completed",
       progress: 100,
@@ -604,14 +622,17 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       target_is_rtl: isRtlLang(job.target_language),
       asr_provider: result.provider,
       whisper_model: result.asrModel,
-      translation_provider: "cloud_contextual",
+      translation_provider: result.translationProvider || "passthrough",
       translation_model: result.translationModel || "passthrough",
+      route_reason: result.routeReason || null,
+      translation_route_reason: result.translationRouteReason || null,
+      fallback_used: result.fallbackUsed,
       chunk_count: result.chunkCount,
       segment_count: savedSegs.length,
       uncertain_count: savedSegs.filter((s) => s.uncertain).length,
       stage_message: result.fallbackUsed
-        ? `Completed via Alternative Cloud AI · ${savedSegs.length} timed captions`
-        : `Completed via Cloud AI · ${savedSegs.length} timed captions`,
+        ? `Completed (Failover) via ${providerSummary} · ${savedSegs.length} timed captions`
+        : `Completed via ${providerSummary} · ${savedSegs.length} timed captions`,
       error_message: null,
     });
     // Best-effort lightweight subtitle metadata sync to Cloudflare D1 Free (never uploads video)
@@ -826,6 +847,8 @@ export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSu
 
   const aiMode = await getAiExecutionMode();
   const useCloud = aiMode === "cloud_ai" || Boolean(nativeMedia);
+  const routingPrefs = getCloudAiRoutingPrefs();
+  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog());
 
   const now = nowIso();
   const job: StoredJob = {
@@ -839,13 +862,16 @@ export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSu
     video_fps: 30,
     status: "queued",
     stage_message: useCloud
-      ? "Queued for lightweight Cloud AI (video stays on your device)…"
+      ? `Queued · Transcribing with ${plannedRoute.asrLabel} → Translating with ${plannedRoute.mtLabel}…`
       : "Saved locally in browser storage. Preparing audio…",
     progress: 1,
-    asr_provider: useCloud ? "cloud_whisper" : "local_whisper",
-    translation_provider: useCloud ? "cloud_contextual" : "local_nllb",
-    translation_model: useCloud ? "@cf/meta/llama-4-scout-17b-16e-instruct" : (payload.translationModel || "opus-mt-ar-en"),
-    whisper_model: useCloud ? "@cf/openai/whisper-large-v3-turbo" : (payload.whisperModel || "small"),
+    asr_provider: useCloud ? plannedRoute.asrProviderId : "local_whisper",
+    translation_provider: useCloud ? plannedRoute.mtProviderId : "local_nllb",
+    translation_model: useCloud ? (routingPrefs.mtModel !== "auto" ? routingPrefs.mtModel : plannedRoute.mtLabel) : (payload.translationModel || "opus-mt-ar-en"),
+    whisper_model: useCloud ? (routingPrefs.asrModel !== "auto" ? routingPrefs.asrModel : plannedRoute.asrLabel) : (payload.whisperModel || "small"),
+    route_reason: null,
+    translation_route_reason: null,
+    fallback_used: false,
     source_language: payload.sourceLanguage || "auto",
     target_language: payload.targetLanguage || "en",
     detected_language: null,
@@ -1124,10 +1150,17 @@ export async function browserRetryJob(
 
   const aiMode = await getAiExecutionMode();
   const useCloud = aiMode === "cloud_ai" || Boolean(job.native_uri);
+  const routingPrefs = getCloudAiRoutingPrefs();
+  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog());
   job.status = "queued";
   job.progress = 1;
   job.error_message = null;
-  job.stage_message = useCloud ? "Retrying Cloud AI (idempotent)…" : "Re-running on-device AI…";
+  job.fallback_used = false;
+  job.route_reason = null;
+  job.translation_route_reason = null;
+  job.stage_message = useCloud
+    ? `Retrying · Transcribing with ${plannedRoute.asrLabel} → Translating with ${plannedRoute.mtLabel}…`
+    : "Re-running on-device AI…";
   await idbSaveJob(job);
   if (useCloud) {
     void runCloudJobPipeline(job, mediaRec?.blob ?? null);

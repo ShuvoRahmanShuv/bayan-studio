@@ -73,7 +73,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v6.2 Cloud &amp; Local AI</span>
+              <span class="brand-subtitle">v6.3 Multi-AI Studio</span>
             </div>
           </a>
           <button
@@ -264,18 +264,85 @@
                   </div>
                 </div>
 
-                <!-- Clear AI status & zero-RAM / download notice -->
+                <!-- V6.3 Compact Multi-AI Provider Selector (Cloud AI mode) -->
+                <div id="ai-engine-selector-card" class="ai-engine-card" hidden>
+                  <div class="ai-engine-card-head">
+                    <div class="ai-engine-title-wrap">
+                      <span class="ai-engine-label">AI Engine</span>
+                      <span id="ai-engine-route-summary" class="ai-engine-route-summary">Auto (Recommended)</span>
+                    </div>
+                    <button
+                      type="button"
+                      id="open-provider-modal-btn"
+                      class="btn btn-ghost btn-xs"
+                      aria-haspopup="dialog"
+                    >
+                      Compare &amp; Configure
+                    </button>
+                  </div>
+
+                  <div id="ai-engine-quick-pills" class="ai-engine-pills" role="radiogroup" aria-label="Select AI Provider">
+                    <button type="button" class="ai-pill active" data-provider-preset="auto" role="radio" aria-checked="true">
+                      <span class="status-dot active" aria-hidden="true"></span>
+                      <span>Auto</span>
+                      <em class="ai-pill-tag">Rec</em>
+                    </button>
+                    <button type="button" class="ai-pill" data-provider-preset="groq" role="radio" aria-checked="false">
+                      <span class="status-dot available" data-dot-provider="groq_speech_api" aria-hidden="true"></span>
+                      <span>Groq AI</span>
+                    </button>
+                    <button type="button" class="ai-pill" data-provider-preset="cloudflare" role="radio" aria-checked="false">
+                      <span class="status-dot available" data-dot-provider="cloudflare_workers_ai" aria-hidden="true"></span>
+                      <span>Cloudflare AI</span>
+                    </button>
+                    <button type="button" class="ai-pill" data-provider-preset="gemini" role="radio" aria-checked="false">
+                      <span class="status-dot optin" data-dot-provider="google_gemini_free_consented" aria-hidden="true"></span>
+                      <span>Gemini</span>
+                    </button>
+                    <button type="button" class="ai-pill" data-provider-preset="openrouter" role="radio" aria-checked="false">
+                      <span class="status-dot optin" data-dot-provider="openrouter_free_text" aria-hidden="true"></span>
+                      <span>OpenRouter</span>
+                    </button>
+                    <button type="button" class="ai-pill" data-provider-preset="azure" role="radio" aria-checked="false" hidden>
+                      <span class="status-dot muted" data-dot-provider="azure_speech_f0" aria-hidden="true"></span>
+                      <span>Azure F0</span>
+                    </button>
+                  </div>
+
+                  <p id="ai-engine-privacy-strip" class="ai-engine-privacy-strip" aria-live="polite"></p>
+                </div>
+
+                <!-- Clear AI status & download notice (Desktop Local AI mode) -->
                 <div id="first-run-download-notice" class="download-notice" aria-live="polite"></div>
 
-                <!-- Transparent Cloud AI Privacy Consent (required once before uploading extracted audio) -->
+                <!-- Transparent Cloud AI Privacy Consent (dynamic for selected endpoint) -->
                 <div id="cloud-consent-box" class="cloud-consent-box" hidden>
                   <label class="consent-label">
                     <input type="checkbox" id="cloud-consent-checkbox" />
-                    <span>
+                    <span id="cloud-consent-text">
                       <strong>Cloud AI Audio Consent:</strong> Your original video file, timeline edits, and final MP4
                       export stay strictly on your device. With this checked, only compact extracted audio chunks
-                      (&le;60 s) are sent over HTTPS to Bayan Studio's free Cloudflare Workers AI gateway
-                      (<em>Zero Data Retention</em> — discarded immediately, never used for model training).
+                      (&le;60 s) are sent over HTTPS to your selected free Cloud AI provider.
+                    </span>
+                  </label>
+                </div>
+
+                <!-- Explicit Opt-In Consent for Google Gemini Free / OpenRouter Free (shown only when selected) -->
+                <div id="optin-provider-consent-box" class="cloud-consent-box optin-warning-box" hidden>
+                  <label class="consent-label" id="gemini-optin-label" hidden>
+                    <input type="checkbox" id="gemini-optin-checkbox" />
+                    <span>
+                      <strong>Google Gemini Free Tier Consent (Required):</strong> Google's Free Tier terms permit
+                      Google to review and use submitted audio/text outside EEA/UK to improve Google products. Only
+                      enable for non-sensitive videos.
+                    </span>
+                  </label>
+                  <label class="consent-label" id="openrouter-optin-label" hidden>
+                    <input type="checkbox" id="openrouter-optin-checkbox" />
+                    <span>
+                      <strong>OpenRouter Free Models Consent (Text Only):</strong> Audio is <strong>never</strong> sent
+                      to OpenRouter (speech stays on Groq/Cloudflare Whisper). Only subtitle text is sent to verified
+                      <code>:free</code> community endpoints (50 req/day cap; prompts may be logged).
                     </span>
                   </label>
                 </div>
@@ -286,14 +353,14 @@
                   Generate Captions &amp; Open Editor
                 </button>
 
-                <!-- Technical AI engine & tier knobs cleanly tucked away for everyday simplicity -->
-                <details class="advanced-ai-disclosure">
-                  <summary>Advanced AI Engine, Desktop Local Models &amp; Offline Status</summary>
+                <!-- Technical AI engine, separate ASR/Translation selectors & desktop tier knobs -->
+                <details class="advanced-ai-disclosure" id="advanced-ai-disclosure">
+                  <summary>Advanced AI Settings (Speech vs. Translation Routing &amp; Local Models)</summary>
                   <div class="advanced-ai-body">
                     <div class="tier-picker ai-mode-picker" id="ai-engine-mode-picker" role="group" aria-label="AI execution engine">
                       <button type="button" class="tier-btn active" data-ai-mode="cloud_ai">
-                        <strong>Cloud AI (Recommended)</strong>
-                        <span>0 MB phone RAM · Whisper Turbo + Contextual MT</span>
+                        <strong>Multi-Provider Cloud AI</strong>
+                        <span>0 MB phone RAM · Groq, Cloudflare, Gemini, OpenRouter</span>
                       </button>
                       <button type="button" class="tier-btn" data-ai-mode="local_ai">
                         <strong>Desktop Local AI (Offline)</strong>
@@ -301,44 +368,83 @@
                       </button>
                     </div>
 
-                    <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Desktop local AI model tier">
-                      <button type="button" class="tier-btn" data-tier="lightweight">
-                        <strong>Lightweight</strong>
-                        <span>Weak phones · ~154 MB</span>
-                      </button>
-                      <button type="button" class="tier-btn active" data-tier="balanced">
-                        <strong>Balanced</strong>
-                        <span>Default · ~352 MB</span>
-                      </button>
-                      <button type="button" class="tier-btn" data-tier="high_accuracy">
-                        <strong>High Accuracy</strong>
-                        <span>Opt-in WebGPU · ~1.4 GB</span>
-                      </button>
+                    <!-- SEPARATE SPEECH RECOGNITION & TRANSLATION SELECTORS (CLOUD AI MODE) -->
+                    <div id="cloud-advanced-routing-group" class="cloud-routing-group">
+                      <div class="options-2col">
+                        <div class="field">
+                          <label for="cloud-asr-select">Speech Recognition (Audio &rarr; Transcript)</label>
+                          <select id="cloud-asr-select" class="select-input">
+                            <option value="auto|auto">Auto — Recommended (Groq Whisper Turbo &rarr; Cloudflare ZDR)</option>
+                            <option value="groq|whisper-large-v3-turbo">Groq — Whisper Large-v3 Turbo (Fastest · Word Timestamps)</option>
+                            <option value="groq|whisper-large-v3">Groq — Whisper Large-v3 (Highest Accuracy)</option>
+                            <option value="cloudflare|@cf/openai/whisper-large-v3-turbo">Cloudflare AI — Whisper Large-v3 Turbo (Zero Data Retention)</option>
+                            <option value="gemini|gemini-3.5-transcribe">Google Gemini — Gemini 3.5 Transcribe (Opt-In Consent)</option>
+                          </select>
+                        </div>
+                        <div class="field">
+                          <label for="cloud-mt-select">Subtitle Translation (Text &rarr; Target Language)</label>
+                          <select id="cloud-mt-select" class="select-input">
+                            <option value="auto|auto">Auto — Recommended (Cloudflare Llama 4 Scout &rarr; Groq ZDR)</option>
+                            <option value="groq|openai/gpt-oss-120b">Groq — GPT-OSS-120B (Fast Contextual LLM)</option>
+                            <option value="cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct">Cloudflare AI — Llama 4 Scout (Zero Data Retention)</option>
+                            <option value="gemini|gemini-3.5-flash-lite">Google Gemini — Gemini 3.5 Flash-Lite (Opt-In Consent)</option>
+                            <option value="openrouter|openrouter/free">OpenRouter — Free Verified Router (openrouter/free · Opt-In)</option>
+                            <option value="openrouter|nvidia/nemotron-3.5-lightning:free">OpenRouter — Nemotron 3.5 Lightning (:free · Opt-In)</option>
+                            <option value="openrouter|google/gemma-4-26b-a4b-it:free">OpenRouter — Gemma 4 26B (:free · Opt-In)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <label class="checkbox-field" for="cloud-allow-fallback">
+                        <input type="checkbox" id="cloud-allow-fallback" checked />
+                        <span>
+                          If selected provider hits its free rate limit or fails, automatically fall back to an available
+                          free Zero-Data-Retention provider (never switches to paid services)
+                        </span>
+                      </label>
+                      <p id="cloud-routing-detail-note" class="provider-note"></p>
                     </div>
 
-                    <div class="options-2col">
-                      <div class="field">
-                        <label for="whisper-model">Speech Model (Whisper)</label>
-                        <select id="whisper-model" class="select-input"></select>
+                    <div id="local-advanced-models-group">
+                      <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Desktop local AI model tier">
+                        <button type="button" class="tier-btn" data-tier="lightweight">
+                          <strong>Lightweight</strong>
+                          <span>Weak phones · ~154 MB</span>
+                        </button>
+                        <button type="button" class="tier-btn active" data-tier="balanced">
+                          <strong>Balanced</strong>
+                          <span>Default · ~352 MB</span>
+                        </button>
+                        <button type="button" class="tier-btn" data-tier="high_accuracy">
+                          <strong>High Accuracy</strong>
+                          <span>Opt-in WebGPU · ~1.4 GB</span>
+                        </button>
                       </div>
-                      <div class="field">
-                        <label for="translation-provider">Translation Engine</label>
-                        <select id="translation-provider" class="select-input"></select>
-                      </div>
-                    </div>
 
-                    <div class="options-2col">
-                      <div class="field" id="translation-model-field">
-                        <label for="translation-model">Translation Weights</label>
-                        <select id="translation-model" class="select-input"></select>
+                      <div class="options-2col">
+                        <div class="field">
+                          <label for="whisper-model">Local Speech Model (Whisper)</label>
+                          <select id="whisper-model" class="select-input"></select>
+                        </div>
+                        <div class="field">
+                          <label for="translation-provider">Local Translation Engine</label>
+                          <select id="translation-provider" class="select-input"></select>
+                        </div>
                       </div>
-                      <div class="field" id="asr-provider-field" hidden>
-                        <label for="asr-provider">Speech Provider Extension</label>
-                        <select id="asr-provider" class="select-input"></select>
-                      </div>
-                    </div>
 
-                    <p id="provider-note" class="provider-note"></p>
+                      <div class="options-2col">
+                        <div class="field" id="translation-model-field">
+                          <label for="translation-model">Local Translation Weights</label>
+                          <select id="translation-model" class="select-input"></select>
+                        </div>
+                        <div class="field" id="asr-provider-field" hidden>
+                          <label for="asr-provider">Local Speech Provider</label>
+                          <select id="asr-provider" class="select-input"></select>
+                        </div>
+                      </div>
+
+                      <p id="provider-note" class="provider-note"></p>
+                    </div>
 
                     <div class="offline-readiness-pills" aria-live="polite">
                       <span id="offline-pill-shell" class="readiness-pill">App Shell: Checking…</span>
@@ -855,8 +961,8 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v6.2.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">MIT · Multi-Provider Free Cloud AI + Optional BYOK · $0 Forever</span>
+                    <h3 style="margin: 0">About Bayan Studio v6.3.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">MIT · User-Controlled Multi-AI Routing + Optional BYOK · $0 Forever</span>
                   </div>
                 </div>
                 <p>
@@ -871,6 +977,50 @@
         </section>
       </main>
     </div>
+
+    <dialog id="ai-provider-modal" class="modal-dialog provider-modal" closedby="any" aria-labelledby="provider-modal-title">
+      <div class="provider-modal-head">
+        <div>
+          <h1 id="provider-modal-title" class="dialog-title">Choose Your AI Engine</h1>
+          <p class="dialog-body" style="margin: 0">
+            Select how Bayan Studio transcribes speech and translates subtitles. Original video files and MP4 rendering
+            always stay local on your device. Strict $0 policy — zero paid fallbacks.
+          </p>
+        </div>
+        <button type="button" id="provider-modal-close-btn" class="icon-btn" aria-label="Close AI provider selector">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="provider-modal-cards" class="provider-cards-grid" aria-live="polite"></div>
+
+      <div class="provider-modal-split">
+        <div class="field">
+          <label for="modal-asr-select">Speech Recognition Model (Audio &rarr; Transcript)</label>
+          <select id="modal-asr-select" class="select-input"></select>
+        </div>
+        <div class="field">
+          <label for="modal-mt-select">Translation Model (Transcript &rarr; Target Language)</label>
+          <select id="modal-mt-select" class="select-input"></select>
+        </div>
+      </div>
+
+      <label class="checkbox-field" for="modal-allow-fallback" style="margin-top: 0.65rem">
+        <input type="checkbox" id="modal-allow-fallback" checked />
+        <span>Allow automatic failover to another free Zero-Data-Retention provider if my chosen engine is busy or hits its daily free cap</span>
+      </label>
+
+      <div class="provider-modal-foot">
+        <span id="provider-modal-quota-note" class="mono-badge">$0 Free Tier · Resets 00:00 UTC</span>
+        <div class="dialog-actions" style="margin: 0">
+          <button type="button" id="provider-modal-refresh-btn" class="btn btn-ghost btn-sm">Refresh Live Status</button>
+          <button type="button" id="provider-modal-done-btn" class="btn btn-primary btn-sm">Apply &amp; Close</button>
+        </div>
+      </div>
+    </dialog>
 
     <dialog id="delete-dialog" class="modal-dialog" closedby="any" aria-labelledby="delete-dialog-title">
       <h1 id="delete-dialog-title" class="dialog-title">Delete this video project?</h1>

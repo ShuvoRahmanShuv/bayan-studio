@@ -117,7 +117,15 @@ export async function runOpenRouterFreeTextTranslation(
   if (!key) throw new Error("OPENROUTER_UNCONFIGURED");
 
   const t0 = Date.now();
-  const candidates = [...FREE_OPENROUTER_ALLOWLIST];
+  const requestedOr = req.preferredMtModel?.trim();
+  const allowlistArr: string[] = [...FREE_OPENROUTER_ALLOWLIST];
+  if (requestedOr) {
+    assertStrictlyFreeOpenRouterModel(requestedOr);
+  }
+  const candidates =
+    requestedOr && allowlistArr.includes(requestedOr)
+      ? [requestedOr, ...allowlistArr.filter((m) => m !== requestedOr)]
+      : allowlistArr;
   const resultMap = new Map<number, string>();
   const batchSize = 20;
   let usedModel: string = candidates[0];
@@ -214,7 +222,7 @@ export async function runOpenRouterFreeTextTranslation(
     translations: resultMap,
     latencyMs: Date.now() - t0,
     estNeurons: 0,
-    fallbackUsed: !byokKey,
+    fallbackUsed: false,
     byokUsed: Boolean(byokKey),
   };
 }

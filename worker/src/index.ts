@@ -95,11 +95,11 @@ function corsHeaders(origin: string | null): Record<string, string> {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
-      "Content-Type, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, CF-Turnstile-Token",
+      "Content-Type, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Preferred-Asr, X-Bayan-Asr-Model, X-Bayan-Preferred-Mt, X-Bayan-Mt-Model, X-Bayan-Allow-Fallback, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, CF-Turnstile-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "6.2.0",
+    "X-Bayan-Api-Version": "6.3.0",
   };
 }
 
@@ -152,7 +152,7 @@ export default {
       return jsonResponse({ code: "FORBIDDEN_ORIGIN", message: "Origin not permitted." }, 403, origin);
     }
 
-    const apiVersion = env.API_VERSION || "6.2.0";
+    const apiVersion = env.API_VERSION || "6.3.0";
     const dailyBudget = Number(env.DAILY_NEURON_BUDGET || "9200");
     const groqDailySecBudget = Number(env.GROQ_DAILY_AUDIO_SEC_BUDGET || "26000");
     const azureMonthlySecBudget = Number(env.AZURE_MONTHLY_AUDIO_SEC_BUDGET || "16500");
@@ -253,12 +253,31 @@ export default {
     // ----------------------------------------------------------------
     if (request.method === "GET" && url.pathname === "/v1/providers") {
       const qCtx = await buildQuotaCtx();
+      const pctUsed = Math.min(100, Number(((qCtx.cloudflareNeuronsUsed / dailyBudget) * 100).toFixed(1)));
+      const overall = computeOverallUserStatus(env, qCtx);
       return jsonResponse(
         {
           version: apiVersion,
+          auto_active_asr_provider: overall.activeAsrProvider,
+          auto_active_mt_provider:
+            qCtx.cloudflareNeuronsUsed / dailyBudget >= 0.8 && Boolean(env.GROQ_API_KEY?.trim())
+              ? "groq_speech_api"
+              : "cloudflare_workers_ai",
           routing_strategy:
-            "byok_opt_in -> groq_primary_when_configured -> cloudflare_workers_ai_zdr -> azure_speech_f0_monthly_wav_60s -> optional_consented_gemini_or_openrouter",
+            "user_selected_or_auto(byok_opt_in -> groq_primary_when_configured -> cloudflare_workers_ai_zdr -> azure_speech_f0_monthly_wav_60s -> optional_consented_gemini_or_openrouter)",
           zero_cost_policy: "No automatic paid fallbacks. Hard-stopped on free quotas until UTC/monthly reset.",
+          quota: {
+            daily_neurons_used: qCtx.cloudflareNeuronsUsed,
+            daily_neuron_budget: dailyBudget,
+            daily_pct_used: pctUsed,
+            groq_audio_sec_used: qCtx.groqAudioSecUsed,
+            groq_audio_sec_budget: groqDailySecBudget,
+            azure_monthly_audio_sec_used: qCtx.azureMonthlyAudioSecUsed,
+            azure_monthly_audio_sec_budget: azureMonthlySecBudget,
+            openrouter_daily_reqs_used: qCtx.openRouterDailyReqs,
+            openrouter_daily_req_budget: openRouterDailyReqBudget,
+            resets_at_utc: nextUtcMidnightIso(),
+          },
           byok: {
             supported: true,
             required_for_normal_use: false,
@@ -451,7 +470,38 @@ export default {
       let allowOpenRouterConsent = openRouterConsentHeader;
       let groqModelOverride: "whisper-large-v3-turbo" | "whisper-large-v3" | undefined;
       let groqDirectTranslate = false;
-      let preferredAsrProvider: "groq" | "cloudflare" | "azure" | "gemini" | undefined;
+      let preferredAsrProvider: "auto" | "groq" | "cloudflare" | "azure" | "gemini" | undefined;
+      let preferredMtProvider: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | undefined;
+      let preferredMtModel: string | undefined;
+      let allowFallback = (request.headers.get("X-Bayan-Allow-Fallback") || "").trim().toLowerCase() !== "false";
+
+      // Header defaults (also supports native Android uploads without native code rebuilds)
+      const hdrPrefAsr = (request.headers.get("X-Bayan-Preferred-Asr") || "").trim().toLowerCase();
+      if (hdrPrefAsr === "openrouter") {
+        return jsonResponse(
+          {
+            code: "INVALID_ASR_PROVIDER",
+            message: "OpenRouter Free models are text-only for subtitle translation and do not accept audio transcription.",
+          },
+          400,
+          origin,
+        );
+      }
+      if (hdrPrefAsr === "auto" || hdrPrefAsr === "groq" || hdrPrefAsr === "cloudflare" || hdrPrefAsr === "azure" || hdrPrefAsr === "gemini") {
+        preferredAsrProvider = hdrPrefAsr;
+      }
+      const hdrAsrModel = (request.headers.get("X-Bayan-Asr-Model") || "").trim();
+      if (hdrAsrModel === "whisper-large-v3" || hdrAsrModel === "whisper-large-v3-turbo") {
+        groqModelOverride = hdrAsrModel;
+      }
+      const hdrPrefMt = (request.headers.get("X-Bayan-Preferred-Mt") || "").trim().toLowerCase();
+      if (hdrPrefMt === "auto" || hdrPrefMt === "groq" || hdrPrefMt === "cloudflare" || hdrPrefMt === "gemini" || hdrPrefMt === "openrouter") {
+        preferredMtProvider = hdrPrefMt;
+      }
+      const hdrMtModel = (request.headers.get("X-Bayan-Mt-Model") || "").trim();
+      if (hdrMtModel && hdrMtModel !== "auto") {
+        preferredMtModel = hdrMtModel.slice(0, 96);
+      }
 
       const ctype = (request.headers.get("Content-Type") || "").toLowerCase();
       try {
@@ -478,16 +528,37 @@ export default {
           if (String(form.get("allow_openrouter_free_consent") || "").toLowerCase() === "true") {
             allowOpenRouterConsent = true;
           }
-          const rawGroqModel = String(form.get("groq_model") || "").trim();
+          if (form.get("allow_fallback") !== null) {
+            allowFallback = String(form.get("allow_fallback")).trim().toLowerCase() !== "false";
+          }
+          const rawGroqModel = String(form.get("groq_model") || form.get("asr_model") || "").trim();
           if (rawGroqModel === "whisper-large-v3" || rawGroqModel === "whisper-large-v3-turbo") {
             groqModelOverride = rawGroqModel;
           }
           if (String(form.get("groq_task") || "").trim().toLowerCase() === "translate") {
             groqDirectTranslate = true;
           }
-          const rawPrefAsr = String(form.get("preferred_provider") || "").trim().toLowerCase();
-          if (rawPrefAsr === "groq" || rawPrefAsr === "cloudflare" || rawPrefAsr === "azure" || rawPrefAsr === "gemini") {
+          const rawPrefAsr = String(form.get("preferred_asr_provider") || form.get("preferred_provider") || "").trim().toLowerCase();
+          if (rawPrefAsr === "openrouter") {
+            return jsonResponse(
+              {
+                code: "INVALID_ASR_PROVIDER",
+                message: "OpenRouter Free models are text-only for subtitle translation and do not accept audio transcription.",
+              },
+              400,
+              origin,
+            );
+          }
+          if (rawPrefAsr === "auto" || rawPrefAsr === "groq" || rawPrefAsr === "cloudflare" || rawPrefAsr === "azure" || rawPrefAsr === "gemini") {
             preferredAsrProvider = rawPrefAsr;
+          }
+          const rawPrefMt = String(form.get("preferred_translation_provider") || form.get("preferred_mt_provider") || "").trim().toLowerCase();
+          if (rawPrefMt === "auto" || rawPrefMt === "groq" || rawPrefMt === "cloudflare" || rawPrefMt === "gemini" || rawPrefMt === "openrouter") {
+            preferredMtProvider = rawPrefMt;
+          }
+          const rawMtModel = String(form.get("translation_model") || form.get("mt_model") || "").trim();
+          if (rawMtModel && rawMtModel !== "auto") {
+            preferredMtModel = rawMtModel.slice(0, 96);
           }
           const rawGloss = form.get("glossary_json");
           if (typeof rawGloss === "string" && rawGloss.trim()) {
@@ -548,8 +619,9 @@ export default {
         );
       }
 
-      // Cross-isolate D1 + memory idempotency check (disabled for BYOK requests so personal runs never touch shared cache)
-      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}` : "";
+      // Cross-isolate D1 + memory idempotency check (keyed by routing selection too so provider switches never reuse stale results)
+      const routeKey = `${preferredAsrProvider || "auto"}:${groqModelOverride || "default"}:${preferredMtProvider || "auto"}:${preferredMtModel || "default"}:${allowFallback ? "fb1" : "fb0"}`;
+      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}:${routeKey}` : "";
       if (idemKey) {
         const cached = await getIdempotentChunk(env, idemKey);
         if (cached) {
@@ -611,15 +683,17 @@ export default {
             groqModelOverride,
             groqDirectTranslate,
             preferredAsrProvider,
+            allowFallback,
           },
           qCtx,
           byok,
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const isConsent = /CONSENT_REQUIRED/i.test(msg);
         const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
         const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
-        if (!userSuppliedByok) {
+        if (!userSuppliedByok && !isConsent) {
           await recordProviderUsage(env, "cloudflare_workers_ai", 0, 0, Date.now() - reqStart, true);
         }
         await upsertJobRecord(env, {
@@ -633,23 +707,26 @@ export default {
           asrModel: "",
           translationModel: null,
           fallbackUsed: false,
-          errorCode: isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+          errorCode: isConsent ? "CONSENT_REQUIRED" : isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
         });
         return jsonResponse(
           {
-            code: isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+            code: isConsent ? "CONSENT_REQUIRED" : isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
             diagnostic_code: msg.split(":")[0].slice(0, 48),
-            message:
-              isAuth && userSuppliedByok
+            message: isConsent
+              ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
+              : isAuth && userSuppliedByok
                 ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
                 : isQuota
-                  ? "Daily free Cloud AI capacity is temporarily exhausted. No charges apply — resets at 00:00 UTC (Desktop Local Mode or Personal API Key Mode remains available)."
-                  : "Cloud transcription service is temporarily unavailable. Tap Retry in a few seconds.",
+                  ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free Cloud AI capacity is temporarily exhausted. No charges apply — resets at 00:00 UTC."
+                  : !allowFallback && preferredAsrProvider && preferredAsrProvider !== "auto"
+                    ? `Selected speech provider (${preferredAsrProvider}) could not complete the request (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
+                    : "Cloud transcription service is temporarily unavailable. Tap Retry in a few seconds.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
             retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
           },
-          isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
+          isConsent ? 403 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
           origin,
           { "Retry-After": String(isQuota ? secondsUntilUtcMidnight() : 15) },
         );
@@ -667,6 +744,7 @@ export default {
       // Step 2: Modular AI Router Contextual Translation (1:1 Timestamp-Locked)
       let mtProvider: TranscribeChunkResponse["translation_provider"] = null;
       let mtModelUsed: string | null = null;
+      let mtRouteReason = "Source and target languages match; passthrough.";
       let mtNeurons = 0;
       let mtFallback = false;
       let mtByokUsed = false;
@@ -674,24 +752,67 @@ export default {
 
       if (needsTranslation) {
         const mtInput = cleanSegs.map((s, idx) => ({ id: idx, text: s.text }));
-        const routedMt = await routeTextTranslation(
-          env,
-          {
-            cues: mtInput,
-            sourceLanguage: effectiveSource,
-            targetLanguage: targetLang,
-            glossary: glossaryTerms,
-            allowGeminiFreeTierConsent: allowGeminiConsent,
-            allowOpenRouterFreeConsent: allowOpenRouterConsent,
-          },
-          {
-            ...qCtx,
-            cloudflareNeuronsUsed: qCtx.cloudflareNeuronsUsed + asr.estNeurons,
-          },
-          byok,
-        );
+        let routedMt;
+        try {
+          routedMt = await routeTextTranslation(
+            env,
+            {
+              cues: mtInput,
+              sourceLanguage: effectiveSource,
+              targetLanguage: targetLang,
+              glossary: glossaryTerms,
+              allowGeminiFreeTierConsent: allowGeminiConsent,
+              allowOpenRouterFreeConsent: allowOpenRouterConsent,
+              preferredMtProvider,
+              preferredMtModel,
+              allowFallback,
+            },
+            {
+              ...qCtx,
+              cloudflareNeuronsUsed: qCtx.cloudflareNeuronsUsed + asr.estNeurons,
+            },
+            byok,
+          );
+        } catch (mtErr) {
+          const msg = mtErr instanceof Error ? mtErr.message : String(mtErr);
+          const isConsent = /CONSENT_REQUIRED/i.test(msg);
+          const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
+          const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
+          const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
+          return jsonResponse(
+            {
+              code: isConsent
+                ? "CONSENT_REQUIRED"
+                : isPaidBlocked
+                  ? "PAID_MODEL_BLOCKED"
+                  : isAuth && userSuppliedByok
+                    ? "BYOK_AUTH_FAILED"
+                    : isQuota
+                      ? "QUOTA_EXHAUSTED"
+                      : "TRANSLATION_PROVIDER_UNAVAILABLE",
+              user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
+              diagnostic_code: msg.split(":")[0].slice(0, 48),
+              message: isConsent
+                ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
+                : isPaidBlocked
+                  ? "Only verified free models are allowed under Bayan Studio's $0 policy."
+                  : isAuth && userSuppliedByok
+                    ? "Your personal API key was rejected by the translation provider (401/403)."
+                    : isQuota
+                      ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free translation capacity reached. Resets at 00:00 UTC."
+                      : !allowFallback && preferredMtProvider && preferredMtProvider !== "auto"
+                        ? `Selected translation provider (${preferredMtProvider}) could not complete translation (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
+                        : "Translation provider temporarily unavailable. Please retry.",
+              resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
+              retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
+            },
+            isConsent ? 403 : isPaidBlocked ? 400 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
+            origin,
+          );
+        }
         mtProvider = routedMt.result.provider;
         mtModelUsed = routedMt.result.modelUsed;
+        mtRouteReason = routedMt.routeReason;
         mtNeurons = routedMt.result.estNeurons;
         mtFallback = routedMt.result.fallbackUsed;
         mtByokUsed = Boolean(routedMt.result.byokUsed);
@@ -756,6 +877,16 @@ export default {
         fallbackUsed: anyFallback,
       });
 
+      const asrIsZdr =
+        asr.provider === "cloudflare_workers_ai" ||
+        asr.provider === "groq_speech_api" ||
+        asr.provider === "azure_speech_f0";
+      const mtIsZdr =
+        !mtProvider ||
+        mtProvider === "passthrough" ||
+        mtProvider === "cloudflare_workers_ai" ||
+        mtProvider === "groq_speech_api";
+
       const updatedQ = await getDailyQuotaState(env);
       const responseBody: TranscribeChunkResponse = {
         job_id: finalJobId,
@@ -769,6 +900,7 @@ export default {
         fallback_used: anyFallback,
         byok_used: anyByokUsed,
         route_reason: routedAsr.routeReason,
+        translation_route_reason: mtRouteReason,
         detected_language: asr.detectedLanguage,
         duration_sec: Number(actualDur.toFixed(2)),
         latency_ms: totalLatencyMs,
@@ -776,12 +908,10 @@ export default {
         segments: outputSegments,
         privacy_applied: {
           audio_provider: asr.provider,
+          translation_provider: mtProvider,
           video_uploaded: false,
           audio_only: true,
-          zero_data_retention:
-            asr.provider === "cloudflare_workers_ai" ||
-            asr.provider === "groq_speech_api" ||
-            asr.provider === "azure_speech_f0",
+          zero_data_retention: asrIsZdr && mtIsZdr,
           byok_key_stored_on_server: false,
         },
         quota: {
@@ -817,7 +947,9 @@ export default {
         glossary?: GlossaryEntry[];
         allow_gemini_free_tier_consent?: boolean;
         allow_openrouter_free_consent?: boolean;
-        preferred_provider?: "groq" | "cloudflare" | "gemini" | "openrouter";
+        preferred_provider?: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
+        translation_model?: string;
+        allow_fallback?: boolean;
       };
       try {
         body = (await request.json()) as typeof body;
@@ -845,6 +977,8 @@ export default {
               body.allow_openrouter_free_consent === true ||
               request.headers.get("X-Bayan-OpenRouter-Consent") === "true",
             preferredMtProvider: body.preferred_provider,
+            preferredMtModel: body.translation_model,
+            allowFallback: body.allow_fallback !== false,
           },
           qCtx,
           byok,
@@ -864,6 +998,7 @@ export default {
             status: "completed",
             provider: routedMt.result.provider,
             translation_model: routedMt.result.modelUsed,
+            fallback_used: routedMt.result.fallbackUsed,
             byok_used: Boolean(routedMt.result.byokUsed),
             route_reason: routedMt.routeReason,
             translations: segs.map((s) => ({
@@ -876,21 +1011,35 @@ export default {
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const isConsent = /CONSENT_REQUIRED/i.test(msg);
+        const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
         const isQuota = /QUOTA_EXHAUSTED|429/i.test(msg);
         const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
         return jsonResponse(
           {
-            code: isAuth && hasAnyByok(byok) ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
+            code: isConsent
+              ? "CONSENT_REQUIRED"
+              : isPaidBlocked
+                ? "PAID_MODEL_BLOCKED"
+                : isAuth && hasAnyByok(byok)
+                  ? "BYOK_AUTH_FAILED"
+                  : isQuota
+                    ? "QUOTA_EXHAUSTED"
+                    : "PROVIDER_UNAVAILABLE",
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
-            message:
-              isAuth && hasAnyByok(byok)
-                ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
-                : isQuota
-                  ? "Daily free translation capacity reached. Resets at 00:00 UTC."
-                  : "Translation provider temporarily unavailable. Please retry.",
+            diagnostic_code: msg.split(":")[0].slice(0, 48),
+            message: isConsent
+              ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
+              : isPaidBlocked
+                ? "Only verified free models are permitted under Bayan Studio's $0 policy."
+                : isAuth && hasAnyByok(byok)
+                  ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
+                  : isQuota
+                    ? "Daily free translation capacity reached. Resets at 00:00 UTC."
+                    : "Translation provider temporarily unavailable. Please retry.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
           },
-          isAuth && hasAnyByok(byok) ? 401 : isQuota ? 429 : 503,
+          isConsent ? 403 : isPaidBlocked ? 400 : isAuth && hasAnyByok(byok) ? 401 : isQuota ? 429 : 503,
           origin,
         );
       }

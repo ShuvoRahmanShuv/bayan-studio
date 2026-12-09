@@ -8,7 +8,16 @@
  * - Idempotent job IDs per chunk so retries never burn extra free quota
  * - Graceful free-quota exhaustion & retry UX (zero paid fallback, zero billing)
  */
-import type { GlossaryEntry, WordTiming } from "../types";
+import type {
+  CloudAiRoutingPrefs,
+  CloudAsrProviderChoice,
+  CloudEnginePreset,
+  CloudMtProviderChoice,
+  CloudProviderSnapshot,
+  CloudProvidersCatalog,
+  GlossaryEntry,
+  WordTiming,
+} from "../types";
 import {
   isNativeAndroidMediaAvailable,
   nativeCleanupTempFiles,
@@ -23,6 +32,320 @@ export const DEFAULT_CLOUD_API_BASE =
 const SESSION_STORAGE_KEY = "bayan_cloud_session_id_v1";
 const CONSENT_STORAGE_KEY = "bayan_cloud_ai_consent_v1";
 const BYOK_SESSION_STORAGE_KEY = "bayan_byok_session_v1";
+const ROUTING_PREFS_STORAGE_KEY = "bayan_cloud_routing_prefs_v1";
+
+export const DEFAULT_CLOUD_ROUTING_PREFS: CloudAiRoutingPrefs = {
+  preset: "auto",
+  asrProvider: "auto",
+  asrModel: "auto",
+  mtProvider: "auto",
+  mtModel: "auto",
+  allowFallback: true,
+  geminiConsentGranted: false,
+  openRouterConsentGranted: false,
+};
+
+export function getCloudAiRoutingPrefs(): CloudAiRoutingPrefs {
+  try {
+    const raw = localStorage.getItem(ROUTING_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CLOUD_ROUTING_PREFS };
+    const parsed = JSON.parse(raw) as Partial<CloudAiRoutingPrefs>;
+    const validAsr: CloudAsrProviderChoice[] = ["auto", "groq", "cloudflare", "gemini", "azure"];
+    const validMt: CloudMtProviderChoice[] = ["auto", "groq", "cloudflare", "gemini", "openrouter"];
+    const validPresets: CloudEnginePreset[] = ["auto", "groq", "cloudflare", "gemini", "openrouter", "azure", "custom"];
+    return {
+      preset: parsed.preset && validPresets.includes(parsed.preset) ? parsed.preset : "auto",
+      asrProvider: parsed.asrProvider && validAsr.includes(parsed.asrProvider) ? parsed.asrProvider : "auto",
+      asrModel: typeof parsed.asrModel === "string" && parsed.asrModel.trim() ? parsed.asrModel.trim() : "auto",
+      mtProvider: parsed.mtProvider && validMt.includes(parsed.mtProvider) ? parsed.mtProvider : "auto",
+      mtModel: typeof parsed.mtModel === "string" && parsed.mtModel.trim() ? parsed.mtModel.trim() : "auto",
+      allowFallback: parsed.allowFallback !== false,
+      geminiConsentGranted: parsed.geminiConsentGranted === true,
+      openRouterConsentGranted: parsed.openRouterConsentGranted === true,
+    };
+  } catch {
+    return { ...DEFAULT_CLOUD_ROUTING_PREFS };
+  }
+}
+
+export function setCloudAiRoutingPrefs(patch: Partial<CloudAiRoutingPrefs>): CloudAiRoutingPrefs {
+  const next: CloudAiRoutingPrefs = { ...getCloudAiRoutingPrefs(), ...patch };
+  try {
+    localStorage.setItem(ROUTING_PREFS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  void syncRoutingPrefsToCloudD1(next);
+  return next;
+}
+
+export function applyCloudProviderPreset(preset: CloudEnginePreset): CloudAiRoutingPrefs {
+  const cur = getCloudAiRoutingPrefs();
+  if (preset === "auto") {
+    return setCloudAiRoutingPrefs({
+      preset: "auto",
+      asrProvider: "auto",
+      asrModel: "auto",
+      mtProvider: "auto",
+      mtModel: "auto",
+    });
+  }
+  if (preset === "groq") {
+    return setCloudAiRoutingPrefs({
+      preset: "groq",
+      asrProvider: "groq",
+      asrModel: cur.asrProvider === "groq" && cur.asrModel === "whisper-large-v3" ? "whisper-large-v3" : "whisper-large-v3-turbo",
+      mtProvider: "groq",
+      mtModel: "openai/gpt-oss-120b",
+    });
+  }
+  if (preset === "cloudflare") {
+    return setCloudAiRoutingPrefs({
+      preset: "cloudflare",
+      asrProvider: "cloudflare",
+      asrModel: "@cf/openai/whisper-large-v3-turbo",
+      mtProvider: "cloudflare",
+      mtModel: "@cf/meta/llama-4-scout-17b-16e-instruct",
+    });
+  }
+  if (preset === "gemini") {
+    return setCloudAiRoutingPrefs({
+      preset: "gemini",
+      asrProvider: "gemini",
+      asrModel: "gemini-3.5-transcribe",
+      mtProvider: "gemini",
+      mtModel: "gemini-3.5-flash-lite",
+    });
+  }
+  if (preset === "openrouter") {
+    // OpenRouter is strictly text translation only — NEVER audio transcription
+    return setCloudAiRoutingPrefs({
+      preset: "openrouter",
+      asrProvider: "auto",
+      asrModel: "auto",
+      mtProvider: "openrouter",
+      mtModel:
+        cur.mtProvider === "openrouter" && (cur.mtModel === "openrouter/free" || cur.mtModel.endsWith(":free"))
+          ? cur.mtModel
+          : "openrouter/free",
+    });
+  }
+  if (preset === "azure") {
+    return setCloudAiRoutingPrefs({
+      preset: "azure",
+      asrProvider: "azure",
+      asrModel: "azure-speech-f0-realtime-rest-v1",
+      mtProvider: "auto",
+      mtModel: "auto",
+    });
+  }
+  return setCloudAiRoutingPrefs({ preset: "custom" });
+}
+
+export function inferPresetFromPrefs(prefs: CloudAiRoutingPrefs): CloudEnginePreset {
+  if (prefs.asrProvider === "auto" && prefs.mtProvider === "auto") return "auto";
+  if (prefs.asrProvider === "groq" && prefs.mtProvider === "groq") return "groq";
+  if (prefs.asrProvider === "cloudflare" && prefs.mtProvider === "cloudflare") return "cloudflare";
+  if (prefs.asrProvider === "gemini" && prefs.mtProvider === "gemini") return "gemini";
+  if (prefs.asrProvider === "auto" && prefs.mtProvider === "openrouter") return "openrouter";
+  if (prefs.asrProvider === "azure" && prefs.mtProvider === "auto") return "azure";
+  return "custom";
+}
+
+export function formatProviderShortName(providerId: string | null | undefined): string {
+  switch ((providerId || "").toLowerCase()) {
+    case "groq":
+    case "groq_speech_api":
+      return "Groq";
+    case "cloudflare":
+    case "cloudflare_workers_ai":
+      return "Cloudflare";
+    case "gemini":
+    case "google_gemini_free_consented":
+      return "Google Gemini";
+    case "openrouter":
+    case "openrouter_free_text":
+      return "OpenRouter Free";
+    case "azure":
+    case "azure_speech_f0":
+      return "Azure Speech F0";
+    case "passthrough":
+      return "No Translation Needed";
+    case "local_whisper":
+      return "Local Whisper";
+    case "local_nllb":
+      return "Local NLLB";
+    default:
+      return providerId || "Cloud AI";
+  }
+}
+
+export function formatModelDisplayName(providerId: string | null | undefined, modelId: string | null | undefined): string {
+  const m = (modelId || "").trim();
+  const p = formatProviderShortName(providerId);
+  if (!m || m === "auto") return p;
+  if (m === "whisper-large-v3-turbo") return `${p} Whisper Large-v3 Turbo`;
+  if (m === "whisper-large-v3") return `${p} Whisper Large-v3`;
+  if (m === "@cf/openai/whisper-large-v3-turbo") return "Cloudflare Whisper Large-v3 Turbo";
+  if (m === "@cf/openai/whisper") return "Cloudflare Whisper";
+  if (m === "@cf/meta/llama-4-scout-17b-16e-instruct") return "Cloudflare Llama 4 Scout";
+  if (m === "@cf/meta/m2m100-1.2b") return "Cloudflare M2M100";
+  if (m === "openai/gpt-oss-120b") return "Groq GPT-OSS-120B";
+  if (m === "qwen/qwen3.8-27b") return "Groq Qwen 3.8 27B";
+  if (m === "gemini-3.5-transcribe") return "Gemini 3.5 Transcribe";
+  if (m === "gemini-3.5-flash-lite") return "Gemini 3.5 Flash-Lite";
+  if (m === "gemini-2.5-flash-lite") return "Gemini 2.5 Flash-Lite";
+  if (m === "openrouter/free") return "OpenRouter Free Router";
+  if (m === "nvidia/nemotron-3.5-lightning:free") return "OpenRouter Nemotron 3.5 (:free)";
+  if (m === "google/gemma-4-26b-a4b-it:free") return "OpenRouter Gemma 4 26B (:free)";
+  if (m === "azure-speech-f0-realtime-rest-v1") return "Azure Speech F0";
+  if (m === "passthrough") return "Passthrough";
+  if (m.endsWith(":free")) return `OpenRouter ${m}`;
+  return `${p} ${m}`;
+}
+
+export interface EffectiveCloudRouteSummary {
+  asrProviderId: string;
+  asrLabel: string;
+  mtProviderId: string;
+  mtLabel: string;
+  requiresGeminiConsent: boolean;
+  requiresOpenRouterConsent: boolean;
+  isZeroDataRetention: boolean;
+  audioLeavesDevice: boolean;
+  privacyLine: string;
+}
+
+export function describeEffectiveCloudRouting(
+  prefs: CloudAiRoutingPrefs,
+  catalog: CloudProvidersCatalog | null | undefined,
+): EffectiveCloudRouteSummary {
+  const autoAsrId = catalog?.auto_active_asr_provider || "groq_speech_api";
+  const autoMtId = catalog?.auto_active_mt_provider || "cloudflare_workers_ai";
+
+  const asrProviderId =
+    prefs.asrProvider === "auto"
+      ? autoAsrId
+      : prefs.asrProvider === "groq"
+        ? "groq_speech_api"
+        : prefs.asrProvider === "cloudflare"
+          ? "cloudflare_workers_ai"
+          : prefs.asrProvider === "gemini"
+            ? "google_gemini_free_consented"
+            : "azure_speech_f0";
+
+  const asrModel =
+    prefs.asrProvider === "auto"
+      ? autoAsrId === "cloudflare_workers_ai"
+        ? "@cf/openai/whisper-large-v3-turbo"
+        : "whisper-large-v3-turbo"
+      : prefs.asrModel !== "auto"
+        ? prefs.asrModel
+        : prefs.asrProvider === "groq"
+          ? "whisper-large-v3-turbo"
+          : prefs.asrProvider === "cloudflare"
+            ? "@cf/openai/whisper-large-v3-turbo"
+            : prefs.asrProvider === "gemini"
+              ? "gemini-3.5-transcribe"
+              : "azure-speech-f0-realtime-rest-v1";
+
+  const mtProviderId =
+    prefs.mtProvider === "auto"
+      ? autoMtId
+      : prefs.mtProvider === "groq"
+        ? "groq_speech_api"
+        : prefs.mtProvider === "cloudflare"
+          ? "cloudflare_workers_ai"
+          : prefs.mtProvider === "gemini"
+            ? "google_gemini_free_consented"
+            : "openrouter_free_text";
+
+  const mtModel =
+    prefs.mtProvider === "auto"
+      ? autoMtId === "groq_speech_api"
+        ? "openai/gpt-oss-120b"
+        : "@cf/meta/llama-4-scout-17b-16e-instruct"
+      : prefs.mtModel !== "auto"
+        ? prefs.mtModel
+        : prefs.mtProvider === "groq"
+          ? "openai/gpt-oss-120b"
+          : prefs.mtProvider === "cloudflare"
+            ? "@cf/meta/llama-4-scout-17b-16e-instruct"
+            : prefs.mtProvider === "gemini"
+              ? "gemini-3.5-flash-lite"
+              : "openrouter/free";
+
+  const requiresGeminiConsent = prefs.asrProvider === "gemini" || prefs.mtProvider === "gemini";
+  const requiresOpenRouterConsent = prefs.mtProvider === "openrouter";
+  const isZeroDataRetention = !requiresGeminiConsent && !requiresOpenRouterConsent;
+
+  let privacyLine = "Original video stays local; compact audio chunks (<=60s) route to Zero-Data-Retention endpoints.";
+  if (asrProviderId === "cloudflare_workers_ai" && mtProviderId === "cloudflare_workers_ai") {
+    privacyLine = "Verified Zero Data Retention on Cloudflare Workers AI — audio is discarded immediately and never trained on.";
+  } else if (requiresGeminiConsent) {
+    privacyLine = "Google Gemini Free Tier selected: requires explicit consent (Google may review/use free-tier inputs outside EEA/UK).";
+  } else if (requiresOpenRouterConsent) {
+    privacyLine = "Audio stays on ZDR Groq/Cloudflare Whisper; OpenRouter receives subtitle text only (opt-in free community endpoints).";
+  } else if (asrProviderId === "groq_speech_api") {
+    privacyLine = "Original video stays local; Groq contractually does not train on API audio/text (ZDR via GroqConsole).";
+  }
+
+  return {
+    asrProviderId,
+    asrLabel: formatModelDisplayName(asrProviderId, asrModel),
+    mtProviderId,
+    mtLabel: formatModelDisplayName(mtProviderId, mtModel),
+    requiresGeminiConsent,
+    requiresOpenRouterConsent,
+    isZeroDataRetention,
+    audioLeavesDevice: true,
+    privacyLine,
+  };
+}
+
+export function getProviderUiStatus(
+  snap: CloudProviderSnapshot | undefined,
+): { label: string; tone: "active" | "available" | "optin" | "warn" | "err" | "muted" } {
+  if (!snap) return { label: "Not configured", tone: "muted" };
+  if (snap.status === "standby_unconfigured" || !snap.configured) {
+    return { label: "Not configured", tone: "muted" };
+  }
+  if (snap.status === "quota_exhausted") {
+    return { label: "Quota exhausted", tone: "err" };
+  }
+  if (snap.status === "cooldown") {
+    return { label: "Temporarily unavailable", tone: "warn" };
+  }
+  if (snap.status === "opt_in_only") {
+    return { label: "Opt-in required", tone: "optin" };
+  }
+  if (snap.live_active) {
+    return { label: "Active", tone: "active" };
+  }
+  return { label: "Available", tone: "available" };
+}
+
+async function syncRoutingPrefsToCloudD1(prefs: CloudAiRoutingPrefs): Promise<void> {
+  try {
+    await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/preferences`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Bayan-Session": getCloudSessionId(),
+      },
+      body: JSON.stringify({
+        preferred_provider: prefs.preset,
+        preferred_asr_provider: prefs.asrProvider,
+        preferred_asr_model: prefs.asrModel,
+        preferred_mt_provider: prefs.mtProvider,
+        preferred_mt_model: prefs.mtModel,
+        allow_fallback: prefs.allowFallback,
+      }),
+    });
+  } catch {
+    /* best-effort sync; localStorage remains primary */
+  }
+}
 
 export interface SessionByokKeys {
   groqApiKey?: string;
@@ -163,11 +486,13 @@ export interface CloudTranscriptCue {
 
 export interface CloudJobResult {
   provider: string;
+  translationProvider: string | null;
   asrModel: string;
   translationModel: string | null;
   fallbackUsed: boolean;
   userStatus: CloudUserStatus;
   routeReason: string;
+  translationRouteReason?: string;
   detectedLanguage: string;
   durationSec: number;
   chunkCount: number;
@@ -266,6 +591,33 @@ export function setCloudAiConsent(granted: boolean): void {
 }
 
 let cachedHealth: { at: number; data: CloudHealthInfo } | null = null;
+let cachedProviders: { at: number; data: CloudProvidersCatalog } | null = null;
+
+export function getCachedCloudProvidersCatalog(): CloudProvidersCatalog | null {
+  return cachedProviders?.data ?? null;
+}
+
+export async function fetchCloudProvidersCatalog(force = false): Promise<CloudProvidersCatalog | null> {
+  if (!force && cachedProviders && Date.now() - cachedProviders.at < 30_000) {
+    return cachedProviders.data;
+  }
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/providers`, {
+      method: "GET",
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) return cachedProviders?.data ?? null;
+    const data = (await resp.json()) as CloudProvidersCatalog;
+    cachedProviders = { at: Date.now(), data };
+    return data;
+  } catch {
+    return cachedProviders?.data ?? null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 export async function fetchCloudGatewayHealth(force = false): Promise<CloudHealthInfo> {
   if (!force && cachedHealth && Date.now() - cachedHealth.at < 30_000) {
@@ -476,6 +828,8 @@ export async function runCloudAiPipeline(opts: {
   sourceLanguage: string;
   targetLanguage: string;
   glossary: GlossaryEntry[];
+  routingPrefs?: CloudAiRoutingPrefs;
+  providersCatalog?: CloudProvidersCatalog | null;
   onProgress: (status: string, pct: number, stageMsg: string) => void;
   isCancelled: () => boolean;
 }): Promise<CloudJobResult> {
@@ -487,14 +841,54 @@ export async function runCloudAiPipeline(opts: {
   }));
   const glossaryJson = compactGlossary.length ? JSON.stringify(compactGlossary) : "";
 
+  const prefs = opts.routingPrefs ?? getCloudAiRoutingPrefs();
+  const catalog = opts.providersCatalog ?? getCachedCloudProvidersCatalog();
+  const planned = describeEffectiveCloudRouting(prefs, catalog);
+  const needsTranslation =
+    opts.targetLanguage !== "none" &&
+    (opts.sourceLanguage === "auto" || opts.sourceLanguage.slice(0, 2) !== opts.targetLanguage.slice(0, 2));
+
+  const byokHeaders = buildByokRequestHeaders();
+  const geminiConsentActive = prefs.geminiConsentGranted || byokHeaders["X-Bayan-Gemini-Consent"] === "true";
+  const openRouterConsentActive = prefs.openRouterConsentGranted || byokHeaders["X-Bayan-OpenRouter-Consent"] === "true";
+
+  const routingHeaders: Record<string, string> = {
+    ...byokHeaders,
+    "X-Bayan-Preferred-Asr": prefs.asrProvider,
+    "X-Bayan-Preferred-Mt": prefs.mtProvider,
+    "X-Bayan-Allow-Fallback": prefs.allowFallback ? "true" : "false",
+  };
+  if (prefs.asrModel && prefs.asrModel !== "auto") {
+    routingHeaders["X-Bayan-Asr-Model"] = prefs.asrModel;
+  }
+  if (prefs.mtModel && prefs.mtModel !== "auto") {
+    routingHeaders["X-Bayan-Mt-Model"] = prefs.mtModel;
+  }
+  if (geminiConsentActive) {
+    routingHeaders["X-Bayan-Gemini-Consent"] = "true";
+  }
+  if (openRouterConsentActive) {
+    routingHeaders["X-Bayan-OpenRouter-Consent"] = "true";
+  }
+
+  const buildChunkStageText = (chunkIdx: number, totalChunks: number): string => {
+    const suffix = totalChunks > 1 ? ` (chunk ${chunkIdx + 1}/${totalChunks})` : "";
+    if (needsTranslation) {
+      return `Transcribing with ${planned.asrLabel} · Translating with ${planned.mtLabel}${suffix}…`;
+    }
+    return `Transcribing with ${planned.asrLabel}${suffix}…`;
+  };
+
   const allCues: CloudTranscriptCue[] = [];
   let detectedLanguage = opts.sourceLanguage === "auto" ? "ar" : opts.sourceLanguage;
-  let providerName = "cloudflare_workers_ai";
-  let asrModel = "@cf/openai/whisper-large-v3-turbo";
+  let providerName = planned.asrProviderId;
+  let translationProvider: string | null = needsTranslation ? planned.mtProviderId : "passthrough";
+  let asrModel = prefs.asrModel !== "auto" ? prefs.asrModel : "@cf/openai/whisper-large-v3-turbo";
   let translationModel: string | null = null;
   let fallbackUsed = false;
   let userStatus: CloudUserStatus = "cloud_ai_ready";
   let routeReason = "";
+  let translationRouteReason = "";
   let lastQuota: CloudHealthInfo["quota"] | undefined;
   let totalDurationSec = opts.knownDurationSec || 0;
   let chunkCount = 1;
@@ -513,11 +907,7 @@ export async function runCloudAiPipeline(opts: {
         if (opts.isCancelled()) throw new Error("Job cancelled by user");
         const ch = extracted.chunks[i];
         const basePct = 14 + Math.round((i / extracted.chunks.length) * 78);
-        opts.onProgress(
-          "transcribing",
-          basePct,
-          `Uploading & transcribing audio chunk ${i + 1}/${extracted.chunks.length} via Cloud AI…`,
-        );
+        opts.onProgress("transcribing", basePct, buildChunkStageText(i, extracted.chunks.length));
 
         let resp: { statusCode: number; bodyText: string } | null = null;
         let lastErr: Error | null = null;
@@ -536,7 +926,7 @@ export async function runCloudAiPipeline(opts: {
               offsetSec: ch.offsetSec,
               durationSec: ch.durationSec,
               glossaryJson,
-              extraHeaders: buildByokRequestHeaders(),
+              extraHeaders: routingHeaders,
             });
             if (r.statusCode >= 200 && r.statusCode < 300) {
               resp = r;
@@ -560,26 +950,43 @@ export async function runCloudAiPipeline(opts: {
 
         const data = JSON.parse(resp.bodyText) as {
           provider?: string;
+          translation_provider?: string | null;
           asr_model?: string;
           translation_model?: string | null;
           fallback_used?: boolean;
           user_status?: CloudUserStatus;
           route_reason?: string;
+          translation_route_reason?: string;
           detected_language?: string;
           segments?: CloudTranscriptCue[];
           quota?: CloudHealthInfo["quota"];
         };
         if (i === 0 && data.detected_language) detectedLanguage = data.detected_language;
         if (data.provider) providerName = data.provider;
+        if (data.translation_provider !== undefined) translationProvider = data.translation_provider;
         if (data.asr_model) asrModel = data.asr_model;
-        if (data.translation_model) translationModel = data.translation_model;
+        if (data.translation_model !== undefined) translationModel = data.translation_model;
         if (data.fallback_used) fallbackUsed = true;
         if (data.user_status) userStatus = data.user_status;
         if (data.route_reason) routeReason = data.route_reason;
+        if (data.translation_route_reason) translationRouteReason = data.translation_route_reason;
         if (data.quota) lastQuota = data.quota;
         if (Array.isArray(data.segments)) {
           allCues.push(...data.segments);
         }
+        const donePct = 14 + Math.round(((i + 1) / extracted.chunks.length) * 78);
+        const actualAsrLabel = formatModelDisplayName(providerName, asrModel);
+        const actualMtLabel =
+          translationProvider && translationProvider !== "passthrough"
+            ? formatModelDisplayName(translationProvider, translationModel)
+            : null;
+        opts.onProgress(
+          "translating",
+          donePct,
+          actualMtLabel
+            ? `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel} · Translated with ${actualMtLabel}`
+            : `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel}`,
+        );
       }
     } finally {
       await nativeCleanupTempFiles();
@@ -603,19 +1010,17 @@ export async function runCloudAiPipeline(opts: {
       if (opts.isCancelled()) throw new Error("Job cancelled by user");
       const ch = extracted.chunks[i];
       const basePct = 16 + Math.round((i / extracted.chunks.length) * 76);
-      opts.onProgress(
-        "transcribing",
-        basePct,
-        `Cloud AI transcribing & translating chunk ${i + 1}/${extracted.chunks.length}…`,
-      );
+      opts.onProgress("transcribing", basePct, buildChunkStageText(i, extracted.chunks.length));
 
       let data: {
         provider?: string;
+        translation_provider?: string | null;
         asr_model?: string;
         translation_model?: string | null;
         fallback_used?: boolean;
         user_status?: CloudUserStatus;
         route_reason?: string;
+        translation_route_reason?: string;
         detected_language?: string;
         segments?: CloudTranscriptCue[];
         quota?: CloudHealthInfo["quota"];
@@ -631,12 +1036,23 @@ export async function runCloudAiPipeline(opts: {
         form.append("duration_sec", String(ch.durationSec));
         form.append("chunk_index", String(ch.index));
         form.append("job_id", opts.jobId);
+        form.append("preferred_asr_provider", prefs.asrProvider);
+        if (prefs.asrModel && prefs.asrModel !== "auto") {
+          form.append("asr_model", prefs.asrModel);
+          if (prefs.asrModel === "whisper-large-v3" || prefs.asrModel === "whisper-large-v3-turbo") {
+            form.append("groq_model", prefs.asrModel);
+          }
+        }
+        form.append("preferred_translation_provider", prefs.mtProvider);
+        if (prefs.mtModel && prefs.mtModel !== "auto") {
+          form.append("translation_model", prefs.mtModel);
+        }
+        form.append("allow_fallback", prefs.allowFallback ? "true" : "false");
         if (glossaryJson) form.append("glossary_json", glossaryJson);
-        const byokHeaders = buildByokRequestHeaders();
-        if (byokHeaders["X-Bayan-Gemini-Consent"] === "true") {
+        if (geminiConsentActive) {
           form.append("allow_gemini_free_tier_consent", "true");
         }
-        if (byokHeaders["X-Bayan-OpenRouter-Consent"] === "true") {
+        if (openRouterConsentActive) {
           form.append("allow_openrouter_free_consent", "true");
         }
 
@@ -649,7 +1065,7 @@ export async function runCloudAiPipeline(opts: {
               "X-Bayan-Session": sessionId,
               "X-Bayan-Job-Id": opts.jobId,
               "X-Bayan-Chunk-Index": String(ch.index),
-              ...byokHeaders,
+              ...routingHeaders,
             },
             body: form,
             signal: ctrl.signal,
@@ -676,29 +1092,57 @@ export async function runCloudAiPipeline(opts: {
       if (data) {
         if (i === 0 && data.detected_language) detectedLanguage = data.detected_language;
         if (data.provider) providerName = data.provider;
+        if (data.translation_provider !== undefined) translationProvider = data.translation_provider;
         if (data.asr_model) asrModel = data.asr_model;
-        if (data.translation_model) translationModel = data.translation_model;
+        if (data.translation_model !== undefined) translationModel = data.translation_model;
         if (data.fallback_used) fallbackUsed = true;
         if (data.user_status) userStatus = data.user_status;
         if (data.route_reason) routeReason = data.route_reason;
+        if (data.translation_route_reason) translationRouteReason = data.translation_route_reason;
         if (data.quota) lastQuota = data.quota;
         if (Array.isArray(data.segments)) {
           allCues.push(...data.segments);
         }
+        const donePct = 16 + Math.round(((i + 1) / extracted.chunks.length) * 76);
+        const actualAsrLabel = formatModelDisplayName(providerName, asrModel);
+        const actualMtLabel =
+          translationProvider && translationProvider !== "passthrough"
+            ? formatModelDisplayName(translationProvider, translationModel)
+            : null;
+        opts.onProgress(
+          "translating",
+          donePct,
+          actualMtLabel
+            ? `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel} · Translated with ${actualMtLabel}`
+            : `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel}`,
+        );
       }
     }
   }
 
-  opts.onProgress("translating", 95, "Synchronizing captions & applying scholarly glossary…");
+  const finalAsrLabel = formatModelDisplayName(providerName, asrModel);
+  const finalMtLabel =
+    translationProvider && translationProvider !== "passthrough"
+      ? formatModelDisplayName(translationProvider, translationModel)
+      : null;
+  opts.onProgress(
+    "translating",
+    95,
+    finalMtLabel
+      ? `Finalizing captions (${finalAsrLabel} → ${finalMtLabel})…`
+      : `Finalizing captions (${finalAsrLabel})…`,
+  );
   allCues.sort((a, b) => a.start_sec - b.start_sec);
 
   return {
     provider: providerName,
+    translationProvider,
     asrModel,
     translationModel,
     fallbackUsed,
     userStatus,
     routeReason,
+    translationRouteReason,
     detectedLanguage,
     durationSec: totalDurationSec,
     chunkCount,
