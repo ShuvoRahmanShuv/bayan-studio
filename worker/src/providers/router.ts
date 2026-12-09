@@ -191,6 +191,15 @@ export async function routeAsrRequest(
       userStatus: "cloud_ai_ready",
     };
   }
+  if (req.preferredAsrProvider === "cloudflare" && cfCanRun) {
+    const asr = await runCloudflareAsr(env, req);
+    return {
+      asr,
+      fallbackUsed: false,
+      routeReason: `Explicit Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
+      userStatus: "cloud_ai_ready",
+    };
+  }
   if (req.preferredAsrProvider === "azure" && azureCanRun) {
     const asr = await runAzureSpeechF0Asr(env, req);
     return {
@@ -340,6 +349,10 @@ export async function routeTextTranslation(
   const openRouterConsented = isOpenRouterEligible(env, req, q.openRouterDailyReqs);
 
   // Explicit allowlisted provider selection (never bypasses consent, free allowlist, or daily free caps)
+  if (req.preferredMtProvider === "cloudflare" && cfCanRun) {
+    const res = await runCloudflareTranslation(env, req);
+    return { result: res, routeReason: `Explicit Cloudflare Workers AI translation (${res.modelUsed}).` };
+  }
   if (req.preferredMtProvider === "groq" && groqCanRun) {
     const res = await runGroqContextualTranslation(env, req);
     return { result: res, routeReason: `Explicit Groq contextual translation (${res.modelUsed}).` };
