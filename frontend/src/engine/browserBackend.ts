@@ -15,6 +15,7 @@ import {
   CloudQuotaError,
   fetchCloudGatewayHealth,
   runCloudAiPipeline,
+  syncProjectMetadataToCloudD1,
 } from "./cloudAiClient";
 import { applyScholarlyGlossary } from "./glossary";
 import {
@@ -254,6 +255,12 @@ export async function browserFetchHealth(): Promise<HealthResponse> {
     cloud_extensions_enabled: true,
     ai_mode: aiMode,
     cloud_gateway_status: cloudHealth.status,
+    cloud_user_status:
+      cloudHealth.status === "unreachable"
+        ? "temporary_provider_unavailable"
+        : cloudHealth.user_status || (cloudHealth.status === "quota_exhausted" ? "daily_free_capacity_exhausted" : "cloud_ai_ready"),
+    cloud_user_message: cloudHealth.user_message,
+    cloud_database_connected: Boolean(cloudHealth.infrastructure?.database?.includes("D1")),
     cloud_quota_pct: cloudHealth.quota?.daily_pct_used,
     cloud_resets_at_utc: cloudHealth.quota?.resets_at_utc,
     native_android_media: nativeAndroid,
@@ -602,8 +609,20 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       chunk_count: result.chunkCount,
       segment_count: savedSegs.length,
       uncertain_count: savedSegs.filter((s) => s.uncertain).length,
-      stage_message: `Completed via Cloud AI · ${savedSegs.length} timed captions`,
+      stage_message: result.fallbackUsed
+        ? `Completed via Alternative Cloud AI · ${savedSegs.length} timed captions`
+        : `Completed via Cloud AI · ${savedSegs.length} timed captions`,
       error_message: null,
+    });
+    // Best-effort lightweight subtitle metadata sync to Cloudflare D1 Free (never uploads video)
+    void syncProjectMetadataToCloudD1({
+      projectId: job.id,
+      title: job.filename,
+      sourceLanguage: detected,
+      targetLanguage: job.target_language,
+      durationSec: job.duration_sec ?? (result.durationSec || 0),
+      style: job.style,
+      segments: savedSegs,
     });
   } catch (err) {
     if (cancelledCloudJobs.has(job.id)) {
@@ -611,11 +630,13 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       return;
     }
     if (err instanceof CloudQuotaError) {
+      const caps = await getDeviceCaps();
+      const desktopHint = !caps.isLowRamDevice ? " Local desktop fallback is available in Settings → AI Engine." : "";
       const resetNote = err.resetsAtUtc ? ` Resets at ${err.resetsAtUtc.replace("T", " ").slice(0, 16)} UTC.` : "";
       await updateJob({
         status: "failed",
-        stage_message: "Free Cloud AI daily quota reached",
-        error_message: `${err.message}${resetNote} No charges apply — tap Re-generate AI to retry after reset.`,
+        stage_message: "Daily free capacity exhausted · Retry later",
+        error_message: `${err.message}${resetNote}${desktopHint} No charges apply.`,
       });
       return;
     }

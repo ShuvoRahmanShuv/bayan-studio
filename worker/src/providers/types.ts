@@ -1,0 +1,417 @@
+/**
+ * Bayan Studio v6 — Unified Multi-Provider AI Engine Contracts & Shared Utilities
+ */
+
+export interface Env {
+  AI: {
+    run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
+  };
+  DB?: D1Database;
+  QUOTA_KV?: KVNamespace;
+  GROQ_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  API_VERSION?: string;
+  DAILY_NEURON_BUDGET?: string;
+  GROQ_DAILY_AUDIO_SEC_BUDGET?: string;
+  MAX_CHUNK_BYTES?: string;
+  MAX_CHUNK_DURATION_SEC?: string;
+  MAX_JOB_DURATION_SEC?: string;
+  MAX_SESSION_CHUNKS_PER_DAY?: string;
+  MAX_IP_CHUNKS_PER_HOUR?: string;
+  PRIMARY_ASR_MODEL?: string;
+  FALLBACK_ASR_MODEL?: string;
+  PRIMARY_MT_MODEL?: string;
+  FALLBACK_MT_MODEL?: string;
+}
+
+export type ProviderId =
+  | "groq_speech_api"
+  | "cloudflare_workers_ai"
+  | "google_gemini_free_consented";
+
+export type UserFriendlyStatus =
+  | "cloud_ai_ready"
+  | "cloud_ai_processing"
+  | "alternative_provider_active"
+  | "temporary_provider_unavailable"
+  | "daily_free_capacity_exhausted"
+  | "retry_later";
+
+export interface WordStamp {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface RawSegment {
+  start: number;
+  end: number;
+  text: string;
+  words: WordStamp[];
+}
+
+export interface OutputSegment {
+  start_sec: number;
+  end_sec: number;
+  original_text: string;
+  translated_text: string;
+  words: WordStamp[];
+}
+
+export interface GlossaryEntry {
+  source_term: string;
+  target_term: string;
+}
+
+export interface AsrRequest {
+  audioBytes: Uint8Array;
+  filename: string;
+  mimeType: string;
+  sourceLanguage: string; // e.g. "auto", "ar", "ar-eg", "ur", "bn"
+  whisperLang?: string;
+  declaredDurationSec: number;
+}
+
+export interface AsrResult {
+  provider: ProviderId;
+  model: string;
+  detectedLanguage: string;
+  durationSec: number;
+  segments: RawSegment[];
+  latencyMs: number;
+  estNeurons: number;
+  rateLimitRemaining?: number | null;
+}
+
+export interface SpeechTranslateRequest {
+  audioBytes: Uint8Array;
+  filename: string;
+  mimeType: string;
+  declaredDurationSec: number;
+}
+
+export interface TextTranslateRequest {
+  cues: Array<{ id: number; text: string }>;
+  sourceLanguage: string;
+  targetLanguage: string;
+  glossary: GlossaryEntry[];
+  allowGeminiFreeTierConsent?: boolean;
+}
+
+export interface TextTranslateResult {
+  provider: ProviderId | "passthrough";
+  modelUsed: string;
+  translations: Map<number, string>;
+  latencyMs: number;
+  estNeurons: number;
+  fallbackUsed: boolean;
+}
+
+export interface ProviderHealthSnapshot {
+  id: ProviderId;
+  display_name: string;
+  configured: boolean;
+  live_active: boolean;
+  status: "ready" | "standby_unconfigured" | "cooldown" | "quota_exhausted" | "opt_in_only";
+  capabilities: {
+    asr: boolean;
+    direct_speech_to_english: boolean;
+    contextual_text_translation: boolean;
+    word_timestamps: boolean;
+  };
+  models: {
+    asr?: string[];
+    speech_translation?: string[];
+    text_translation?: string[];
+  };
+  privacy: {
+    zero_data_retention: boolean;
+    trains_on_free_tier_data: boolean;
+    requires_training_consent: boolean;
+    policy_summary: string;
+  };
+  limits: {
+    max_upload_bytes: number;
+    free_quota_summary: string;
+  };
+  cooldown_until_iso?: string | null;
+}
+
+export interface TranscribeChunkResponse {
+  job_id: string;
+  chunk_index: number;
+  status: "completed";
+  user_status: UserFriendlyStatus;
+  cached_idempotent?: boolean;
+  provider: ProviderId;
+  translation_provider: ProviderId | "passthrough" | null;
+  asr_model: string;
+  translation_model: string | null;
+  fallback_used: boolean;
+  route_reason: string;
+  detected_language: string;
+  duration_sec: number;
+  latency_ms: number;
+  segments: OutputSegment[];
+  privacy_applied: {
+    audio_provider: ProviderId;
+    video_uploaded: false;
+    audio_only: true;
+    zero_data_retention: boolean;
+  };
+  quota: {
+    daily_neurons_used: number;
+    daily_neuron_budget: number;
+    daily_pct_used: number;
+    groq_audio_sec_used?: number;
+    groq_audio_sec_budget?: number;
+    resets_at_utc: string;
+  };
+}
+
+export const DIALECT_NAMES: Record<string, string> = {
+  ar: "Arabic (Modern Standard Arabic)",
+  "ar-sa": "Gulf Arabic",
+  "ar-eg": "Egyptian Arabic",
+  "ar-lb": "Levantine Arabic",
+  "ar-ma": "Moroccan / Maghrebi Arabic",
+  ur: "Urdu",
+  fa: "Persian (Farsi)",
+  bn: "Bengali",
+  tr: "Turkish",
+  hi: "Hindi",
+  en: "English",
+  fr: "French",
+  es: "Spanish",
+  id: "Indonesian",
+  ms: "Malay",
+  de: "German",
+};
+
+export const TARGET_LANG_NAMES: Record<string, string> = {
+  en: "English",
+  ar: "Arabic",
+  ur: "Urdu",
+  bn: "Bengali",
+  fa: "Persian (Farsi)",
+  tr: "Turkish",
+  fr: "French",
+  es: "Spanish",
+  id: "Indonesian",
+  de: "German",
+  hi: "Hindi",
+};
+
+export const WHISPER_LANG_CODE: Record<string, string> = {
+  ar: "ar",
+  "ar-sa": "ar",
+  "ar-eg": "ar",
+  "ar-lb": "ar",
+  "ar-ma": "ar",
+  ur: "ur",
+  fa: "fa",
+  bn: "bn",
+  tr: "tr",
+  hi: "hi",
+  en: "en",
+  fr: "fr",
+  es: "es",
+  id: "id",
+  ms: "ms",
+  de: "de",
+};
+
+export function todayUtcKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function currentUtcHourKey(): string {
+  return new Date().toISOString().slice(0, 13);
+}
+
+export function nextUtcMidnightIso(): string {
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+  return next.toISOString();
+}
+
+export function secondsUntilUtcMidnight(): number {
+  const diff = Math.floor((new Date(nextUtcMidnightIso()).getTime() - Date.now()) / 1000);
+  return Math.max(60, diff);
+}
+
+export async function sha256Short(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  const arr = Array.from(new Uint8Array(buf)).slice(0, 10);
+  return arr.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function uint8ToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x4000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+    let bin = "";
+    for (let j = 0; j < slice.length; j++) {
+      bin += String.fromCharCode(slice[j]);
+    }
+    parts.push(bin);
+  }
+  return btoa(parts.join(""));
+}
+
+export function normalizeLangShort(raw: string): string {
+  const s = (raw || "").trim().toLowerCase();
+  const map: Record<string, string> = {
+    arabic: "ar",
+    english: "en",
+    urdu: "ur",
+    persian: "fa",
+    farsi: "fa",
+    bengali: "bn",
+    turkish: "tr",
+    hindi: "hi",
+    french: "fr",
+    spanish: "es",
+    indonesian: "id",
+    malay: "ms",
+    german: "de",
+  };
+  if (map[s]) return map[s];
+  if (s.startsWith("ar-")) return s;
+  return s.slice(0, 2) || "ar";
+}
+
+/**
+ * Splits long Whisper segments into readable subtitle cues (~<=14 words / <=88 chars)
+ * using verified word-level timestamps when available.
+ */
+export function splitLongSegmentsByWords(segs: RawSegment[], offsetSec: number): RawSegment[] {
+  const out: RawSegment[] = [];
+  for (const seg of segs) {
+    const shiftedWords = seg.words.map((w) => ({
+      word: w.word,
+      start: Number((w.start + offsetSec).toFixed(3)),
+      end: Number((w.end + offsetSec).toFixed(3)),
+    }));
+    const s0 = Number((seg.start + offsetSec).toFixed(3));
+    const e0 = Number((seg.end + offsetSec).toFixed(3));
+
+    if (shiftedWords.length >= 12 && seg.text.length > 88) {
+      let buf: WordStamp[] = [];
+      let charLen = 0;
+      for (const w of shiftedWords) {
+        const nextLen = charLen + (buf.length ? 1 : 0) + w.word.length;
+        const isPunctBreak = buf.length >= 5 && /[.!?؟،,;]$/.test(buf[buf.length - 1].word);
+        if (buf.length >= 11 || nextLen > 84 || isPunctBreak) {
+          const text = buf.map((b) => b.word).join(" ").trim();
+          if (text) {
+            out.push({
+              start: buf[0].start,
+              end: Math.max(buf[0].start + 0.35, buf[buf.length - 1].end),
+              text,
+              words: buf,
+            });
+          }
+          buf = [w];
+          charLen = w.word.length;
+        } else {
+          buf.push(w);
+          charLen = nextLen;
+        }
+      }
+      if (buf.length) {
+        const text = buf.map((b) => b.word).join(" ").trim();
+        if (text) {
+          out.push({
+            start: buf[0].start,
+            end: Math.max(buf[0].start + 0.35, buf[buf.length - 1].end),
+            text,
+            words: buf,
+          });
+        }
+      }
+    } else {
+      out.push({ start: s0, end: Math.max(s0 + 0.35, e0), text: seg.text, words: shiftedWords });
+    }
+  }
+  return out;
+}
+
+export function extractJsonArray(rawText: string): Array<{ id: number; translation: string }> | null {
+  const cleaned = rawText
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .map((item, idx) => {
+        if (typeof item === "string") {
+          return { id: idx, translation: item.trim() };
+        }
+        const parsedId =
+          typeof item?.id === "number"
+            ? item.id
+            : typeof item?.id === "string" && /^\d+$/.test(item.id.trim())
+              ? Number(item.id.trim())
+              : idx;
+        const txt =
+          typeof item?.translation === "string"
+            ? item.translation.trim()
+            : typeof item?.text === "string"
+              ? item.text.trim()
+              : typeof item?.en === "string"
+                ? item.en.trim()
+                : "";
+        return { id: parsedId, translation: txt };
+      })
+      .filter((x) => x.translation.length > 0);
+  } catch {
+    return null;
+  }
+}
+
+export function parseNumberedLines(rawText: string, expectedIds: number[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    const m = line.match(/^\[?(\d+)\]?\s*[:.\-|]\s*(.+)$/);
+    if (m) {
+      const id = Number(m[1]);
+      if (expectedIds.includes(id)) {
+        out.set(id, m[2].replace(/^["']|["']$/g, "").trim());
+      }
+    }
+  }
+  return out;
+}
+
+export function buildTranslationSystemPrompt(
+  sourceLangHint: string,
+  targetLang: string,
+  glossaryTerms: GlossaryEntry[],
+): string {
+  const srcName = DIALECT_NAMES[sourceLangHint] || DIALECT_NAMES[sourceLangHint.slice(0, 2)] || sourceLangHint;
+  const tgtName = TARGET_LANG_NAMES[targetLang] || targetLang;
+  const glossaryBlock = glossaryTerms.length
+    ? `\nMandatory terminology glossary (preserve exact spellings):\n${glossaryTerms
+        .slice(0, 25)
+        .map((g) => `- "${g.source_term}" -> "${g.target_term}"`)
+        .join("\n")}`
+    : "";
+
+  return (
+    `You are an expert subtitle translator converting spoken ${srcName} into natural, idiomatic ${tgtName}.\n` +
+    `Rules:\n` +
+    `1. Translate each cue accurately in context of neighboring cues, understanding spoken dialects (Egyptian, Gulf, Levantine, Maghrebi, Urdu, Bengali, Persian, Turkish).\n` +
+    `2. Preserve proper names, Hijri dates (e.g. "661 AH"), numbers, and Islamic/scholarly terminology faithfully.\n` +
+    `3. Do NOT fabricate missing speech or drop cues. Keep translations concise and subtitle-ready.\n` +
+    `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}`
+  );
+}

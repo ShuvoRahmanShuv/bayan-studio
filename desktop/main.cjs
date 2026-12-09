@@ -180,7 +180,7 @@ function createSplashWindow(iconPath) {
       <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#FAF9F6" fill-opacity="0.92"/>
     </svg>
     <div class="title">Bayan Studio</div>
-    <div class="sub">Version 5.1 · On-Device AI</div>
+    <div class="sub">Version 6.0 · Cloud &amp; On-Device AI</div>
     <div class="bar"><i></i></div>
     <div class="note">Initializing local studio workspace…</div>
   </body></html>`;
@@ -193,12 +193,13 @@ function showAboutDialog() {
   void dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "About Bayan Studio",
-    message: "Bayan Studio v5.1.0",
+    message: "Bayan Studio v6.0.0",
     detail:
-      "100% Private On-Device AI Video Captioning & Multilingual Subtitle Translation Studio.\n\n" +
-      "• Speech Recognition: Whisper (WebGPU / WASM & Local CTranslate2)\n" +
-      "• Translation: Opus-MT & NLLB-200 + Scholarly Glossary\n" +
+      "Independent Zero-Cost AI Video Captioning & Multilingual Subtitle Translation Studio.\n\n" +
+      "• Cloud AI Router: Cloudflare Workers AI (Zero Data Retention) + optional Groq Speech boost\n" +
+      "• Local Offline Mode: On-Device Whisper (WebGPU / WASM & Local CTranslate2) + NLLB-200 / Opus-MT\n" +
       "• Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4\n" +
+      "• Backend & Sync: Cloudflare Workers + D1 Free (zero user video storage)\n" +
       "• Website: https://bayan-studio.pages.dev\n" +
       "• License: MIT (Zero Subscriptions · $0 Forever)",
     buttons: ["OK"],
@@ -244,7 +245,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v5.1 — AI Video Caption & Translation Studio",
+    title: "Bayan Studio v6 — AI Video Caption & Translation Studio",
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,

@@ -142,6 +142,15 @@ export interface HealthResponse {
   cloud_extensions_enabled: boolean;
   ai_mode?: "cloud_ai" | "local_ai";
   cloud_gateway_status?: "ok" | "quota_exhausted" | "unreachable";
+  cloud_user_status?:
+    | "cloud_ai_ready"
+    | "cloud_ai_processing"
+    | "alternative_provider_active"
+    | "temporary_provider_unavailable"
+    | "daily_free_capacity_exhausted"
+    | "retry_later";
+  cloud_user_message?: string;
+  cloud_database_connected?: boolean;
   cloud_quota_pct?: number;
   cloud_resets_at_utc?: string;
   native_android_media?: boolean;

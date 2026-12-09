@@ -23,22 +23,50 @@ export const DEFAULT_CLOUD_API_BASE =
 const SESSION_STORAGE_KEY = "bayan_cloud_session_id_v1";
 const CONSENT_STORAGE_KEY = "bayan_cloud_ai_consent_v1";
 
+export type CloudUserStatus =
+  | "cloud_ai_ready"
+  | "cloud_ai_processing"
+  | "alternative_provider_active"
+  | "temporary_provider_unavailable"
+  | "daily_free_capacity_exhausted"
+  | "retry_later";
+
 export interface CloudHealthInfo {
   status: "ok" | "quota_exhausted" | "unreachable";
+  user_status?: CloudUserStatus;
+  user_message?: string;
   version?: string;
   asr_provider?: string;
   asr_model?: string;
   translation_model?: string;
   turnstile_required?: boolean;
+  infrastructure?: {
+    frontend: string;
+    backend: string;
+    database: string;
+    object_storage: string;
+  };
+  providers?: Array<{
+    id: string;
+    display_name: string;
+    configured: boolean;
+    live_active: boolean;
+    status: string;
+    zero_data_retention: boolean;
+    requires_training_consent: boolean;
+  }>;
   limits?: {
     max_chunk_bytes: number;
     max_chunk_duration_sec: number;
+    max_job_duration_sec?: number;
     max_session_chunks_per_day: number;
   };
   quota?: {
     daily_neurons_used: number;
     daily_neuron_budget: number;
     daily_pct_used: number;
+    groq_audio_sec_used?: number;
+    groq_audio_sec_budget?: number;
     resets_at_utc: string;
   };
   privacy?: {
@@ -60,11 +88,59 @@ export interface CloudJobResult {
   provider: string;
   asrModel: string;
   translationModel: string | null;
+  fallbackUsed: boolean;
+  userStatus: CloudUserStatus;
+  routeReason: string;
   detectedLanguage: string;
   durationSec: number;
   chunkCount: number;
   cues: CloudTranscriptCue[];
   quota?: CloudHealthInfo["quota"];
+}
+
+/**
+ * Best-effort lightweight subtitle & style metadata sync to Cloudflare D1 Free.
+ * Video and audio files are NEVER uploaded or stored in D1.
+ */
+export async function syncProjectMetadataToCloudD1(payload: {
+  projectId: string;
+  title: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  durationSec: number;
+  style: unknown;
+  segments: Array<{ start_sec: number; end_sec: number; original_text: string; english_text: string }>;
+}): Promise<boolean> {
+  try {
+    const compactSegs = payload.segments.slice(0, 400).map((s) => ({
+      start_sec: s.start_sec,
+      end_sec: s.end_sec,
+      original_text: s.original_text,
+      translated_text: s.english_text,
+    }));
+    const resp = await fetch(
+      `${DEFAULT_CLOUD_API_BASE}/v1/projects/${encodeURIComponent(payload.projectId)}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Bayan-Session": getCloudSessionId(),
+        },
+        body: JSON.stringify({
+          title: payload.title,
+          source_language: payload.sourceLanguage,
+          target_language: payload.targetLanguage,
+          duration_sec: payload.durationSec,
+          caption_count: compactSegs.length,
+          style: payload.style,
+          segments: compactSegs,
+        }),
+      },
+    );
+    return resp.ok;
+  } catch {
+    return false;
+  }
 }
 
 export class CloudQuotaError extends Error {
@@ -339,6 +415,9 @@ export async function runCloudAiPipeline(opts: {
   let providerName = "cloudflare_workers_ai";
   let asrModel = "@cf/openai/whisper-large-v3-turbo";
   let translationModel: string | null = null;
+  let fallbackUsed = false;
+  let userStatus: CloudUserStatus = "cloud_ai_ready";
+  let routeReason = "";
   let lastQuota: CloudHealthInfo["quota"] | undefined;
   let totalDurationSec = opts.knownDurationSec || 0;
   let chunkCount = 1;
@@ -405,6 +484,9 @@ export async function runCloudAiPipeline(opts: {
           provider?: string;
           asr_model?: string;
           translation_model?: string | null;
+          fallback_used?: boolean;
+          user_status?: CloudUserStatus;
+          route_reason?: string;
           detected_language?: string;
           segments?: CloudTranscriptCue[];
           quota?: CloudHealthInfo["quota"];
@@ -413,6 +495,9 @@ export async function runCloudAiPipeline(opts: {
         if (data.provider) providerName = data.provider;
         if (data.asr_model) asrModel = data.asr_model;
         if (data.translation_model) translationModel = data.translation_model;
+        if (data.fallback_used) fallbackUsed = true;
+        if (data.user_status) userStatus = data.user_status;
+        if (data.route_reason) routeReason = data.route_reason;
         if (data.quota) lastQuota = data.quota;
         if (Array.isArray(data.segments)) {
           allCues.push(...data.segments);
@@ -450,6 +535,9 @@ export async function runCloudAiPipeline(opts: {
         provider?: string;
         asr_model?: string;
         translation_model?: string | null;
+        fallback_used?: boolean;
+        user_status?: CloudUserStatus;
+        route_reason?: string;
         detected_language?: string;
         segments?: CloudTranscriptCue[];
         quota?: CloudHealthInfo["quota"];
@@ -504,6 +592,9 @@ export async function runCloudAiPipeline(opts: {
         if (data.provider) providerName = data.provider;
         if (data.asr_model) asrModel = data.asr_model;
         if (data.translation_model) translationModel = data.translation_model;
+        if (data.fallback_used) fallbackUsed = true;
+        if (data.user_status) userStatus = data.user_status;
+        if (data.route_reason) routeReason = data.route_reason;
         if (data.quota) lastQuota = data.quota;
         if (Array.isArray(data.segments)) {
           allCues.push(...data.segments);
@@ -519,6 +610,9 @@ export async function runCloudAiPipeline(opts: {
     provider: providerName,
     asrModel,
     translationModel,
+    fallbackUsed,
+    userStatus,
+    routeReason,
     detectedLanguage,
     durationSec: totalDurationSec,
     chunkCount,
