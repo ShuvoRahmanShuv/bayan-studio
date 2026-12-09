@@ -113,6 +113,7 @@ function jsonResponse(
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
       ...corsHeaders(origin),
       ...extraHeaders,
     },
