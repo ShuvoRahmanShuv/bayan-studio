@@ -51,11 +51,19 @@ import {
   type NativePickedMedia,
 } from "./api";
 import {
+  applyCloudProviderPreset,
   clearSessionByokKeys,
+  describeEffectiveCloudRouting,
+  fetchCloudProvidersCatalog,
+  formatModelDisplayName,
   getActiveByokProviderNames,
+  getCloudAiRoutingPrefs,
+  getProviderUiStatus,
   getSessionByokKeys,
   hasCloudAiConsent,
+  inferPresetFromPrefs,
   setCloudAiConsent,
+  setCloudAiRoutingPrefs,
   setSessionByokKeys,
 } from "./engine/cloudAiClient";
 import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
@@ -69,6 +77,10 @@ import type {
   CaptionAnimation,
   CaptionMode,
   CaptionStyle,
+  CloudAsrProviderChoice,
+  CloudEnginePreset,
+  CloudMtProviderChoice,
+  CloudProviderSnapshot,
   ExportRecord,
   GlossaryEntry,
   HealthResponse,
@@ -186,8 +198,34 @@ class BayanVideoStudio {
   private settingsInstallPwaBtn = byId<HTMLButtonElement>("settings-install-pwa-btn");
   private offlineToggleBtn = byId<HTMLButtonElement>("offline-toggle-btn");
   private aiModePicker = byId<HTMLDivElement>("ai-engine-mode-picker");
+  private aiEngineSelectorCard = byId<HTMLDivElement>("ai-engine-selector-card");
+  private aiEngineRouteSummary = byId<HTMLSpanElement>("ai-engine-route-summary");
+  private openProviderModalBtn = byId<HTMLButtonElement>("open-provider-modal-btn");
+  private aiEngineQuickPills = byId<HTMLDivElement>("ai-engine-quick-pills");
+  private aiEnginePrivacyStrip = byId<HTMLParagraphElement>("ai-engine-privacy-strip");
   private cloudConsentBox = byId<HTMLDivElement>("cloud-consent-box");
   private cloudConsentCheckbox = byId<HTMLInputElement>("cloud-consent-checkbox");
+  private cloudConsentText = byId<HTMLSpanElement>("cloud-consent-text");
+  private optinProviderConsentBox = byId<HTMLDivElement>("optin-provider-consent-box");
+  private geminiOptinLabel = byId<HTMLLabelElement>("gemini-optin-label");
+  private geminiOptinCheckbox = byId<HTMLInputElement>("gemini-optin-checkbox");
+  private openrouterOptinLabel = byId<HTMLLabelElement>("openrouter-optin-label");
+  private openrouterOptinCheckbox = byId<HTMLInputElement>("openrouter-optin-checkbox");
+  private cloudAdvancedRoutingGroup = byId<HTMLDivElement>("cloud-advanced-routing-group");
+  private localAdvancedModelsGroup = byId<HTMLDivElement>("local-advanced-models-group");
+  private cloudAsrSelect = byId<HTMLSelectElement>("cloud-asr-select");
+  private cloudMtSelect = byId<HTMLSelectElement>("cloud-mt-select");
+  private cloudAllowFallback = byId<HTMLInputElement>("cloud-allow-fallback");
+  private cloudRoutingDetailNote = byId<HTMLParagraphElement>("cloud-routing-detail-note");
+  private providerModal = byId<HTMLDialogElement>("ai-provider-modal");
+  private providerModalCloseBtn = byId<HTMLButtonElement>("provider-modal-close-btn");
+  private providerModalCards = byId<HTMLDivElement>("provider-modal-cards");
+  private modalAsrSelect = byId<HTMLSelectElement>("modal-asr-select");
+  private modalMtSelect = byId<HTMLSelectElement>("modal-mt-select");
+  private modalAllowFallback = byId<HTMLInputElement>("modal-allow-fallback");
+  private providerModalQuotaNote = byId<HTMLSpanElement>("provider-modal-quota-note");
+  private providerModalRefreshBtn = byId<HTMLButtonElement>("provider-modal-refresh-btn");
+  private providerModalDoneBtn = byId<HTMLButtonElement>("provider-modal-done-btn");
   private deviceTierPicker = byId<HTMLDivElement>("device-tier-picker");
   private deviceCompatBanner = byId<HTMLDivElement>("device-compat-banner");
   private offlinePillShell = byId<HTMLSpanElement>("offline-pill-shell");
@@ -536,6 +574,8 @@ class BayanVideoStudio {
       this.syncSubmitButtonState();
     });
 
+    this.initMultiProviderSelectorUi();
+
     this.aiModePicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const nextMode = btn.dataset.aiMode as AiExecutionMode | undefined;
@@ -872,6 +912,458 @@ class BayanVideoStudio {
     this.initByokSettingsUi();
   }
 
+  private initMultiProviderSelectorUi(): void {
+    // Quick provider preset pills (Auto, Groq AI, Cloudflare AI, Gemini, OpenRouter, optional Azure F0)
+    this.aiEngineQuickPills.querySelectorAll<HTMLButtonElement>(".ai-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.providerPreset as CloudEnginePreset | undefined;
+        if (!preset) return;
+        const next = applyCloudProviderPreset(preset);
+        this.syncCloudProviderUi();
+        const route = describeEffectiveCloudRouting(next, this.health?.cloud_providers);
+        this.showToast(
+          preset === "auto"
+            ? `Auto AI Routing active (${route.asrLabel} → ${route.mtLabel})`
+            : preset === "openrouter"
+              ? `OpenRouter Free selected for translation only (audio stays on ${route.asrLabel})`
+              : `AI Engine set: ${route.asrLabel} → ${route.mtLabel}`,
+        );
+      });
+    });
+
+    const handleAsrSelectChange = (rawVal: string) => {
+      const [prov, model] = rawVal.split("|");
+      const asrProvider = (prov || "auto") as CloudAsrProviderChoice;
+      const asrModel = model || "auto";
+      const cur = getCloudAiRoutingPrefs();
+      const preset = inferPresetFromPrefs({ ...cur, asrProvider, asrModel });
+      setCloudAiRoutingPrefs({ asrProvider, asrModel, preset });
+      this.syncCloudProviderUi();
+    };
+
+    const handleMtSelectChange = (rawVal: string) => {
+      const [prov, model] = rawVal.split("|");
+      const mtProvider = (prov || "auto") as CloudMtProviderChoice;
+      const mtModel = model || "auto";
+      const cur = getCloudAiRoutingPrefs();
+      const preset = inferPresetFromPrefs({ ...cur, mtProvider, mtModel });
+      setCloudAiRoutingPrefs({ mtProvider, mtModel, preset });
+      this.syncCloudProviderUi();
+    };
+
+    const handleFallbackChange = (checked: boolean) => {
+      setCloudAiRoutingPrefs({ allowFallback: checked });
+      this.syncCloudProviderUi();
+    };
+
+    this.cloudAsrSelect.addEventListener("change", () => handleAsrSelectChange(this.cloudAsrSelect.value));
+    this.modalAsrSelect.addEventListener("change", () => handleAsrSelectChange(this.modalAsrSelect.value));
+    this.cloudMtSelect.addEventListener("change", () => handleMtSelectChange(this.cloudMtSelect.value));
+    this.modalMtSelect.addEventListener("change", () => handleMtSelectChange(this.modalMtSelect.value));
+    this.cloudAllowFallback.addEventListener("change", () => handleFallbackChange(this.cloudAllowFallback.checked));
+    this.modalAllowFallback.addEventListener("change", () => handleFallbackChange(this.modalAllowFallback.checked));
+
+    this.geminiOptinCheckbox.addEventListener("change", () => {
+      setCloudAiRoutingPrefs({ geminiConsentGranted: this.geminiOptinCheckbox.checked });
+      this.syncCloudProviderUi();
+    });
+    this.openrouterOptinCheckbox.addEventListener("change", () => {
+      setCloudAiRoutingPrefs({ openRouterConsentGranted: this.openrouterOptinCheckbox.checked });
+      this.syncCloudProviderUi();
+    });
+
+    this.openProviderModalBtn.addEventListener("click", () => {
+      this.syncCloudProviderUi();
+      if (!this.providerModal.open) this.providerModal.showModal();
+    });
+    this.providerModalCloseBtn.addEventListener("click", () => this.providerModal.close());
+    this.providerModalDoneBtn.addEventListener("click", () => this.providerModal.close());
+    this.providerModalRefreshBtn.addEventListener("click", async () => {
+      this.providerModalRefreshBtn.disabled = true;
+      this.providerModalRefreshBtn.textContent = "Refreshing…";
+      try {
+        const freshCatalog = await fetchCloudProvidersCatalog(true);
+        if (this.health && freshCatalog) {
+          this.health.cloud_providers = freshCatalog;
+          if (freshCatalog.quota) {
+            this.health.cloud_quota_pct = freshCatalog.quota.daily_pct_used;
+          }
+        }
+        this.syncCloudProviderUi();
+        this.showToast("Refreshed live provider statuses & free quotas.");
+      } finally {
+        this.providerModalRefreshBtn.disabled = false;
+        this.providerModalRefreshBtn.textContent = "Refresh Live Status";
+      }
+    });
+  }
+
+  private buildCloudAsrOptions(azureAvailable: boolean): Array<{ value: string; label: string }> {
+    const catalog = this.health?.cloud_providers;
+    const autoAsr = catalog?.auto_active_asr_provider === "cloudflare_workers_ai"
+      ? "Cloudflare Whisper Turbo"
+      : "Groq Whisper Turbo → Cloudflare ZDR";
+    const opts: Array<{ value: string; label: string }> = [
+      { value: "auto|auto", label: `Auto — Recommended (${autoAsr})` },
+      { value: "groq|whisper-large-v3-turbo", label: "Groq — Whisper Large-v3 Turbo (Fastest · Word Timestamps)" },
+      { value: "groq|whisper-large-v3", label: "Groq — Whisper Large-v3 (Highest Accuracy)" },
+      { value: "cloudflare|@cf/openai/whisper-large-v3-turbo", label: "Cloudflare AI — Whisper Large-v3 Turbo (Zero Data Retention)" },
+      { value: "gemini|gemini-3.5-transcribe", label: "Google Gemini — Gemini 3.5 Transcribe (Opt-In Consent)" },
+    ];
+    if (azureAvailable) {
+      opts.push({
+        value: "azure|azure-speech-f0-realtime-rest-v1",
+        label: "Microsoft Azure AI Speech F0 (<=60s WAV · 5 hrs/mo Free)",
+      });
+    }
+    return opts;
+  }
+
+  private buildCloudMtOptions(): Array<{ value: string; label: string }> {
+    const catalog = this.health?.cloud_providers;
+    const autoMt = catalog?.auto_active_mt_provider === "groq_speech_api"
+      ? "Groq GPT-OSS-120B"
+      : "Cloudflare Llama 4 Scout → Groq ZDR";
+    return [
+      { value: "auto|auto", label: `Auto — Recommended (${autoMt})` },
+      { value: "groq|openai/gpt-oss-120b", label: "Groq — GPT-OSS-120B (Fast Contextual Translation)" },
+      { value: "cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct", label: "Cloudflare AI — Llama 4 Scout (Zero Data Retention)" },
+      { value: "gemini|gemini-3.5-flash-lite", label: "Google Gemini — Gemini 3.5 Flash-Lite (Opt-In Consent)" },
+      { value: "openrouter|openrouter/free", label: "OpenRouter — Free Verified Router (openrouter/free · Opt-In)" },
+      { value: "openrouter|nvidia/nemotron-3.5-lightning:free", label: "OpenRouter — NVIDIA Nemotron 3.5 Lightning (:free · Opt-In)" },
+      { value: "openrouter|google/gemma-4-26b-a4b-it:free", label: "OpenRouter — Google Gemma 4 26B (:free · Opt-In)" },
+    ];
+  }
+
+  private syncCloudProviderUi(): void {
+    const isCloudMode = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
+    this.aiEngineSelectorCard.hidden = !isCloudMode;
+    this.cloudAdvancedRoutingGroup.hidden = !isCloudMode;
+    this.localAdvancedModelsGroup.hidden = isCloudMode;
+    this.firstRunDownloadNotice.hidden = isCloudMode;
+
+    if (!isCloudMode) {
+      this.optinProviderConsentBox.hidden = true;
+      this.syncSubmitButtonState();
+      return;
+    }
+
+    const prefs = getCloudAiRoutingPrefs();
+    const byok = getSessionByokKeys();
+    const catalog = this.health?.cloud_providers ?? null;
+    const snapMap = new Map<string, CloudProviderSnapshot>();
+    for (const p of catalog?.providers || []) snapMap.set(p.id, p);
+
+    const azureSnap = snapMap.get("azure_speech_f0");
+    const azureAvailable = Boolean(azureSnap?.configured || (byok.azureSpeechKey && byok.azureSpeechRegion));
+
+    // Populate ASR (never includes OpenRouter!) & Translation selects cleanly
+    const asrOpts = this.buildCloudAsrOptions(azureAvailable);
+    const mtOpts = this.buildCloudMtOptions();
+    const currentAsrVal = `${prefs.asrProvider}|${prefs.asrModel}`;
+    const currentMtVal = `${prefs.mtProvider}|${prefs.mtModel}`;
+    const safeAsrVal = asrOpts.some((o) => o.value === currentAsrVal) ? currentAsrVal : "auto|auto";
+    const safeMtVal = mtOpts.some((o) => o.value === currentMtVal) ? currentMtVal : "auto|auto";
+
+    this.populateSelect(this.cloudAsrSelect, asrOpts, safeAsrVal);
+    this.populateSelect(this.modalAsrSelect, asrOpts, safeAsrVal);
+    this.populateSelect(this.cloudMtSelect, mtOpts, safeMtVal);
+    this.populateSelect(this.modalMtSelect, mtOpts, safeMtVal);
+    this.cloudAllowFallback.checked = prefs.allowFallback;
+    this.modalAllowFallback.checked = prefs.allowFallback;
+
+    // Show/hide Azure F0 quick pill strictly when configured
+    const azurePill = this.aiEngineQuickPills.querySelector<HTMLButtonElement>('[data-provider-preset="azure"]');
+    if (azurePill) azurePill.hidden = !azureAvailable;
+
+    // Update quick-pill active state and live status dots
+    const activePreset = inferPresetFromPrefs(prefs);
+    this.aiEngineQuickPills.querySelectorAll<HTMLButtonElement>(".ai-pill").forEach((btn) => {
+      const p = btn.dataset.providerPreset as CloudEnginePreset | undefined;
+      const isSelected = p === activePreset;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-checked", String(isSelected));
+      const dot = btn.querySelector<HTMLSpanElement>("[data-dot-provider]");
+      if (dot && dot.dataset.dotProvider) {
+        const ui = getProviderUiStatus(snapMap.get(dot.dataset.dotProvider));
+        dot.className = `status-dot ${ui.tone}`;
+        btn.title = `${btn.textContent?.trim() || ""} — ${ui.label}`;
+      }
+    });
+
+    const route = describeEffectiveCloudRouting(prefs, catalog);
+    const presetTag =
+      activePreset === "auto"
+        ? "Auto (Recommended)"
+        : activePreset === "custom"
+          ? "Custom Split"
+          : activePreset === "groq"
+            ? "Groq AI"
+            : activePreset === "cloudflare"
+              ? "Cloudflare AI"
+              : activePreset === "gemini"
+                ? "Google Gemini"
+                : activePreset === "openrouter"
+                  ? "OpenRouter Translation"
+                  : "Azure Speech F0";
+    this.aiEngineRouteSummary.textContent = `${presetTag} · ${route.asrLabel} → ${route.mtLabel}`;
+
+    const q = catalog?.quota;
+    const cfPct = q ? `${q.daily_pct_used}% CF` : typeof this.health?.cloud_quota_pct === "number" ? `${this.health.cloud_quota_pct}% CF` : "";
+    const groqPct =
+      q && q.groq_audio_sec_budget
+        ? `${Math.min(100, Math.round(((q.groq_audio_sec_used || 0) / q.groq_audio_sec_budget) * 100))}% Groq`
+        : "";
+    const quotaSummary = [groqPct, cfPct].filter(Boolean).join(" · ");
+    this.aiEnginePrivacyStrip.textContent =
+      `${route.privacyLine}${quotaSummary ? ` · Shared free quota: ${quotaSummary} (resets 00:00 UTC).` : ""}`;
+
+    this.cloudRoutingDetailNote.textContent =
+      `Speech: ${route.asrLabel} · Translation: ${route.mtLabel} · Failover: ${prefs.allowFallback ? "Automatic Free ZDR Failover ON" : "Strict Single Provider (Failover OFF)"} · Zero paid fallbacks.`;
+
+    // Dynamic privacy wording inside main Cloud Audio Consent box
+    if (route.asrProviderId === "cloudflare_workers_ai" && route.mtProviderId === "cloudflare_workers_ai") {
+      this.cloudConsentText.innerHTML =
+        `<strong>Cloud AI Audio Consent (Cloudflare ZDR):</strong> Original video, editing, and MP4 export stay 100% on your device. Only compact extracted audio chunks (&le;60 s) are sent over HTTPS to <strong>Cloudflare Workers AI</strong> (<em>Verified Zero Data Retention</em> — discarded immediately, never trained on).`;
+    } else if (route.asrProviderId === "groq_speech_api") {
+      this.cloudConsentText.innerHTML =
+        `<strong>Cloud AI Audio Consent (Groq + Cloudflare):</strong> Original video and MP4 export stay on your device. Compact audio chunks (&le;60 s) route over HTTPS to <strong>${route.asrLabel}</strong> (contractually no model training) and <strong>${route.mtLabel}</strong>.`;
+    } else if (route.asrProviderId === "google_gemini_free_consented") {
+      this.cloudConsentText.innerHTML =
+        `<strong>Cloud AI Audio Consent (Google Gemini):</strong> Original video and MP4 export stay on your device. Compact audio chunks (&le;60 s) route over HTTPS to <strong>${route.asrLabel}</strong>; explicit Google Free Tier opt-in consent below is required.`;
+    } else {
+      this.cloudConsentText.innerHTML =
+        `<strong>Cloud AI Audio Consent:</strong> Original video and MP4 export stay strictly on your device. Only compact extracted audio chunks (&le;60 s) are sent over HTTPS to <strong>${route.asrLabel}</strong> → <strong>${route.mtLabel}</strong>.`;
+    }
+
+    // Dynamic Opt-In Consent box for Gemini & OpenRouter
+    const needGemini = route.requiresGeminiConsent;
+    const needOpenRouter = route.requiresOpenRouterConsent;
+    this.geminiOptinLabel.hidden = !needGemini;
+    this.openrouterOptinLabel.hidden = !needOpenRouter;
+    this.geminiOptinCheckbox.checked = Boolean(prefs.geminiConsentGranted || byok.allowGeminiFreeConsent);
+    this.openrouterOptinCheckbox.checked = Boolean(prefs.openRouterConsentGranted || byok.allowOpenRouterFreeConsent);
+    this.optinProviderConsentBox.hidden = !(needGemini || needOpenRouter);
+
+    // Update top header accelerator pill to show the active chosen engine honestly
+    if (!this.health?.native_android_media) {
+      this.computeAccelPill.textContent =
+        activePreset === "auto"
+          ? `AI Engine: Auto (${route.asrLabel})`
+          : `AI Engine: ${route.asrLabel}`;
+    }
+
+    this.renderProviderModalCards(prefs, snapMap, azureAvailable);
+    this.syncSubmitButtonState();
+  }
+
+  private renderProviderModalCards(
+    prefs: ReturnType<typeof getCloudAiRoutingPrefs>,
+    snapMap: Map<string, CloudProviderSnapshot>,
+    azureAvailable: boolean,
+  ): void {
+    const catalog = this.health?.cloud_providers ?? null;
+    const activePreset = inferPresetFromPrefs(prefs);
+    const byok = getSessionByokKeys();
+    const q = catalog?.quota;
+
+    this.providerModalQuotaNote.textContent = q
+      ? `Free Tier · Groq ${Math.round((q.groq_audio_sec_used || 0) / 60)}/${Math.round((q.groq_audio_sec_budget || 26000) / 60)} min · CF ${q.daily_pct_used}% · OpenRouter ${q.openrouter_daily_reqs_used || 0}/${q.openrouter_daily_req_budget || 45} reqs · Resets 00:00 UTC`
+      : "$0 Free Tier · Hard quota limits · Zero paid fallbacks";
+
+    const autoRoute = describeEffectiveCloudRouting(
+      { ...prefs, preset: "auto", asrProvider: "auto", asrModel: "auto", mtProvider: "auto", mtModel: "auto" },
+      catalog,
+    );
+
+    interface CardDef {
+      preset: CloudEnginePreset;
+      title: string;
+      statusLabel: string;
+      statusTone: "active" | "available" | "optin" | "warn" | "err" | "muted";
+      modelsLine: string;
+      privacyLine: string;
+      quotaLine: string;
+      audioLine: string;
+      consentKind?: "gemini" | "openrouter";
+      selectable: boolean;
+    }
+
+    const groqSnap = snapMap.get("groq_speech_api");
+    const groqSt = getProviderUiStatus(groqSnap);
+    const cfSnap = snapMap.get("cloudflare_workers_ai");
+    const cfSt = getProviderUiStatus(cfSnap);
+    const gemSnap = snapMap.get("google_gemini_free_consented");
+    const gemSt = getProviderUiStatus(gemSnap);
+    const orSnap = snapMap.get("openrouter_free_text");
+    const orSt = getProviderUiStatus(orSnap);
+    const azSnap = snapMap.get("azure_speech_f0");
+    const azSt = getProviderUiStatus(azSnap);
+
+    const cards: CardDef[] = [
+      {
+        preset: "auto",
+        title: "AUTO — Recommended",
+        statusLabel: "Active",
+        statusTone: "active",
+        modelsLine: `Speech: ${autoRoute.asrLabel} · Translate: ${autoRoute.mtLabel}`,
+        privacyLine: "Selects fastest verified Zero-Data-Retention provider based on Arabic quality, quota headroom & availability. Never silently uses training-enabled or paid models.",
+        quotaLine: "Combines Groq + Cloudflare free pools with automatic ZDR failover.",
+        audioLine: "Compact <=60s audio chunks leave device; original video stays local.",
+        selectable: true,
+      },
+      {
+        preset: "groq",
+        title: "Groq AI",
+        statusLabel: groqSt.label,
+        statusTone: groqSt.tone,
+        modelsLine: "Speech: Whisper Large-v3 Turbo / Large-v3 · Translate: GPT-OSS-120B",
+        privacyLine: groqSnap?.privacy.policy_summary || "Contractually does not train on API audio/text; zero data retention via GroqConsole.",
+        quotaLine: q?.groq_audio_sec_budget
+          ? `Shared free quota: ${Math.round((q.groq_audio_sec_used || 0) / 60)} / ${Math.round(q.groq_audio_sec_budget / 60)} min today (20 RPM, 25 MB max).`
+          : groqSnap?.limits.free_quota_summary || "20 RPM, 28,800 audio sec/day free.",
+        audioLine: "Compact <=60s audio chunks leave device; original video stays local.",
+        selectable: Boolean(groqSnap?.configured || byok.groqApiKey),
+      },
+      {
+        preset: "cloudflare",
+        title: "Cloudflare AI",
+        statusLabel: cfSt.label,
+        statusTone: cfSt.tone,
+        modelsLine: "Speech: Whisper Large-v3 Turbo · Translate: Llama 4 Scout",
+        privacyLine: cfSnap?.privacy.policy_summary || "Verified Zero Data Retention on Cloudflare Workers AI; discarded immediately after inference.",
+        quotaLine: q
+          ? `Shared free quota: ${q.daily_neurons_used} / ${q.daily_neuron_budget} Neurons (${q.daily_pct_used}% used today).`
+          : cfSnap?.limits.free_quota_summary || "10,000 Free Neurons/day (~125-160 audio min/day).",
+        audioLine: "Compact <=60s audio chunks leave device; original video stays local.",
+        selectable: Boolean(cfSnap?.configured ?? true),
+      },
+      {
+        preset: "gemini",
+        title: "Google Gemini",
+        statusLabel: gemSt.label,
+        statusTone: gemSt.tone,
+        modelsLine: "Speech: Gemini 3.5 Transcribe · Translate: Gemini 3.5 Flash-Lite",
+        privacyLine: gemSnap?.privacy.policy_summary || "Opt-in only: Google Free Tier may review/use inputs outside EEA/UK to improve Google products.",
+        quotaLine: gemSnap?.limits.free_quota_summary || "Google AI Studio project free tier limits (resets midnight PT).",
+        audioLine: "Audio & text leave device only after explicit opt-in consent.",
+        consentKind: "gemini",
+        selectable: Boolean(gemSnap?.configured || byok.geminiApiKey),
+      },
+      {
+        preset: "openrouter",
+        title: "OpenRouter (Translation Only)",
+        statusLabel: orSt.label,
+        statusTone: orSt.tone,
+        modelsLine: "Speech: Auto ZDR Whisper (NOT OpenRouter) · Translate: openrouter/free, Nemotron 3.5 (:free), Gemma 4 (:free)",
+        privacyLine: orSnap?.privacy.policy_summary || "Text-only translation; community :free endpoints may log prompts. Audio is NEVER sent to OpenRouter.",
+        quotaLine: q
+          ? `Shared free quota: ${q.openrouter_daily_reqs_used || 0} / ${q.openrouter_daily_req_budget || 45} reqs today (strictly :free models only).`
+          : orSnap?.limits.free_quota_summary || "50 requests/day & 20 requests/min free cap.",
+        audioLine: "Audio NEVER goes to OpenRouter — only subtitle text leaves for translation.",
+        consentKind: "openrouter",
+        selectable: Boolean(orSnap?.configured || byok.openRouterApiKey),
+      },
+    ];
+
+    if (azureAvailable) {
+      cards.push({
+        preset: "azure",
+        title: "Microsoft Azure Speech F0",
+        statusLabel: azSt.label,
+        statusTone: azSt.tone,
+        modelsLine: "Speech: Azure Speech F0 Real-Time (<=60s WAV) · Translate: Auto ZDR",
+        privacyLine: azSnap?.privacy.policy_summary || "Microsoft Azure AI Speech does not train base models on customer audio.",
+        quotaLine: q?.azure_monthly_audio_sec_budget
+          ? `Monthly free quota: ${Math.round((q.azure_monthly_audio_sec_used || 0) / 60)} / ${Math.round(q.azure_monthly_audio_sec_budget / 60)} min used (5 hrs/mo cap).`
+          : "5 audio hours/month free F0 tier.",
+        audioLine: "Compact <=60s WAV chunks leave device; original video stays local.",
+        selectable: true,
+      });
+    }
+
+    this.providerModalCards.replaceChildren();
+    for (const c of cards) {
+      const card = document.createElement("article");
+      card.className = `provider-card${activePreset === c.preset ? " selected" : ""}`;
+
+      const head = document.createElement("div");
+      head.className = "provider-card-head";
+      const h = document.createElement("h3");
+      h.className = "provider-card-title";
+      h.textContent = c.title;
+      const st = document.createElement("span");
+      st.className = `provider-status-badge ${c.statusTone}`;
+      st.textContent = c.statusLabel;
+      head.append(h, st);
+
+      const modelsP = document.createElement("p");
+      modelsP.className = "provider-card-models";
+      modelsP.textContent = c.modelsLine;
+
+      const privP = document.createElement("p");
+      privP.className = "provider-card-meta";
+      privP.textContent = c.privacyLine;
+
+      const audioP = document.createElement("p");
+      audioP.className = "provider-card-meta";
+      audioP.textContent = c.audioLine;
+
+      const quotaP = document.createElement("p");
+      quotaP.className = "provider-card-quota";
+      quotaP.textContent = c.quotaLine;
+
+      card.append(head, modelsP, privP, audioP, quotaP);
+
+      if (c.consentKind === "gemini") {
+        const lbl = document.createElement("label");
+        lbl.className = "consent-label";
+        lbl.style.fontSize = "0.74rem";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = Boolean(prefs.geminiConsentGranted || byok.allowGeminiFreeConsent);
+        cb.addEventListener("change", () => {
+          setCloudAiRoutingPrefs({ geminiConsentGranted: cb.checked });
+          this.syncCloudProviderUi();
+        });
+        const sp = document.createElement("span");
+        sp.textContent = "I opt in to Google Gemini Free Tier terms for non-sensitive content";
+        lbl.append(cb, sp);
+        card.appendChild(lbl);
+      } else if (c.consentKind === "openrouter") {
+        const lbl = document.createElement("label");
+        lbl.className = "consent-label";
+        lbl.style.fontSize = "0.74rem";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = Boolean(prefs.openRouterConsentGranted || byok.allowOpenRouterFreeConsent);
+        cb.addEventListener("change", () => {
+          setCloudAiRoutingPrefs({ openRouterConsentGranted: cb.checked });
+          this.syncCloudProviderUi();
+        });
+        const sp = document.createElement("span");
+        sp.textContent = "I opt in to OpenRouter :free text-only translation";
+        lbl.append(cb, sp);
+        card.appendChild(lbl);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "provider-card-actions";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = activePreset === c.preset ? "btn btn-primary btn-xs" : "btn btn-secondary btn-xs";
+      btn.disabled = !c.selectable;
+      btn.textContent = !c.selectable ? "Not Configured" : activePreset === c.preset ? "Selected ✓" : `Use ${c.title.split(" ")[0]}`;
+      btn.addEventListener("click", () => {
+        applyCloudProviderPreset(c.preset);
+        this.syncCloudProviderUi();
+      });
+      actions.appendChild(btn);
+      card.appendChild(actions);
+      this.providerModalCards.appendChild(card);
+    }
+  }
+
   private initByokSettingsUi(): void {
     const form = document.getElementById("byok-form") as HTMLFormElement | null;
     const clearBtn = document.getElementById("byok-clear-btn") as HTMLButtonElement | null;
@@ -912,6 +1404,7 @@ class BayanVideoStudio {
         allowOpenRouterFreeConsent: Boolean(orConsent?.checked),
       });
       syncUi();
+      this.syncCloudProviderUi();
       const active = getActiveByokProviderNames();
       this.showToast(
         active.length
@@ -923,6 +1416,7 @@ class BayanVideoStudio {
     clearBtn?.addEventListener("click", () => {
       clearSessionByokKeys();
       syncUi();
+      this.syncCloudProviderUi();
       this.showToast("Cleared all personal session keys. Reverted to shared free Cloud AI.");
     });
   }
@@ -969,11 +1463,24 @@ class BayanVideoStudio {
 
   private syncSubmitButtonState(): void {
     const hasMedia = Boolean(this.selectedFile || this.selectedNativeMedia);
-    const needsConsent =
-      getActiveRuntimeMode() === "browser" &&
-      this.health?.ai_mode === "cloud_ai" &&
-      !this.cloudConsentCheckbox.checked;
-    this.submitBtn.disabled = !hasMedia || needsConsent;
+    const isCloud = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
+    let missingConsent = false;
+    if (isCloud) {
+      if (!this.cloudConsentCheckbox.checked) {
+        missingConsent = true;
+      } else {
+        const prefs = getCloudAiRoutingPrefs();
+        const byok = getSessionByokKeys();
+        const route = describeEffectiveCloudRouting(prefs, this.health?.cloud_providers);
+        if (route.requiresGeminiConsent && !(prefs.geminiConsentGranted || byok.allowGeminiFreeConsent)) {
+          missingConsent = true;
+        }
+        if (route.requiresOpenRouterConsent && !(prefs.openRouterConsentGranted || byok.allowOpenRouterFreeConsent)) {
+          missingConsent = true;
+        }
+      }
+    }
+    this.submitBtn.disabled = !hasMedia || missingConsent;
   }
 
   private selectNativeMedia(media: NativePickedMedia): void {
@@ -1303,15 +1810,10 @@ class BayanVideoStudio {
       : "";
 
     if (getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai") {
-      this.firstRunDownloadNotice.className = "download-notice cached";
-      const quotaInfo =
-        typeof this.health.cloud_quota_pct === "number"
-          ? ` Free daily shared quota: ${this.health.cloud_quota_pct}% used (resets 00:00 UTC).`
-          : "";
-      this.firstRunDownloadNotice.textContent =
-        `Instant Cloud AI active — 0 MB local model download required! Uses Whisper Large v3 Turbo + contextual dialect translation with Zero Data Retention.${quotaInfo}`;
+      this.syncCloudProviderUi();
       return;
     }
+    this.syncCloudProviderUi();
 
     // Show transparent pre-download notice so first-time users know exact download size before clicking Generate
     const srcNorm = (this.sourceLangSelect.value || "auto").toLowerCase();
@@ -1384,6 +1886,12 @@ class BayanVideoStudio {
       const tags: string[] = [
         `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}`,
       ];
+      if (job.asr_provider && job.asr_provider !== "local_whisper") {
+        tags.push(`ASR: ${formatModelDisplayName(job.asr_provider, job.whisper_model)}`);
+      }
+      if (job.translation_provider && job.translation_provider !== "passthrough" && job.translation_provider !== "local_nllb") {
+        tags.push(`MT: ${formatModelDisplayName(job.translation_provider, job.translation_model)}`);
+      }
       if (job.video_width && job.video_height) tags.push(`${job.video_width}×${job.video_height}`);
       if (job.duration_sec !== null) tags.push(formatTimeShort(job.duration_sec));
       tags.push(`${job.segment_count} captions`);
@@ -1446,14 +1954,27 @@ class BayanVideoStudio {
     if (!this.selectedFile && !this.selectedNativeMedia) return;
     const isCloudMode = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
     if (isCloudMode && !this.cloudConsentCheckbox.checked) {
-      this.formError.textContent = "Please check the Cloud AI Privacy Consent box before processing.";
+      this.formError.textContent = "Please check the Cloud AI Audio Consent box before processing.";
+      this.formError.hidden = false;
+      return;
+    }
+    const routingPrefs = getCloudAiRoutingPrefs();
+    const byokKeys = getSessionByokKeys();
+    const plannedRoute = describeEffectiveCloudRouting(routingPrefs, this.health?.cloud_providers);
+    if (isCloudMode && plannedRoute.requiresGeminiConsent && !(routingPrefs.geminiConsentGranted || byokKeys.allowGeminiFreeConsent)) {
+      this.formError.textContent = "Google Gemini Free Tier requires explicit opt-in consent before processing.";
+      this.formError.hidden = false;
+      return;
+    }
+    if (isCloudMode && plannedRoute.requiresOpenRouterConsent && !(routingPrefs.openRouterConsentGranted || byokKeys.allowOpenRouterFreeConsent)) {
+      this.formError.textContent = "OpenRouter Free Models require explicit opt-in consent before translating.";
       this.formError.hidden = false;
       return;
     }
     this.formError.hidden = true;
     this.submitBtn.disabled = true;
     this.submitBtn.textContent = isCloudMode
-      ? "Preparing audio & starting Cloud AI..."
+      ? `Starting ${plannedRoute.asrLabel}…`
       : "Preparing video & starting local AI...";
 
     try {
@@ -1481,7 +2002,7 @@ class BayanVideoStudio {
       await this.openProjectInEditor(created.id);
       this.showToast(
         isCloudMode
-          ? `Generating timed subtitles via Cloud AI for ${created.filename}`
+          ? `Transcribing with ${plannedRoute.asrLabel} → Translating with ${plannedRoute.mtLabel}`
           : `Generating synchronized captions locally for ${created.filename}`,
       );
     } catch (err) {
@@ -1543,19 +2064,33 @@ class BayanVideoStudio {
     this.activeJobTitle.textContent = job.filename;
 
     this.activeJobMeta.replaceChildren();
-    const tags: string[] = [
-      `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}`,
-      `Whisper ${job.whisper_model}`,
+    const asrBadgeLabel =
+      job.asr_provider && job.asr_provider !== "local_whisper"
+        ? `Speech: ${formatModelDisplayName(job.asr_provider, job.whisper_model)}`
+        : `Whisper ${job.whisper_model}`;
+    const tags: Array<{ text: string; title?: string }> = [
+      { text: `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}` },
+      { text: asrBadgeLabel, title: job.route_reason || undefined },
     ];
-    if (job.video_width && job.video_height) {
-      tags.push(`${job.video_width}×${job.video_height}${job.video_fps ? ` @ ${job.video_fps} fps` : ""}`);
+    if (job.translation_provider && job.translation_provider !== "passthrough") {
+      tags.push({
+        text: `Translate: ${formatModelDisplayName(job.translation_provider, job.translation_model)}`,
+        title: job.translation_route_reason || undefined,
+      });
     }
-    if (job.duration_sec !== null) tags.push(formatTimeShort(job.duration_sec));
-    tags.push(`${job.segments.length} captions`);
+    if (job.fallback_used) {
+      tags.push({ text: "Failover Active", title: job.route_reason || "Automatic free ZDR failover used" });
+    }
+    if (job.video_width && job.video_height) {
+      tags.push({ text: `${job.video_width}×${job.video_height}${job.video_fps ? ` @ ${job.video_fps} fps` : ""}` });
+    }
+    if (job.duration_sec !== null) tags.push({ text: formatTimeShort(job.duration_sec) });
+    tags.push({ text: `${job.segments.length} captions` });
     for (const t of tags) {
       const s = document.createElement("span");
       s.className = "mono-badge";
-      s.textContent = t;
+      s.textContent = t.text;
+      if (t.title) s.title = t.title;
       this.activeJobMeta.appendChild(s);
     }
 

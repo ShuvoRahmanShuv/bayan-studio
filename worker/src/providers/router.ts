@@ -173,51 +173,134 @@ export async function routeAsrRequest(
   const cfCanRun = Boolean(env.AI) && q.cloudflareNeuronsUsed < q.cloudflareNeuronBudget;
   const azureCanRun = isAzureSpeechEligible(env, req, q.azureMonthlyAudioSecUsed);
   const geminiCanRun = isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
+  const allowFallback = req.allowFallback !== false;
+  const pref = req.preferredAsrProvider && req.preferredAsrProvider !== "auto" ? req.preferredAsrProvider : null;
+
+  let fallbackUsed = false;
+  const failureNotes: string[] = [];
+  const triedProviders = new Set<string>();
+
+  // Explicit user-selected ASR provider (honors consent, quota caps, and fallback preference strictly)
+  if (pref === "gemini") {
+    triedProviders.add("gemini");
+    if (req.allowGeminiFreeTierConsent !== true) {
+      throw new Error("GEMINI_CONSENT_REQUIRED: Google Gemini requires explicit user consent before sending audio.");
+    }
+    if (!geminiCanRun) {
+      if (!allowFallback) {
+        throw new Error("GEMINI_UNAVAILABLE: Google Gemini is not configured or is in temporary rate-limit cooldown.");
+      }
+      failureNotes.push("Gemini: unavailable or in cooldown");
+      fallbackUsed = true;
+    } else {
+      try {
+        const asr = await runGeminiConsentedTranscribe(env, req, true);
+        return {
+          asr,
+          fallbackUsed: false,
+          routeReason: `User-selected consented route: Google Gemini (${asr.model}).`,
+          userStatus: "cloud_ai_ready",
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!allowFallback) throw err;
+        failureNotes.push(`Gemini: ${msg.slice(0, 60)}`);
+        fallbackUsed = true;
+      }
+    }
+  } else if (pref === "groq") {
+    triedProviders.add("groq");
+    const groqModel = req.groqModelOverride === "whisper-large-v3" ? "whisper-large-v3" : "whisper-large-v3-turbo";
+    if (!groqCanRun) {
+      const reason = !env.GROQ_API_KEY?.trim()
+        ? "GROQ_UNCONFIGURED: Groq Speech API is not configured."
+        : q.groqAudioSecUsed >= q.groqAudioSecBudget
+          ? "QUOTA_EXHAUSTED: Groq daily free audio budget reached. Resets at 00:00 UTC."
+          : "GROQ_UNAVAILABLE: Groq is in temporary rate-limit cooldown or chunk exceeds 24 MB.";
+      if (!allowFallback) throw new Error(reason);
+      failureNotes.push(reason.slice(0, 70));
+      fallbackUsed = true;
+    } else {
+      try {
+        const asr = req.groqDirectTranslate
+          ? await runGroqDirectSpeechToEnglish(env, {
+              audioBytes: req.audioBytes,
+              filename: req.filename,
+              mimeType: req.mimeType,
+              declaredDurationSec: req.declaredDurationSec,
+            })
+          : await runGroqAsr(env, req, groqModel);
+        return {
+          asr,
+          fallbackUsed: false,
+          routeReason: `User-selected route: Groq Speech API (${asr.model}).`,
+          userStatus: "cloud_ai_ready",
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!allowFallback) throw err;
+        failureNotes.push(`Groq: ${msg.slice(0, 60)}`);
+        fallbackUsed = true;
+      }
+    }
+  } else if (pref === "cloudflare") {
+    triedProviders.add("cloudflare");
+    if (!cfCanRun) {
+      const reason = "QUOTA_EXHAUSTED: Cloudflare Workers AI daily free Neuron budget reached. Resets at 00:00 UTC.";
+      if (!allowFallback) throw new Error(reason);
+      failureNotes.push(reason.slice(0, 70));
+      fallbackUsed = true;
+    } else {
+      try {
+        const asr = await runCloudflareAsr(env, req);
+        return {
+          asr,
+          fallbackUsed: false,
+          routeReason: `User-selected Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
+          userStatus: "cloud_ai_ready",
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!allowFallback) throw err;
+        failureNotes.push(`Cloudflare: ${msg.slice(0, 60)}`);
+        fallbackUsed = true;
+      }
+    }
+  } else if (pref === "azure") {
+    triedProviders.add("azure");
+    if (!azureCanRun) {
+      const reason = !(env.AZURE_SPEECH_KEY?.trim() && env.AZURE_SPEECH_REGION?.trim())
+        ? "AZURE_UNCONFIGURED: Microsoft Azure Speech F0 is not configured."
+        : "QUOTA_EXHAUSTED: Azure Speech F0 monthly free allowance reached or audio format unsupported (requires <=60s WAV/OGG).";
+      if (!allowFallback) throw new Error(reason);
+      failureNotes.push(reason.slice(0, 70));
+      fallbackUsed = true;
+    } else {
+      try {
+        const asr = await runAzureSpeechF0Asr(env, req);
+        return {
+          asr,
+          fallbackUsed: false,
+          routeReason: `User-selected route: Microsoft Azure AI Speech F0 (${asr.model}).`,
+          userStatus: "cloud_ai_ready",
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!allowFallback) throw err;
+        failureNotes.push(`AzureF0: ${msg.slice(0, 60)}`);
+        fallbackUsed = true;
+      }
+    }
+  }
 
   if (!groqCanRun && !cfCanRun && !azureCanRun && !geminiCanRun) {
     throw new Error("QUOTA_EXHAUSTED: All configured free cloud ASR providers have reached free capacity.");
   }
 
-  // Explicit consented/allowlisted provider validation selection (never bypasses consent or free caps)
-  if (req.preferredAsrProvider === "gemini") {
-    if (!geminiCanRun) {
-      throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED: Gemini requires explicit free-tier consent and configured key.");
-    }
-    const asr = await runGeminiConsentedTranscribe(env, req, true);
-    return {
-      asr,
-      fallbackUsed: false,
-      routeReason: "Explicit consented route: Google Gemini 3.5 Transcribe.",
-      userStatus: "cloud_ai_ready",
-    };
-  }
-  if (req.preferredAsrProvider === "cloudflare" && cfCanRun) {
-    const asr = await runCloudflareAsr(env, req);
-    return {
-      asr,
-      fallbackUsed: false,
-      routeReason: `Explicit Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
-      userStatus: "cloud_ai_ready",
-    };
-  }
-  if (req.preferredAsrProvider === "azure" && azureCanRun) {
-    const asr = await runAzureSpeechF0Asr(env, req);
-    return {
-      asr,
-      fallbackUsed: false,
-      routeReason: `Explicit route: Microsoft Azure AI Speech F0 (${asr.model}).`,
-      userStatus: "cloud_ai_ready",
-    };
-  }
-
-  let fallbackUsed = false;
-  let failureNotes: string[] = [];
-
-  // Route 1: Groq Speech API (Primary when GROQ_API_KEY is configured)
-  if (groqCanRun) {
+  // Auto / ZDR Failover Route 1: Groq Speech API (Primary when GROQ_API_KEY is configured)
+  if (groqCanRun && !triedProviders.has("groq")) {
     try {
       if (req.groqDirectTranslate) {
-        // Direct Speech -> English translation strictly uses whisper-large-v3 (NEVER turbo!)
         const asr = await runGroqDirectSpeechToEnglish(env, {
           audioBytes: req.audioBytes,
           filename: req.filename,
@@ -226,18 +309,22 @@ export async function routeAsrRequest(
         });
         return {
           asr,
-          fallbackUsed: false,
-          routeReason: "Primary route: Groq whisper-large-v3 direct speech-to-English (/audio/translations).",
-          userStatus: "cloud_ai_ready",
+          fallbackUsed,
+          routeReason: fallbackUsed
+            ? `Automatic failover to Groq whisper-large-v3 after: ${failureNotes.join("; ")}`
+            : "Auto route: Groq whisper-large-v3 direct speech-to-English (/audio/translations).",
+          userStatus: fallbackUsed ? "alternative_provider_active" : "cloud_ai_ready",
         };
       }
       const groqModel = req.groqModelOverride === "whisper-large-v3" ? "whisper-large-v3" : "whisper-large-v3-turbo";
       const asr = await runGroqAsr(env, req, groqModel);
       return {
         asr,
-        fallbackUsed: false,
-        routeReason: `Primary route: Groq ${groqModel} (within free audio quota and 25 MB cap).`,
-        userStatus: "cloud_ai_ready",
+        fallbackUsed,
+        routeReason: fallbackUsed
+          ? `Automatic failover to Groq ${groqModel} after: ${failureNotes.join("; ")}`
+          : `Auto route: Groq ${groqModel} (fastest verified Arabic/multilingual ASR within free quota).`,
+        userStatus: fallbackUsed ? "alternative_provider_active" : "cloud_ai_ready",
       };
     } catch (err) {
       failureNotes.push(`Groq: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
@@ -245,8 +332,8 @@ export async function routeAsrRequest(
     }
   }
 
-  // Route 2: Cloudflare Workers AI (Live Zero Data Retention default & automatic failover)
-  if (cfCanRun) {
+  // Auto / ZDR Failover Route 2: Cloudflare Workers AI (Live Zero Data Retention default & automatic failover)
+  if (cfCanRun && !triedProviders.has("cloudflare")) {
     try {
       const asr = await runCloudflareAsr(env, req);
       const usedLegacyFallbackModel = asr.model !== (env.PRIMARY_ASR_MODEL || "@cf/openai/whisper-large-v3-turbo");
@@ -258,7 +345,7 @@ export async function routeAsrRequest(
           ? `Automatic failover to Cloudflare Workers AI (${asr.model}) after: ${failureNotes.join("; ")}`
           : usedLegacyFallbackModel
             ? `Cloudflare Workers AI fallback model (${asr.model}) used after transient turbo error.`
-            : `Active Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
+            : `Auto Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
         userStatus: isAlt ? "alternative_provider_active" : "cloud_ai_ready",
       };
     } catch (err) {
@@ -267,8 +354,8 @@ export async function routeAsrRequest(
     }
   }
 
-  // Route 3: Microsoft Azure AI Speech F0 (Tertiary recurring monthly 5 hr/mo free pool for <=60s WAV/OGG)
-  if (azureCanRun) {
+  // Auto / ZDR Failover Route 3: Microsoft Azure AI Speech F0 (Tertiary recurring monthly 5 hr/mo free pool for <=60s WAV/OGG)
+  if (azureCanRun && !triedProviders.has("azure")) {
     try {
       const asr = await runAzureSpeechF0Asr(env, req);
       return {
@@ -284,7 +371,7 @@ export async function routeAsrRequest(
   }
 
   // Route 4: Strictly opt-in Google Gemini 3.5 Transcribe (ONLY if explicit training consent was granted)
-  if (geminiCanRun) {
+  if (geminiCanRun && !triedProviders.has("gemini")) {
     const asr = await runGeminiConsentedTranscribe(env, req, true);
     return {
       asr,
@@ -324,14 +411,14 @@ export async function routeTextTranslation(
     const res = await runGroqContextualTranslation(env, req, byok.groqApiKey);
     return {
       result: res,
-      routeReason: "Personal BYOK route: Groq llama-3.3-70b-versatile contextual translation.",
+      routeReason: `Personal BYOK route: Groq (${res.modelUsed}) contextual translation.`,
     };
   }
   if (byok?.geminiApiKey && req.allowGeminiFreeTierConsent === true) {
     const res = await runGeminiConsentedTextTranslation(env, req, byok.geminiApiKey);
     return {
       result: res,
-      routeReason: "Personal BYOK route: Google Gemini 3.5 Flash-Lite contextual translation (explicitly consented).",
+      routeReason: `Personal BYOK route: Google Gemini (${res.modelUsed}) contextual translation (explicitly consented).`,
     };
   }
   if (byok?.openRouterApiKey) {
@@ -347,39 +434,103 @@ export async function routeTextTranslation(
   const groqCanRun = isGroqEligible(env, 1024, q.groqAudioSecUsed, q.groqAudioSecBudget);
   const geminiConsented = isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
   const openRouterConsented = isOpenRouterEligible(env, req, q.openRouterDailyReqs);
+  const allowFallback = req.allowFallback !== false;
+  const prefMt = req.preferredMtProvider && req.preferredMtProvider !== "auto" ? req.preferredMtProvider : null;
 
-  // Explicit allowlisted provider selection (never bypasses consent, free allowlist, or daily free caps)
-  if (req.preferredMtProvider === "cloudflare" && cfCanRun) {
-    const res = await runCloudflareTranslation(env, req);
-    return { result: res, routeReason: `Explicit Cloudflare Workers AI translation (${res.modelUsed}).` };
-  }
-  if (req.preferredMtProvider === "groq" && groqCanRun) {
-    const res = await runGroqContextualTranslation(env, req);
-    return { result: res, routeReason: `Explicit Groq contextual translation (${res.modelUsed}).` };
-  }
-  if (req.preferredMtProvider === "gemini") {
+  let mtFallbackTriggered = false;
+  const mtFailureNotes: string[] = [];
+  const triedMt = new Set<string>();
+
+  // Explicit user-selected translation provider (strictly honors consent, free allowlist, and fallback preference)
+  if (prefMt === "cloudflare") {
+    triedMt.add("cloudflare");
+    if (!cfCanRun) {
+      const reason = "QUOTA_EXHAUSTED: Cloudflare Workers AI daily free Neuron budget reached.";
+      if (!allowFallback) throw new Error(reason);
+      mtFailureNotes.push(reason);
+      mtFallbackTriggered = true;
+    } else {
+      try {
+        const res = await runCloudflareTranslation(env, req);
+        return { result: res, routeReason: `User-selected Zero-Data-Retention translation: Cloudflare Workers AI (${res.modelUsed}).` };
+      } catch (err) {
+        if (!allowFallback) throw err;
+        mtFailureNotes.push(`Cloudflare MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFallbackTriggered = true;
+      }
+    }
+  } else if (prefMt === "groq") {
+    triedMt.add("groq");
+    if (!groqCanRun) {
+      const reason = !env.GROQ_API_KEY?.trim()
+        ? "GROQ_UNCONFIGURED: Groq API is not configured."
+        : "QUOTA_EXHAUSTED: Groq free allowance reached or temporarily in cooldown.";
+      if (!allowFallback) throw new Error(reason);
+      mtFailureNotes.push(reason);
+      mtFallbackTriggered = true;
+    } else {
+      try {
+        const res = await runGroqContextualTranslation(env, req);
+        return { result: res, routeReason: `User-selected translation: Groq (${res.modelUsed}).` };
+      } catch (err) {
+        if (!allowFallback) throw err;
+        mtFailureNotes.push(`Groq MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFallbackTriggered = true;
+      }
+    }
+  } else if (prefMt === "gemini") {
+    triedMt.add("gemini");
+    if (req.allowGeminiFreeTierConsent !== true) {
+      throw new Error("GEMINI_CONSENT_REQUIRED: Google Gemini requires explicit user consent before sending subtitle text.");
+    }
     if (!geminiConsented) {
-      throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
+      if (!allowFallback) throw new Error("GEMINI_UNAVAILABLE: Google Gemini is unconfigured or in cooldown.");
+      mtFailureNotes.push("Gemini MT: unavailable");
+      mtFallbackTriggered = true;
+    } else {
+      try {
+        const res = await runGeminiConsentedTextTranslation(env, req);
+        return { result: res, routeReason: `User-selected consented translation: Google Gemini (${res.modelUsed}).` };
+      } catch (err) {
+        if (!allowFallback) throw err;
+        mtFailureNotes.push(`Gemini MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFallbackTriggered = true;
+      }
     }
-    const res = await runGeminiConsentedTextTranslation(env, req);
-    return { result: res, routeReason: `Explicit consented Google Gemini contextual translation (${res.modelUsed}).` };
-  }
-  if (req.preferredMtProvider === "openrouter") {
+  } else if (prefMt === "openrouter") {
+    triedMt.add("openrouter");
+    if (req.allowOpenRouterFreeConsent !== true && req.allowGeminiFreeTierConsent !== true) {
+      throw new Error("OPENROUTER_CONSENT_REQUIRED: OpenRouter Free requires explicit opt-in consent before sending subtitle text.");
+    }
     if (!openRouterConsented) {
-      throw new Error("OPENROUTER_CONSENT_OR_QUOTA_BLOCKED");
+      const reason = !env.OPENROUTER_API_KEY?.trim()
+        ? "OPENROUTER_UNCONFIGURED: OpenRouter Free is not configured."
+        : "QUOTA_EXHAUSTED: OpenRouter Free daily/minute request cap reached (50 RPD / 20 RPM).";
+      if (!allowFallback) throw new Error(reason);
+      mtFailureNotes.push(reason);
+      mtFallbackTriggered = true;
+    } else {
+      try {
+        const res = await runOpenRouterFreeTextTranslation(env, req);
+        return { result: { ...res, fallbackUsed: false }, routeReason: `User-selected consented translation: OpenRouter Free (${res.modelUsed}).` };
+      } catch (err) {
+        if (!allowFallback) throw err;
+        mtFailureNotes.push(`OpenRouter MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFallbackTriggered = true;
+      }
     }
-    const res = await runOpenRouterFreeTextTranslation(env, req);
-    return { result: res, routeReason: `Explicit consented OpenRouter Free contextual translation (${res.modelUsed}).` };
   }
 
   // If Cloudflare Neurons > 80% used and Groq key is configured, offload text translation to Groq first
-  if (cfBudgetPct >= 0.8 && groqCanRun) {
+  if (cfBudgetPct >= 0.8 && groqCanRun && !triedMt.has("groq")) {
     try {
       const res = await runGroqContextualTranslation(env, req);
       if (res.translations.size >= Math.ceil(req.cues.length * 0.7)) {
         return {
-          result: res,
-          routeReason: "Groq contextual translation selected to preserve remaining Cloudflare daily ASR Neurons.",
+          result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
+          routeReason: mtFallbackTriggered
+            ? `Automatic failover to Groq (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
+            : `Auto route: Groq (${res.modelUsed}) selected to preserve remaining Cloudflare daily Neurons.`,
         };
       }
     } catch {
@@ -388,27 +539,31 @@ export async function routeTextTranslation(
   }
 
   // Primary Zero-Data-Retention contextual translation: Cloudflare Workers AI Llama-4-Scout -> M2M100
-  if (cfCanRun) {
+  if (cfCanRun && !triedMt.has("cloudflare")) {
     const res = await runCloudflareTranslation(env, req);
     return {
-      result: res,
-      routeReason: res.fallbackUsed
-        ? `Cloudflare Workers AI translation fallback (${res.modelUsed}).`
-        : `Cloudflare Workers AI contextual dialect translation (${res.modelUsed}).`,
+      result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
+      routeReason: mtFallbackTriggered
+        ? `Automatic failover to Cloudflare Workers AI (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
+        : res.fallbackUsed
+          ? `Cloudflare Workers AI translation fallback (${res.modelUsed}).`
+          : `Auto Zero-Data-Retention translation: Cloudflare Workers AI (${res.modelUsed}).`,
     };
   }
 
   // Secondary ZDR: Groq contextual translation if configured
-  if (groqCanRun) {
+  if (groqCanRun && !triedMt.has("groq")) {
     const res = await runGroqContextualTranslation(env, req);
     return {
       result: { ...res, fallbackUsed: true },
-      routeReason: "Alternative provider active: Groq contextual translation (Cloudflare daily Neuron cap reached).",
+      routeReason: mtFailureNotes.length
+        ? `Automatic failover to Groq (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
+        : `Alternative provider active: Groq (${res.modelUsed}) contextual translation.`,
     };
   }
 
   // Optional Consented Text-Only Fallbacks (NEVER used without explicit consent)
-  if (geminiConsented) {
+  if (geminiConsented && !triedMt.has("gemini")) {
     try {
       const res = await runGeminiConsentedTextTranslation(env, req);
       return {
@@ -420,7 +575,7 @@ export async function routeTextTranslation(
     }
   }
 
-  if (openRouterConsented) {
+  if (openRouterConsented && !triedMt.has("openrouter")) {
     const res = await runOpenRouterFreeTextTranslation(env, req);
     return {
       result: { ...res, fallbackUsed: true },
@@ -428,5 +583,5 @@ export async function routeTextTranslation(
     };
   }
 
-  throw new Error("QUOTA_EXHAUSTED: No free translation provider currently has remaining daily capacity.");
+  throw new Error(`QUOTA_EXHAUSTED: ${mtFailureNotes.join(" | ") || "No free translation provider currently has remaining daily capacity."}`);
 }

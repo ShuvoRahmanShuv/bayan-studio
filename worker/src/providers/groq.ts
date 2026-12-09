@@ -310,7 +310,11 @@ export async function runGroqContextualTranslation(
   const apiKey = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
-  const candidates = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+  const defaultCandidates = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+  const candidates =
+    req.preferredMtModel && defaultCandidates.includes(req.preferredMtModel)
+      ? [req.preferredMtModel, ...defaultCandidates.filter((m) => m !== req.preferredMtModel)]
+      : defaultCandidates;
   let usedModel = candidates[0];
   const resultMap = new Map<number, string>();
   const batchSize = 18;

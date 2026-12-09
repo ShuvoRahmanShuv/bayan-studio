@@ -136,6 +136,72 @@ export interface OfflineSettingResponse {
   privacy_notice: string;
 }
 
+export type CloudAsrProviderChoice = "auto" | "groq" | "cloudflare" | "gemini" | "azure";
+export type CloudMtProviderChoice = "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
+export type CloudEnginePreset = "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | "azure" | "custom";
+
+export interface CloudAiRoutingPrefs {
+  preset: CloudEnginePreset;
+  asrProvider: CloudAsrProviderChoice;
+  asrModel: string;
+  mtProvider: CloudMtProviderChoice;
+  mtModel: string;
+  allowFallback: boolean;
+  geminiConsentGranted: boolean;
+  openRouterConsentGranted: boolean;
+}
+
+export interface CloudProviderSnapshot {
+  id: string;
+  display_name: string;
+  configured: boolean;
+  live_active: boolean;
+  status: "ready" | "standby_unconfigured" | "cooldown" | "quota_exhausted" | "opt_in_only";
+  capabilities: {
+    asr: boolean;
+    direct_speech_to_english: boolean;
+    contextual_text_translation: boolean;
+    word_timestamps: boolean;
+  };
+  models: {
+    asr?: string[];
+    speech_translation?: string[];
+    text_translation?: string[];
+  };
+  privacy: {
+    zero_data_retention: boolean;
+    trains_on_free_tier_data: boolean;
+    requires_training_consent: boolean;
+    policy_summary: string;
+  };
+  limits: {
+    max_upload_bytes: number;
+    free_quota_summary: string;
+  };
+  cooldown_until_iso?: string | null;
+}
+
+export interface CloudProvidersCatalog {
+  version: string;
+  auto_active_asr_provider?: string;
+  auto_active_mt_provider?: string;
+  routing_strategy: string;
+  zero_cost_policy: string;
+  quota?: {
+    daily_neurons_used: number;
+    daily_neuron_budget: number;
+    daily_pct_used: number;
+    groq_audio_sec_used?: number;
+    groq_audio_sec_budget?: number;
+    azure_monthly_audio_sec_used?: number;
+    azure_monthly_audio_sec_budget?: number;
+    openrouter_daily_reqs_used?: number;
+    openrouter_daily_req_budget?: number;
+    resets_at_utc: string;
+  };
+  providers: CloudProviderSnapshot[];
+}
+
 export interface HealthResponse {
   status: "ok";
   offline_mode: boolean;
@@ -153,6 +219,7 @@ export interface HealthResponse {
   cloud_database_connected?: boolean;
   cloud_quota_pct?: number;
   cloud_resets_at_utc?: string;
+  cloud_providers?: CloudProvidersCatalog | null;
   native_android_media?: boolean;
   models_dir: string;
   default_export_dir: string;
@@ -213,6 +280,9 @@ export interface JobSummary {
   translation_provider: string;
   translation_model: string;
   whisper_model: string;
+  route_reason?: string | null;
+  translation_route_reason?: string | null;
+  fallback_used?: boolean;
   source_language: string;
   target_language: string;
   detected_language: string | null;

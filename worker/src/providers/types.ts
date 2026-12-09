@@ -103,7 +103,8 @@ export interface AsrRequest {
   allowGeminiFreeTierConsent?: boolean;
   groqModelOverride?: "whisper-large-v3-turbo" | "whisper-large-v3";
   groqDirectTranslate?: boolean;
-  preferredAsrProvider?: "groq" | "cloudflare" | "azure" | "gemini";
+  preferredAsrProvider?: "auto" | "groq" | "cloudflare" | "azure" | "gemini";
+  allowFallback?: boolean;
 }
 
 export interface AsrResult {
@@ -133,7 +134,9 @@ export interface TextTranslateRequest {
   glossary: GlossaryEntry[];
   allowGeminiFreeTierConsent?: boolean;
   allowOpenRouterFreeConsent?: boolean;
-  preferredMtProvider?: "groq" | "cloudflare" | "gemini" | "openrouter";
+  preferredMtProvider?: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
+  preferredMtModel?: string;
+  allowFallback?: boolean;
 }
 
 export interface TextTranslateResult {
@@ -189,6 +192,7 @@ export interface TranscribeChunkResponse {
   fallback_used: boolean;
   byok_used?: boolean;
   route_reason: string;
+  translation_route_reason?: string;
   detected_language: string;
   duration_sec: number;
   latency_ms: number;
@@ -196,6 +200,7 @@ export interface TranscribeChunkResponse {
   segments: OutputSegment[];
   privacy_applied: {
     audio_provider: ProviderId;
+    translation_provider?: ProviderId | "passthrough" | null;
     video_uploaded: false;
     audio_only: true;
     zero_data_retention: boolean;
