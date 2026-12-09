@@ -188,11 +188,12 @@ export async function detectDeviceCapabilities(): Promise<DeviceCapabilities> {
   const hardwareConcurrency = navigator.hardwareConcurrency || 4;
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+  // Default laptops, desktops, and modern phones to Balanced (~352 MB) for fast
+  // first-run startup. Weak <= 4 GB phones default to Lightweight (~154 MB).
+  // High Accuracy (~1.4 GB) stays opt-in so first-time users are never blocked by a huge download.
   let recommendedTier: DeviceTier = "balanced";
   if (isMobile && (deviceMemoryGb === null || deviceMemoryGb <= 4)) {
     recommendedTier = "lightweight";
-  } else if (!isMobile && hasWebGpu && (deviceMemoryGb === null || deviceMemoryGb >= 8)) {
-    recommendedTier = "high_accuracy";
   } else {
     recommendedTier = "balanced";
   }
@@ -226,34 +227,74 @@ export async function detectDeviceCapabilities(): Promise<DeviceCapabilities> {
   };
 }
 
-export async function inspectCachedModelBytes(repoId: string): Promise<{ cached: boolean; bytes: number; fileCount: number }> {
-  if (typeof caches === "undefined") return { cached: false, bytes: 0, fileCount: 0 };
+export async function inspectCachedModelBytes(
+  repoId: string,
+): Promise<{ cached: boolean; corrupted: boolean; bytes: number; fileCount: number; reason: string | null }> {
+  if (typeof caches === "undefined") {
+    return { cached: false, corrupted: false, bytes: 0, fileCount: 0, reason: null };
+  }
   try {
     const cache = await caches.open("transformers-cache");
     const keys = await cache.keys();
     let bytes = 0;
     let onnxFiles = 0;
     let fileCount = 0;
+    let hasConfig = false;
+    let zeroByteFiles = 0;
     for (const req of keys) {
       if (req.url.includes(repoId)) {
         fileCount++;
         if (req.url.endsWith(".onnx")) onnxFiles++;
+        if (req.url.endsWith("/config.json") || req.url.endsWith("config.json")) hasConfig = true;
         const resp = await cache.match(req);
         if (resp) {
+          let size = 0;
           const cl = resp.headers.get("content-length");
           if (cl && /^\d+$/.test(cl)) {
-            bytes += Number(cl);
+            size = Number(cl);
           } else {
             const blob = await resp.clone().blob();
-            bytes += blob.size;
+            size = blob.size;
           }
+          if (size === 0) zeroByteFiles++;
+          bytes += size;
         }
       }
     }
-    return { cached: onnxFiles >= 2 && bytes > 5_000_000, bytes, fileCount };
+    const cached = onnxFiles >= 2 && hasConfig && zeroByteFiles === 0 && bytes > 5_000_000;
+    const corrupted = !cached && fileCount > 0;
+    const reason = corrupted
+      ? zeroByteFiles > 0
+        ? "Corrupted zero-byte shard found in local cache — click Repair / Re-download."
+        : "Incomplete model cache detected (interrupted download) — click Repair / Re-download."
+      : null;
+    return { cached, corrupted, bytes, fileCount, reason };
   } catch {
-    return { cached: false, bytes: 0, fileCount: 0 };
+    return { cached: false, corrupted: false, bytes: 0, fileCount: 0, reason: null };
   }
+}
+
+export function estimateDownloadSummary(
+  whisperShort: string,
+  translationShort: string,
+  models: ModelStatusItem[],
+  needsTranslation: boolean,
+): { pendingMb: number; allCached: boolean; labels: string[] } {
+  const asr = models.find((m) => m.kind === "asr" && (m.short_id === whisperShort || m.id === whisperShort));
+  const mt = needsTranslation
+    ? models.find((m) => m.kind === "translation" && (m.short_id === translationShort || m.id === translationShort))
+    : undefined;
+  let pendingMb = 0;
+  const labels: string[] = [];
+  if (asr && asr.state !== "ready") {
+    pendingMb += asr.size_mb;
+    labels.push(`${asr.short_id} (~${asr.size_mb} MB)`);
+  }
+  if (mt && mt.state !== "ready") {
+    pendingMb += mt.size_mb;
+    labels.push(`${mt.short_id} (~${mt.size_mb} MB)`);
+  }
+  return { pendingMb, allCached: pendingMb === 0, labels };
 }
 
 export async function clearCachedModel(repoId: string): Promise<number> {
@@ -287,7 +328,9 @@ export async function buildBrowserModelStatusList(
           ? "error"
           : cacheInfo.cached
             ? "ready"
-            : "not_downloaded";
+            : cacheInfo.corrupted
+              ? "corrupted"
+              : "not_downloaded";
 
     list.push({
       id: spec.id,
@@ -310,7 +353,7 @@ export async function buildBrowserModelStatusList(
       total_bytes: live?.total_bytes ?? spec.size_mb * 1024 * 1024,
       percent: state === "ready" ? 100 : live?.percent ?? 0,
       current_file: live?.current_file ?? (cacheInfo.cached ? `${cacheInfo.fileCount} cached files` : ""),
-      error: live?.error ?? null,
+      error: live?.error ?? cacheInfo.reason ?? null,
     });
   }
   return list;

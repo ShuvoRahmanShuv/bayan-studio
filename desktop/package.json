@@ -1,6 +1,6 @@
 {
   "name": "bayan-studio-desktop",
-  "version": "4.0.0",
+  "version": "5.1.0",
   "description": "Bayan Studio — 100% Local AI Video Captioning, Translation & MP4 Export Studio",
   "author": "Shuvo Rahman (Bayan Studio)",
   "license": "MIT",
@@ -27,7 +27,7 @@
       {
         "from": "../frontend/dist",
         "to": "web",
-        "filter": ["**/*"]
+        "filter": ["**/*", "!media/**"]
       }
     ],
     "win": {

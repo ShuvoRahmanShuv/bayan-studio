@@ -27,6 +27,7 @@ exports/*.webm
 
 # Node, Desktop & Android dependencies and build artifacts
 **/node_modules/
+.wrangler/
 frontend/dist/
 dist-desktop/
 dist-android/

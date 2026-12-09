@@ -763,6 +763,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         assets_dir = cfg.frontend_dist_dir / "assets"
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+        icons_dir = cfg.frontend_dist_dir / "icons"
+        if icons_dir.exists():
+            app.mount("/icons", StaticFiles(directory=str(icons_dir)), name="icons")
+        brand_dir = cfg.frontend_dist_dir / "brand"
+        if brand_dir.exists():
+            app.mount("/brand", StaticFiles(directory=str(brand_dir)), name="brand")
+        media_dir = cfg.frontend_dist_dir / "media"
+        if media_dir.exists():
+            app.mount("/media", StaticFiles(directory=str(media_dir)), name="media")
+
+        @app.get("/favicon.ico", include_in_schema=False)
+        async def serve_favicon() -> FileResponse:
+            fav = cfg.frontend_dist_dir / "favicon.ico"
+            if fav.exists():
+                return FileResponse(fav, media_type="image/x-icon")
+            return FileResponse(cfg.frontend_dist_dir / "icons" / "icon.ico", media_type="image/x-icon")
+
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        async def serve_manifest() -> FileResponse:
+            return FileResponse(
+                cfg.frontend_dist_dir / "manifest.webmanifest",
+                media_type="application/manifest+json",
+            )
+
+        @app.get("/sw.js", include_in_schema=False)
+        async def serve_sw() -> FileResponse:
+            return FileResponse(
+                cfg.frontend_dist_dir / "sw.js",
+                media_type="application/javascript",
+            )
+
+        @app.get("/studio", include_in_schema=False)
+        @app.get("/studio/", include_in_schema=False)
+        async def serve_studio_entry() -> FileResponse:
+            studio_html = cfg.frontend_dist_dir / "studio" / "index.html"
+            if studio_html.exists():
+                return FileResponse(studio_html)
+            return FileResponse(cfg.frontend_dist_dir / "index.html")
 
         @app.get("/", include_in_schema=False)
         async def serve_spa_root() -> FileResponse:

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 64" width="248" height="64" fill="none" role="img" aria-label="Bayan Studio">
+  <defs>
+    <linearGradient id="bg-h-light" x1="4" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F2EFE8" />
+    </linearGradient>
+    <linearGradient id="gold-h-light" x1="25" y1="33" x2="52" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8881E" />
+      <stop offset="100%" stop-color="#8C6411" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg-h-light)" stroke="#14161A" stroke-opacity="0.14" stroke-width="1.5" />
+  <rect x="14.5" y="13" width="6.5" height="38" rx="3.25" fill="#14161A" />
+  <path d="M24.5 13H37.2C43.3 13 47.6 16.4 47.6 21.4C47.6 26.4 43.3 29.8 37.2 29.8H24.5V24.4H36.6C39.5 24.4 41.4 23.2 41.4 21.4C41.4 19.6 39.5 18.4 36.6 18.4H24.5V13Z" fill="#14161A" />
+  <rect x="27" y="19.8" width="2.4" height="3.2" rx="1.2" fill="#9E7418" />
+  <rect x="31" y="18.8" width="2.4" height="5.2" rx="1.2" fill="#9E7418" />
+  <rect x="35" y="20.1" width="2.4" height="2.6" rx="1.2" fill="#9E7418" />
+  <path d="M24.5 33.4H39.4C46.1 33.4 50.8 37.1 50.8 42.2C50.8 47.3 46.1 51 39.4 51H24.5V45.5H38.8C42.2 45.5 44.4 44.2 44.4 42.2C44.4 40.2 42.2 38.9 38.8 38.9H24.5V33.4Z" fill="url(#gold-h-light)" />
+  <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#14161A" />
+  <text x="76" y="34" fill="#14161A" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.6">Bayan</text>
+  <text x="77.5" y="50" fill="#9E7418" font-family="'IBM Plex Mono', 'Segoe UI', monospace" font-size="10.5" font-weight="600" letter-spacing="3.6">STUDIO</text>
+</svg>

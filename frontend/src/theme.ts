@@ -15,18 +15,33 @@ function readStoredScheme(): ExplicitScheme | null {
   }
 }
 
-function applySchemeMeta(scheme: ExplicitScheme | null): void {
+function applyScheme(scheme: ExplicitScheme | null): void {
+  const effective: ExplicitScheme = scheme ?? getSystemScheme();
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (meta) {
     meta.content = scheme ?? "light dark";
   }
+  if (scheme) {
+    document.documentElement.dataset.theme = scheme;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+  document.documentElement.dataset.resolvedTheme = effective;
 }
 
-export function initThemeToggle(button: HTMLButtonElement): void {
+export function initThemeToggle(button: HTMLButtonElement | null): void {
   let memoryOverride: ExplicitScheme | null = readStoredScheme();
-  applySchemeMeta(memoryOverride);
+  applyScheme(memoryOverride);
 
-  button.addEventListener("click", () => {
+  const syncButtonAria = () => {
+    if (!button) return;
+    const active = memoryOverride ?? getSystemScheme();
+    button.setAttribute("aria-label", active === "dark" ? "Switch to light mode" : "Switch to dark mode");
+    button.setAttribute("aria-pressed", String(active === "dark"));
+  };
+  syncButtonAria();
+
+  button?.addEventListener("click", () => {
     const system = getSystemScheme();
     const currentRendered: ExplicitScheme = memoryOverride ?? system;
     const target: ExplicitScheme = currentRendered === "dark" ? "light" : "dark";
@@ -36,23 +51,33 @@ export function initThemeToggle(button: HTMLButtonElement): void {
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {
-        /* Storage blocked; keep in-memory reset. */
+        /* ignore */
       }
     } else {
       memoryOverride = target;
       try {
         localStorage.setItem(STORAGE_KEY, target);
       } catch {
-        /* Storage blocked; keep in-memory override. */
+        /* ignore */
       }
     }
-    applySchemeMeta(memoryOverride);
+    applyScheme(memoryOverride);
+    syncButtonAria();
+  });
+
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", () => {
+    if (!memoryOverride) {
+      applyScheme(null);
+      syncButtonAria();
+    }
   });
 
   window.addEventListener("storage", (event) => {
     if (event.key !== STORAGE_KEY) return;
     memoryOverride =
       event.newValue === "light" || event.newValue === "dark" ? event.newValue : null;
-    applySchemeMeta(memoryOverride);
+    applyScheme(memoryOverride);
+    syncButtonAria();
   });
 }

@@ -4,6 +4,7 @@ import {
   addGlossaryEntry,
   cancelExport,
   cancelJob,
+  cancelModelDownload,
   createJob,
   createPreset,
   createVideoExport,
@@ -45,7 +46,7 @@ import {
   verifyModel,
   type DeviceTier,
 } from "./api";
-import { TIER_PRESET_MAP } from "./engine/modelCatalog";
+import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
 import { renderLiveCaptionOverlay } from "./overlay";
 import { initPwaSupport, type PwaController } from "./pwa";
 import { MicrophoneRecorder } from "./recorder";
@@ -151,7 +152,20 @@ class BayanVideoStudio {
   private recorder = new MicrophoneRecorder();
   private pwa: PwaController | null = null;
 
-  // Topbar
+  // Shell & Sidebar
+  private appShell = byId<HTMLDivElement>("app");
+  private sidebarEl = byId<HTMLElement>("studio-sidebar");
+  private sidebarBackdrop = byId<HTMLDivElement>("sidebar-backdrop");
+  private sidebarOpenBtn = byId<HTMLButtonElement>("sidebar-open-btn");
+  private sidebarCloseBtn = byId<HTMLButtonElement>("sidebar-close-btn");
+  private sidebarNewVideoBtn = byId<HTMLButtonElement>("sidebar-new-video-btn");
+  private sidebarRecentList = byId<HTMLDivElement>("sidebar-recent-list");
+  private mobileEngineBadge = byId<HTMLDivElement>("mobile-engine-badge");
+  private computeAccelPill = byId<HTMLSpanElement>("compute-accel-pill");
+  private firstRunDownloadNotice = byId<HTMLDivElement>("first-run-download-notice");
+  private focusModeBtn = byId<HTMLButtonElement>("focus-mode-btn");
+
+  // Topbar / Sidebar Controls
   private healthPill = byId<HTMLDivElement>("health-pill");
   private runtimeSwitchBtn = byId<HTMLButtonElement>("runtime-switch-btn");
   private pwaInstallBtn = byId<HTMLButtonElement>("pwa-install-btn");
@@ -401,8 +415,20 @@ class BayanVideoStudio {
     return this.activeJob?.media_kind === "video" ? this.videoPlayer : this.audioPlayer;
   }
 
+  private setMobileSidebarOpen(open: boolean): void {
+    this.sidebarEl.classList.toggle("open", open);
+    this.sidebarBackdrop.hidden = !open;
+    this.sidebarOpenBtn.setAttribute("aria-expanded", String(open));
+  }
+
   private switchView(view: ViewName): void {
     this.currentView = view;
+    this.setMobileSidebarOpen(false);
+    if (view !== "editor" && this.appShell.classList.contains("focus-mode")) {
+      this.appShell.classList.remove("focus-mode");
+      this.focusModeBtn.setAttribute("aria-pressed", "false");
+      this.focusModeBtn.textContent = "Focus Mode";
+    }
     const views: ViewName[] = ["home", "editor", "exports", "models", "settings"];
     for (const v of views) {
       byId<HTMLElement>(`view-${v}`).hidden = v !== view;
@@ -430,6 +456,20 @@ class BayanVideoStudio {
   }
 
   private bindEvents(): void {
+    // Sidebar & Mobile Drawer Navigation
+    this.sidebarOpenBtn.addEventListener("click", () => this.setMobileSidebarOpen(true));
+    this.sidebarCloseBtn.addEventListener("click", () => this.setMobileSidebarOpen(false));
+    this.sidebarBackdrop.addEventListener("click", () => this.setMobileSidebarOpen(false));
+    this.sidebarNewVideoBtn.addEventListener("click", () => {
+      this.switchView("home");
+      this.dropzone.focus();
+    });
+    this.focusModeBtn.addEventListener("click", () => {
+      const enabled = this.appShell.classList.toggle("focus-mode");
+      this.focusModeBtn.setAttribute("aria-pressed", String(enabled));
+      this.focusModeBtn.textContent = enabled ? "Exit Focus" : "Focus Mode";
+    });
+
     // Top navigation
     document.querySelectorAll<HTMLButtonElement>(".nav-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -486,6 +526,7 @@ class BayanVideoStudio {
           this.whisperModelSelect.value = cfg.whisperShort;
           this.translationModelSelect.value = cfg.translationShort;
         }
+        this.updateProviderNotes();
         this.showToast(`${cfg.label} selected — ${cfg.summary}`);
       });
     });
@@ -550,6 +591,8 @@ class BayanVideoStudio {
       });
     });
 
+    this.sourceLangSelect.addEventListener("change", () => this.updateProviderNotes());
+    this.targetLangSelect.addEventListener("change", () => this.updateProviderNotes());
     this.whisperModelSelect.addEventListener("change", () => this.updateProviderNotes());
     this.translationProvSelect.addEventListener("change", () => this.updateProviderNotes());
     this.translationModelSelect.addEventListener("change", () => this.updateProviderNotes());
@@ -865,6 +908,11 @@ class BayanVideoStudio {
         const accelLabel = caps.hasWebGpu ? "WebGPU + WebCodecs" : "WASM CPU + WebCodecs";
         this.healthPill.textContent = `ON-DEVICE AI · ${accelLabel}`;
         this.healthPill.className = "status-pill ok";
+        this.computeAccelPill.textContent = caps.hasWebGpu
+          ? "Hardware Accel: WebGPU Active"
+          : "Compute Engine: WASM CPU Fallback";
+        this.computeAccelPill.className = `accel-pill ${caps.hasWebGpu ? "webgpu" : "wasm"}`;
+        this.mobileEngineBadge.textContent = caps.hasWebGpu ? "WebGPU" : "WASM";
         this.expEncoderBadge.textContent = caps.hasWebCodecs
           ? "On-Device WebCodecs H.264 + AAC"
           : "On-Device MediaRecorder Fallback";
@@ -882,6 +930,11 @@ class BayanVideoStudio {
           ? (qsv ? "LOCAL TURBO ENGINE · Intel QSV Ready" : "LOCAL TURBO ENGINE · FFmpeg Ready")
           : "FFmpeg Missing";
         this.healthPill.className = `status-pill ${ok ? "ok" : "err"}`;
+        this.computeAccelPill.textContent = qsv
+          ? "Engine: Native CTranslate2 + Intel QSV"
+          : "Engine: Native CTranslate2 + FFmpeg";
+        this.computeAccelPill.className = "accel-pill webgpu";
+        this.mobileEngineBadge.textContent = qsv ? "QSV" : "LOCAL";
         this.expEncoderBadge.textContent = qsv
           ? "Intel Quick Sync (h264_qsv) Active"
           : "CPU libx264 Active";
@@ -1020,6 +1073,34 @@ class BayanVideoStudio {
     this.providerNote.textContent = asrModel
       ? `${asrModel.arabic_quality} · ${asrModel.state === "ready" ? `Cached offline (${asrModel.disk_mb} MB)` : `One-time ${asrModel.size_mb} MB download`}`
       : "";
+
+    // Show transparent pre-download notice so first-time users know exact download size before clicking Generate
+    const srcNorm = (this.sourceLangSelect.value || "auto").toLowerCase();
+    const tgtNorm = (this.targetLangSelect.value || "en").toLowerCase();
+    const needsTranslation = !(srcNorm === tgtNorm);
+    let effectiveMt = this.translationModelSelect.value;
+    if (
+      getActiveRuntimeMode() === "browser" &&
+      needsTranslation &&
+      !(srcNorm === "auto" || srcNorm.startsWith("ar")) &&
+      effectiveMt === "opus-mt-ar-en"
+    ) {
+      effectiveMt = "nllb-200-600m-int8";
+    }
+    const summary = estimateDownloadSummary(
+      this.whisperModelSelect.value,
+      effectiveMt,
+      this.models,
+      needsTranslation,
+    );
+    if (summary.allCached) {
+      this.firstRunDownloadNotice.className = "download-notice cached";
+      this.firstRunDownloadNotice.textContent =
+        "Selected AI models are cached on your device — 0 MB download needed, instant offline processing.";
+    } else {
+      this.firstRunDownloadNotice.className = "download-notice";
+      this.firstRunDownloadNotice.textContent = `First-time setup downloads ~${summary.pendingMb} MB (${summary.labels.join(" + ")}) once and caches it locally for offline reuse.`;
+    }
   }
 
   // --- Projects & Upload ---
@@ -1036,6 +1117,7 @@ class BayanVideoStudio {
 
   private renderProjectsGrid(): void {
     this.projectsGrid.replaceChildren();
+    this.renderSidebarRecentProjects();
     if (this.jobs.length === 0) {
       const p = document.createElement("p");
       p.className = "history-empty";
@@ -1094,6 +1176,33 @@ class BayanVideoStudio {
     }
   }
 
+  private renderSidebarRecentProjects(): void {
+    this.sidebarRecentList.replaceChildren();
+    const recent = this.jobs.slice(0, 6);
+    if (recent.length === 0) {
+      const p = document.createElement("p");
+      p.className = "sidebar-recent-empty";
+      p.textContent = "No recent videos yet";
+      this.sidebarRecentList.appendChild(p);
+      return;
+    }
+    for (const job of recent) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `sidebar-recent-item${this.activeJob?.id === job.id ? " active" : ""}`;
+      btn.title = job.filename;
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "sidebar-recent-name";
+      nameSpan.textContent = job.filename;
+      const metaSpan = document.createElement("span");
+      metaSpan.className = "count-label";
+      metaSpan.textContent = job.segment_count > 0 ? `${job.segment_count}` : "…";
+      btn.append(nameSpan, metaSpan);
+      btn.addEventListener("click", () => void this.openProjectInEditor(job.id));
+      this.sidebarRecentList.appendChild(btn);
+    }
+  }
+
   private async handleCreateProject(): Promise<void> {
     if (!this.selectedFile) return;
     this.formError.hidden = true;
@@ -1126,7 +1235,7 @@ class BayanVideoStudio {
       this.formError.textContent = err instanceof Error ? err.message : "Upload failed.";
       this.formError.hidden = false;
     } finally {
-      this.submitBtn.textContent = "Generate Video Captions & Open Editor";
+      this.submitBtn.textContent = "Generate Captions & Open Editor";
       this.submitBtn.disabled = !this.selectedFile;
     }
   }
@@ -2038,9 +2147,20 @@ class BayanVideoStudio {
 
   private renderModelsPage(): void {
     this.modelsPageList.replaceChildren();
+    const isBrowser = getActiveRuntimeMode() === "browser";
     const groups = [
-      { title: "Local Speech Recognition (Whisper CTranslate2 int8)", items: this.models.filter((m) => m.kind === "asr") },
-      { title: "Local Neural Translation (NLLB-200 CTranslate2 int8)", items: this.models.filter((m) => m.kind === "translation") },
+      {
+        title: isBrowser
+          ? "On-Device Speech Recognition (Whisper ONNX · WebGPU / WASM)"
+          : "Local Speech Recognition (Whisper CTranslate2 int8)",
+        items: this.models.filter((m) => m.kind === "asr"),
+      },
+      {
+        title: isBrowser
+          ? "On-Device Neural Translation (Opus-MT & NLLB-200 ONNX)"
+          : "Local Neural Translation (NLLB-200 CTranslate2 int8)",
+        items: this.models.filter((m) => m.kind === "translation"),
+      },
     ];
     for (const g of groups) {
       const h = document.createElement("h3");
@@ -2095,6 +2215,12 @@ class BayanVideoStudio {
           bar.max = 100;
           bar.value = m.percent;
           card.appendChild(bar);
+          if (m.current_file) {
+            const fl = document.createElement("span");
+            fl.className = "count-label";
+            fl.textContent = `${m.current_file} (${m.percent}%)`;
+            card.appendChild(fl);
+          }
         }
         if (m.error) {
           const err = document.createElement("p");
@@ -2112,6 +2238,19 @@ class BayanVideoStudio {
         const btns = document.createElement("div");
         btns.className = "export-actions";
 
+        if (m.state === "downloading" && getActiveRuntimeMode() === "browser") {
+          const cancelDl = document.createElement("button");
+          cancelDl.type = "button";
+          cancelDl.className = "btn btn-danger btn-sm";
+          cancelDl.textContent = "Cancel Download";
+          cancelDl.addEventListener("click", async () => {
+            await cancelModelDownload(m.id);
+            this.showToast(`Cancelled download for ${m.name} and cleared partial files.`);
+            await this.refreshModels();
+            await this.refreshOfflineReadiness();
+          });
+          btns.appendChild(cancelDl);
+        }
         if (m.state !== "ready" && m.state !== "downloading") {
           const dl = document.createElement("button");
           dl.type = "button";
