@@ -1,8 +1,8 @@
 {
   "name": "bayan-studio-android",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "private": true,
-  "description": "Bayan Studio Android App — 100% On-Device AI Video Captioning & Translation",
+  "description": "Bayan Studio Android App — Lightweight Cloud AI Video Captioning & Native Media3 Export",
   "scripts": {
     "sync": "cap sync android",
     "copy": "cap copy android"

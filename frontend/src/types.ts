@@ -123,6 +123,7 @@ export interface ExportRecord {
   output_path: string;
   output_filename: string;
   download_url: string;
+  native_file_path?: string | null;
   file_size_bytes: number;
   duration_sec: number | null;
   error_message: string | null;
@@ -139,6 +140,11 @@ export interface HealthResponse {
   status: "ok";
   offline_mode: boolean;
   cloud_extensions_enabled: boolean;
+  ai_mode?: "cloud_ai" | "local_ai";
+  cloud_gateway_status?: "ok" | "quota_exhausted" | "unreachable";
+  cloud_quota_pct?: number;
+  cloud_resets_at_utc?: string;
+  native_android_media?: boolean;
   models_dir: string;
   default_export_dir: string;
   ffmpeg_available: boolean;
@@ -212,6 +218,8 @@ export interface JobSummary {
   error_message: string | null;
   created_at: string;
   updated_at: string;
+  native_uri?: string | null;
+  native_preview_url?: string | null;
 }
 
 export interface JobDetail extends JobSummary {

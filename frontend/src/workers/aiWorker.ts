@@ -283,17 +283,15 @@ self.addEventListener("message", async (ev: MessageEvent<WorkerMessage>) => {
       const translatedCues: Array<{ start: number; end: number; original: string; translated: string }> = [];
 
       if (needsTranslation && detectedLang !== tgtNorm && cues.length > 0) {
-        // Free ASR memory before loading heavy NLLB-200 (~2.9 GB RSS) to prevent mobile/laptop OOM
-        if (mtSpec.ram_mb >= 1200) {
-          const asrEntry = pipelineCache.get(asrSpec.id);
-          if (asrEntry) {
-            try {
-              await (asrEntry.pipe as { dispose?: () => Promise<void> }).dispose?.();
-            } catch {
-              /* ignore dispose errors */
-            }
-            pipelineCache.delete(asrSpec.id);
+        // Always release ASR pipeline before loading translation model so WASM memory never stacks
+        const asrEntry = pipelineCache.get(asrSpec.id);
+        if (asrEntry) {
+          try {
+            await (asrEntry.pipe as { dispose?: () => Promise<void> }).dispose?.();
+          } catch {
+            /* ignore dispose errors */
           }
+          pipelineCache.delete(asrSpec.id);
         }
         self.postMessage({
           type: "job_stage",

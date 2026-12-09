@@ -33,8 +33,17 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
       onInstallAvailabilityChange(false);
     });
 
-    // Register standard PWA Service Worker on http/https secure origins (skip file://)
-    if (
+    // Register standard PWA Service Worker on web origins only (never inside Capacitor native WebView,
+    // where assets are already bundled in the APK and SW can interfere with /_capacitor_file_/ video streams).
+    const isNativeCapacitor = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+    );
+    if (isNativeCapacitor && "serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined);
+    } else if (
       "serviceWorker" in navigator &&
       (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
     ) {
@@ -72,7 +81,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
         if (!active) {
           // Check Cache API directly in case SW just installed
           if (typeof caches !== "undefined") {
-            const c = await caches.open("bayan-studio-shell-v5.3");
+            const c = await caches.open("bayan-studio-shell-v5.4");
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };
           }

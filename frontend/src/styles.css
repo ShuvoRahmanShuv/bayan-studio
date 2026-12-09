@@ -1776,4 +1776,34 @@
       flex-direction: column;
     }
   }
+
+  .cloud-consent-box {
+    padding: 0.72rem 0.85rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-subtle));
+    background: color-mix(in srgb, var(--accent) 7%, var(--bg-elevated));
+    font-size: 0.79rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .consent-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.58rem;
+    cursor: pointer;
+  }
+
+  .consent-label input[type="checkbox"] {
+    margin-top: 0.2rem;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+  }
+
+  .ai-mode-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.55rem;
+  }
 }

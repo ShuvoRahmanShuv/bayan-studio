@@ -1,0 +1,388 @@
+package com.bayanstudio.app;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
+import android.text.TextPaint;
+import android.text.style.ForegroundColorSpan;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.effect.BitmapOverlay;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Hardware-composited OpenGL ES subtitle overlay for AndroidX Media3 Transformer.
+ *
+ * Uses Android's built-in HarfBuzz + ICU BiDi StaticLayout engine for exact Arabic/Urdu/Persian/Bengali
+ * cursive shaping and caches a single reusable ARGB_8888 Bitmap so 4 GB RAM phones suffer zero per-frame
+ * bitmap GC churn during 720p/1080p MP4 export.
+ */
+@OptIn(markerClass = UnstableApi.class)
+public final class BayanSubtitleOverlay extends BitmapOverlay {
+
+    static final class WordCue {
+        final String word;
+        final long startUs;
+        final long endUs;
+
+        WordCue(String word, long startUs, long endUs) {
+            this.word = word;
+            this.startUs = startUs;
+            this.endUs = endUs;
+        }
+    }
+
+    static final class SubtitleCue {
+        final long startUs;
+        final long endUs;
+        final String speaker;
+        final String originalText;
+        final String englishText;
+        final List<WordCue> words;
+
+        SubtitleCue(long startUs, long endUs, String speaker, String originalText, String englishText, List<WordCue> words) {
+            this.startUs = startUs;
+            this.endUs = endUs;
+            this.speaker = speaker;
+            this.originalText = originalText;
+            this.englishText = englishText;
+            this.words = words;
+        }
+    }
+
+    private final int width;
+    private final int height;
+    private final List<SubtitleCue> cues;
+    private final String captionMode;
+    private final float fontSize;
+    private final boolean bold;
+    private final int textColor;
+    private final int highlightColor;
+    private final int secondaryColor;
+    private final int bgColor;
+    private final float bgOpacity;
+    private final int outlineColor;
+    private final float outlineWidth;
+    private final float shadowDepth;
+    private final String alignment;
+    private final float positionYPct;
+    private final float maxWidthPct;
+    private final int maxLines;
+    private final boolean activeWordHighlight;
+    private final boolean includeSpeakers;
+    private final boolean sourceRtl;
+    private final boolean targetRtl;
+
+    private Bitmap cachedBitmap;
+    private Canvas cachedCanvas;
+    private String lastRenderedKey = null;
+
+    public BayanSubtitleOverlay(
+            int width,
+            int height,
+            String segmentsJson,
+            String styleJson,
+            String sourceLang,
+            String targetLang,
+            boolean includeSpeakers
+    ) {
+        this.width = Math.max(2, width);
+        this.height = Math.max(2, height);
+        this.includeSpeakers = includeSpeakers;
+        this.sourceRtl = isRtl(sourceLang);
+        this.targetRtl = isRtl(targetLang);
+        this.cues = parseSegments(segmentsJson);
+
+        JSONObject st;
+        try {
+            st = new JSONObject(styleJson != null ? styleJson : "{}");
+        } catch (Exception e) {
+            st = new JSONObject();
+        }
+        this.captionMode = st.optString("caption_mode", "translated");
+        this.fontSize = (float) st.optDouble("font_size", 32.0);
+        this.bold = "bold".equalsIgnoreCase(st.optString("font_weight", "bold"));
+        this.textColor = parseColorSafe(st.optString("text_color", "#FFFFFF"), Color.WHITE);
+        this.highlightColor = parseColorSafe(st.optString("highlight_color", "#FACC15"), Color.rgb(250, 204, 21));
+        this.secondaryColor = parseColorSafe(st.optString("secondary_color", "#F3E7C9"), Color.rgb(243, 231, 201));
+        this.bgColor = parseColorSafe(st.optString("bg_color", "#000000"), Color.BLACK);
+        float rawOp = (float) st.optDouble("bg_opacity", 70.0);
+        this.bgOpacity = rawOp > 1.0f ? Math.max(0f, Math.min(1f, rawOp / 100f)) : Math.max(0f, Math.min(1f, rawOp));
+        this.outlineColor = parseColorSafe(st.optString("outline_color", "#000000"), Color.BLACK);
+        this.outlineWidth = (float) st.optDouble("outline_width", 2.0);
+        this.shadowDepth = (float) st.optDouble("shadow_depth", 2.0);
+        this.alignment = st.optString("alignment", "bottom");
+        this.positionYPct = (float) st.optDouble("position_y_pct", 86.0);
+        this.maxWidthPct = (float) st.optDouble("max_width_pct", 88.0);
+        this.maxLines = Math.max(1, Math.min(4, st.optInt("max_lines", 2)));
+        String anim = st.optString("animation", "none");
+        this.activeWordHighlight = st.optBoolean("active_word_highlight", false) || "karaoke".equalsIgnoreCase(anim);
+
+        this.cachedBitmap = Bitmap.createBitmap(this.width, this.height, Bitmap.Config.ARGB_8888);
+        this.cachedCanvas = new Canvas(this.cachedBitmap);
+    }
+
+    private static boolean isRtl(String lang) {
+        if (lang == null) return false;
+        String l = lang.toLowerCase();
+        return l.startsWith("ar") || l.startsWith("ur") || l.startsWith("fa") || l.startsWith("he");
+    }
+
+    private static int parseColorSafe(String hex, int fallback) {
+        try {
+            if (hex == null || hex.trim().isEmpty()) return fallback;
+            String clean = hex.trim();
+            if (!clean.startsWith("#")) clean = "#" + clean;
+            return Color.parseColor(clean);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static List<SubtitleCue> parseSegments(String json) {
+        List<SubtitleCue> list = new ArrayList<>();
+        if (json == null || json.isEmpty()) return list;
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                long sUs = Math.round(o.optDouble("start_sec", 0.0) * 1_000_000.0);
+                long eUs = Math.round(o.optDouble("end_sec", 0.0) * 1_000_000.0);
+                String spk = o.isNull("speaker") ? null : o.optString("speaker", null);
+                String orig = o.optString("original_text", "").trim();
+                String eng = o.optString("english_text", "").trim();
+                List<WordCue> wList = new ArrayList<>();
+                JSONArray wArr = o.optJSONArray("words");
+                if (wArr != null) {
+                    for (int j = 0; j < wArr.length(); j++) {
+                        JSONObject wo = wArr.optJSONObject(j);
+                        if (wo == null) continue;
+                        String wt = wo.optString("word", "").trim();
+                        if (!wt.isEmpty()) {
+                            wList.add(new WordCue(
+                                    wt,
+                                    Math.round(wo.optDouble("start", 0.0) * 1_000_000.0),
+                                    Math.round(wo.optDouble("end", 0.0) * 1_000_000.0)
+                            ));
+                        }
+                    }
+                }
+                list.add(new SubtitleCue(sUs, Math.max(sUs + 100_000L, eUs), spk, orig, eng, wList));
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    @NonNull
+    @Override
+    public Bitmap getBitmap(long presentationTimeUs) {
+        int activeIdx = -1;
+        for (int i = 0; i < cues.size(); i++) {
+            SubtitleCue c = cues.get(i);
+            if (presentationTimeUs >= c.startUs && presentationTimeUs <= c.endUs) {
+                activeIdx = i;
+                break;
+            }
+        }
+
+        if (activeIdx < 0) {
+            if (!"EMPTY".equals(lastRenderedKey)) {
+                cachedCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+                lastRenderedKey = "EMPTY";
+            }
+            return cachedBitmap;
+        }
+
+        SubtitleCue cue = cues.get(activeIdx);
+        String prefix = (includeSpeakers && cue.speaker != null && !cue.speaker.isEmpty()) ? "[" + cue.speaker + "] " : "";
+        String primaryText = "original".equals(captionMode)
+                ? cue.originalText
+                : (!cue.englishText.isEmpty() ? cue.englishText : cue.originalText);
+        boolean primaryRtl = "original".equals(captionMode) ? sourceRtl : targetRtl;
+        boolean showSecondary = "bilingual".equals(captionMode) && !cue.originalText.isEmpty() && !cue.englishText.isEmpty();
+
+        String fullPrimary = (prefix + primaryText).trim();
+        int activeWordIdx = -1;
+        if (activeWordHighlight && !primaryRtl && !fullPrimary.isEmpty()) {
+            String[] words = fullPrimary.split("\\s+");
+            if (words.length > 0) {
+                long dur = Math.max(1L, cue.endUs - cue.startUs);
+                float frac = Math.max(0f, Math.min(0.999f, (float) (presentationTimeUs - cue.startUs) / (float) dur));
+                activeWordIdx = Math.min(words.length - 1, (int) (frac * words.length));
+            }
+        }
+
+        String stateKey = activeIdx + ":" + activeWordIdx;
+        if (stateKey.equals(lastRenderedKey)) {
+            return cachedBitmap;
+        }
+        lastRenderedKey = stateKey;
+        cachedCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+
+        float scale = Math.min(width, height) / 720f;
+        float primaryPx = Math.max(18f, fontSize * scale);
+        float secondaryPx = Math.max(15f, fontSize * 0.84f * scale);
+        int usableW = Math.max(160, Math.round(width * (Math.max(40f, Math.min(94f, maxWidthPct)) / 100f)));
+        float padX = 16f * scale;
+        float padY = 8f * scale;
+
+        CharSequence primarySeq = buildStyledSequence(fullPrimary, activeWordIdx);
+        StaticLayout primaryLayout = buildLayout(primarySeq, primaryPx, usableW, primaryRtl, textColor, false);
+        StaticLayout primaryStroke = outlineWidth > 0.25f
+                ? buildLayout(fullPrimary, primaryPx, usableW, primaryRtl, outlineColor, true)
+                : null;
+
+        StaticLayout secondaryLayout = showSecondary
+                ? buildLayout(cue.originalText, secondaryPx, usableW, sourceRtl, secondaryColor, false)
+                : null;
+        StaticLayout secondaryStroke = (showSecondary && outlineWidth > 0.25f)
+                ? buildLayout(cue.originalText, secondaryPx, usableW, sourceRtl, outlineColor, true)
+                : null;
+
+        float primaryBlockH = primaryLayout.getHeight() + padY * 2f;
+        float secondaryBlockH = secondaryLayout != null ? (secondaryLayout.getHeight() + padY * 2f) : 0f;
+        float gap = secondaryLayout != null ? (12f * scale) : 0f;
+        float totalBlockH = primaryBlockH + secondaryBlockH + gap;
+
+        float bottomY;
+        if ("top".equals(alignment)) {
+            float topY = Math.max(18f * scale, (positionYPct / 100f) * height);
+            bottomY = topY + totalBlockH;
+        } else if ("middle".equals(alignment)) {
+            bottomY = (positionYPct / 100f) * height + totalBlockH / 2f;
+        } else {
+            bottomY = Math.min(height - 16f * scale, (positionYPct / 100f) * height);
+        }
+
+        // Draw primary block at bottom
+        drawBlock(primaryLayout, primaryStroke, bottomY - primaryBlockH, padX, padY, scale);
+
+        // Draw secondary (original Arabic/Urdu) cleanly stacked above without overlap
+        if (secondaryLayout != null) {
+            drawBlock(secondaryLayout, secondaryStroke, bottomY - primaryBlockH - gap - secondaryBlockH, padX, padY, scale);
+        }
+
+        return cachedBitmap;
+    }
+
+    private CharSequence buildStyledSequence(String text, int activeWordIdx) {
+        if (activeWordIdx < 0 || text.isEmpty()) return text;
+        String[] parts = text.split("\\s+");
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            int start = sb.length();
+            sb.append(parts[i]);
+            int end = sb.length();
+            if (i == activeWordIdx) {
+                sb.setSpan(new ForegroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (i < parts.length - 1) sb.append(' ');
+        }
+        return sb;
+    }
+
+    private StaticLayout buildLayout(
+            CharSequence text,
+            float textPx,
+            int maxWidth,
+            boolean isRtl,
+            int color,
+            boolean isStroke
+    ) {
+        TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setTextSize(textPx);
+        paint.setTypeface(Typeface.create(Typeface.SANS_SERIF, bold ? Typeface.BOLD : Typeface.NORMAL));
+        paint.setColor(color);
+        if (isStroke) {
+            float scale = Math.min(width, height) / 720f;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1.5f, outlineWidth * scale * 2.0f));
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        } else {
+            paint.setStyle(Paint.Style.FILL);
+            if (shadowDepth > 0.2f) {
+                float scale = Math.min(width, height) / 720f;
+                paint.setShadowLayer(shadowDepth * scale * 1.8f, 0f, shadowDepth * scale, Color.argb(210, 0, 0, 0));
+            }
+        }
+        return StaticLayout.Builder.obtain(text, 0, text.length(), paint, maxWidth)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(isRtl ? TextDirectionHeuristics.RTL : TextDirectionHeuristics.LTR)
+                .setIncludePad(false)
+                .setMaxLines(maxLines)
+                .setLineSpacing(0f, 1.18f)
+                .build();
+    }
+
+    private void drawBlock(
+            StaticLayout fillLayout,
+            StaticLayout strokeLayout,
+            float blockTopY,
+            float padX,
+            float padY,
+            float scale
+    ) {
+        float maxLineW = 0f;
+        for (int i = 0; i < fillLayout.getLineCount(); i++) {
+            maxLineW = Math.max(maxLineW, fillLayout.getLineWidth(i));
+        }
+        float centerX = width / 2f;
+        float blockH = fillLayout.getHeight() + padY * 2f;
+
+        if (bgOpacity > 0.03f && maxLineW > 4f) {
+            Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bgPaint.setColor(Color.argb(
+                    Math.round(bgOpacity * 255f),
+                    Color.red(bgColor),
+                    Color.green(bgColor),
+                    Color.blue(bgColor)
+            ));
+            RectF rect = new RectF(
+                    Math.max(8f, centerX - maxLineW / 2f - padX),
+                    blockTopY,
+                    Math.min(width - 8f, centerX + maxLineW / 2f + padX),
+                    blockTopY + blockH
+            );
+            float rad = 8f * scale;
+            cachedCanvas.drawRoundRect(rect, rad, rad, bgPaint);
+        }
+
+        float drawX = (width - fillLayout.getWidth()) / 2f;
+        cachedCanvas.save();
+        cachedCanvas.translate(drawX, blockTopY + padY);
+        if (strokeLayout != null) {
+            strokeLayout.draw(cachedCanvas);
+        }
+        fillLayout.draw(cachedCanvas);
+        cachedCanvas.restore();
+    }
+
+    @Override
+    public void release() throws androidx.media3.common.VideoFrameProcessingException {
+        super.release();
+        if (cachedBitmap != null && !cachedBitmap.isRecycled()) {
+            cachedBitmap.recycle();
+        }
+        cachedBitmap = null;
+        cachedCanvas = null;
+        lastRenderedKey = null;
+    }
+}

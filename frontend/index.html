@@ -34,6 +34,18 @@
     <meta name="color-scheme" content="light dark" />
     <script>
       try {
+        if (
+          window.Capacitor &&
+          window.Capacitor.isNativePlatform &&
+          window.Capacitor.isNativePlatform() &&
+          window.location.pathname.indexOf("/studio") === -1
+        ) {
+          window.location.replace("/studio/index.html");
+        }
+      } catch (_capErr) {}
+    </script>
+    <script>
+      try {
         var savedScheme = localStorage.getItem("color-scheme");
         var schemeMeta = document.querySelector('meta[name="color-scheme"]');
         if (savedScheme === "light" || savedScheme === "dark") {
@@ -770,60 +782,60 @@
         </div>
       </section>
 
-      <!-- SECTION 7: PRIVACY & ON-DEVICE ARCHITECTURE SPLIT -->
+      <!-- SECTION 7: PRIVACY & HYBRID MOBILE-FIRST ARCHITECTURE SPLIT -->
       <section class="band band-subtle" id="privacy">
         <div class="container">
           <div class="privacy-split reveal-up">
             <div>
-              <p class="section-kicker">On-Device AI &amp; Privacy</p>
-              <h2 class="section-title" style="text-align: start">Zero central AI servers. Your footage stays on your device.</h2>
+              <p class="section-kicker">Transparent Privacy &amp; Hybrid Architecture</p>
+              <h2 class="section-title" style="text-align: start">Your videos stay on your device. Zero-retention Cloud AI on phones.</h2>
               <p class="section-desc" style="text-align: start; margin-bottom: 1.5rem">
-                Bayan Studio runs quantized open-source speech recognition, neural translation, and H.264 video
-                compositing locally inside your browser, desktop app, or Android phone.
+                Bayan Studio v5.2 runs lightweight Cloud AI on 3 GB–6 GB Android phones and mobile browsers so you never
+                download gigabyte AI weights—while keeping video decoding, editing, and MP4 rendering 100% on-device.
               </p>
               <ul class="privacy-checklist">
-                <li><strong>0 bytes of video uploaded:</strong> Audio decoding, inference, and MP4 rendering never leave your machine.</li>
-                <li><strong>Transparent one-time model caching:</strong> Downloads only your selected tier (~154 MB Lightweight or ~352 MB Balanced) from Hugging Face Hub and caches it persistently.</li>
-                <li><strong>Strict Offline Lock:</strong> Toggle offline lock after first setup to run completely air-gapped with zero network traffic.</li>
+                <li><strong>Original video stays on-device (0 bytes of video uploaded):</strong> Only compact extracted audio chunks (&le;60s) are sent for transcription with your explicit consent.</li>
+                <li><strong>Zero Data Retention Cloud AI:</strong> Processed via Bayan Studio's Cloudflare Worker using Cloudflare Workers AI — audio is discarded immediately after inference and never used to train models.</li>
+                <li><strong>Optional Desktop Offline Mode:</strong> On &ge;8 GB laptops and desktops, you can optionally switch to local ONNX models with Strict Offline Lock. Delete any local project or export anytime.</li>
               </ul>
             </div>
 
-            <div class="telemetry-card" aria-label="On-device privacy and performance architecture">
-              <p class="inspector-kicker">Verified v5.1 Architecture</p>
+            <div class="telemetry-card" aria-label="v5.2 privacy and mobile performance architecture">
+              <p class="inspector-kicker">Verified v5.2 Architecture</p>
               <div class="telemetry-row">
-                <span>Video Data Uploaded to Cloud</span>
-                <strong class="ok-val">0 Bytes</strong>
+                <span>Original Video Uploaded</span>
+                <strong class="ok-val">0 Bytes (On-Device Only)</strong>
               </div>
               <div class="telemetry-row">
-                <span>Default Laptop / Phone Tier</span>
-                <strong>Balanced (~352 MB)</strong>
+                <span>Mobile / 4 GB Phone AI RAM</span>
+                <strong class="ok-val">0 MB (Cloud Whisper Turbo)</strong>
               </div>
               <div class="telemetry-row">
-                <span>Low-RAM Mobile Tier</span>
-                <strong>Lightweight (~154 MB)</strong>
+                <span>Cloud AI Data Retention</span>
+                <strong class="ok-val">Zero Data Retention (No Training)</strong>
               </div>
               <div class="telemetry-row">
-                <span>High-Accuracy Desktop Tier</span>
-                <strong>Opt-In (~1.4 GB WebGPU)</strong>
+                <span>Android MP4 Export Engine</span>
+                <strong>Native Media3 Hardware Codec</strong>
               </div>
               <div class="telemetry-row">
                 <span>Hosting &amp; Usage Cost</span>
-                <strong class="ok-val">$0 Forever</strong>
+                <strong class="ok-val">$0 Forever (Free Tier)</strong>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- SECTION 8: CROSS-PLATFORM DOWNLOADS (v5.1.0) -->
+      <!-- SECTION 8: CROSS-PLATFORM DOWNLOADS (v5.2.0) -->
       <section class="band" id="download">
         <div class="container">
           <div class="section-head reveal-up">
             <p class="section-kicker">Consistent Brand Across Every Platform</p>
-            <h2 class="section-title">Web, PWA, Windows Desktop &amp; Android — all v5.1</h2>
+            <h2 class="section-title">Web, PWA, Windows Desktop &amp; Android v5.2</h2>
             <p class="section-desc">
-              Start immediately in your browser or install standalone v5.1 packages free from GitHub Releases. Native
-              packages exclude marketing videos to stay fast and lean.
+              Start immediately in your browser or install standalone packages free from GitHub Releases. Mobile web and
+              Android v5.2 use zero-RAM Cloud AI + native hardware media; Windows desktop runs full local AI offline.
             </p>
           </div>
 
@@ -869,19 +881,19 @@
             </article>
 
             <article class="platform-card">
-              <span class="platform-meta">ANDROID 8+ · SIGNED APK · V5.1.0</span>
+              <span class="platform-meta">ANDROID 8+ · NATIVE MEDIA3 · 4 GB RAM READY</span>
               <h3>Android App</h3>
               <p>
-                Dedicated Android app with our new v5.1 adaptive icon, obsidian splash screen, gallery import, on-device
-                AI, and native Share Sheet export.
+                Built for 3 GB–6 GB Android phones with zero-RAM Cloud AI, native MediaExtractor audio streaming,
+                hardware-accelerated Media3 MP4 export, and native Share Sheet.
               </p>
               <a
-                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Android.apk"
+                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/BayanStudio-Android.apk"
                 class="btn btn-secondary btn-sm"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download v5.1 APK (.apk)
+                Download v5.2 APK (.apk)
               </a>
             </article>
           </div>
@@ -931,7 +943,7 @@
           </div>
 
           <div class="footer-col">
-            <h4>Downloads (v5.1.0)</h4>
+            <h4>Downloads (v5.2.0)</h4>
             <ul>
               <li>
                 <a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">
@@ -944,25 +956,25 @@
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Windows Installer (.exe)
+                  Windows Installer v5.1 (.exe)
                 </a>
               </li>
               <li>
                 <a
-                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Android.apk"
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/BayanStudio-Android.apk"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Android APK (.apk)
+                  Android APK v5.2 (.apk)
                 </a>
               </li>
               <li>
                 <a
-                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/SHA256SUMS.txt"
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/SHA256SUMS.txt"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  SHA-256 Checksums
+                  SHA-256 Checksums (v5.2)
                 </a>
               </li>
             </ul>
@@ -1008,8 +1020,8 @@
         </div>
 
         <div class="footer-bottom">
-          <span>Bayan Studio v5.1 · Independent On-Device AI Video Captioning</span>
-          <span>Powered by open-source Whisper, Opus-MT, NLLB-200, ONNX Runtime Web &amp; WebCodecs</span>
+          <span>Bayan Studio v5.2 · Mobile-First Cloud AI &amp; Optional On-Device Video Captioning</span>
+          <span>Powered by Cloudflare Workers AI (Zero Data Retention), AndroidX Media3, open-source Whisper &amp; WebCodecs</span>
         </div>
       </div>
     </footer>

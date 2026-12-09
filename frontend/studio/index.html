@@ -60,7 +60,7 @@
           <img src="/brand/bayan-icon-light.svg" alt="" width="26" height="26" class="brand-icon-sm studio-logo-light" />
           <span>Bayan Studio</span>
         </div>
-        <div id="mobile-engine-badge" class="engine-dot-badge" title="On-device AI status">LOCAL</div>
+        <div id="mobile-engine-badge" class="engine-dot-badge" title="AI engine status">CLOUD AI</div>
       </header>
 
       <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
@@ -73,7 +73,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v5.1 Creative AI Workspace</span>
+              <span class="brand-subtitle">v5.2 Mobile-First Cloud AI</span>
             </div>
           </a>
           <button
@@ -182,8 +182,8 @@
                 <p class="studio-kicker">New Video Project</p>
                 <h1 class="studio-page-title">Drop your video here</h1>
                 <p class="studio-page-desc">
-                  Generate translated subtitles in seconds — processed privately on your device with live timeline
-                  editing and burned-in MP4 export.
+                  Generate translated subtitles in seconds — powered by lightweight Cloud AI (0 MB model RAM on phones)
+                  with live timeline editing and hardware-accelerated MP4 export.
                 </p>
               </div>
               <div class="studio-status-chips">
@@ -262,8 +262,20 @@
                   </div>
                 </div>
 
-                <!-- Clear pre-download notice so users always know exact size & cache status -->
+                <!-- Clear AI status & zero-RAM / download notice -->
                 <div id="first-run-download-notice" class="download-notice" aria-live="polite"></div>
+
+                <!-- Transparent Cloud AI Privacy Consent (required once before uploading extracted audio) -->
+                <div id="cloud-consent-box" class="cloud-consent-box" hidden>
+                  <label class="consent-label">
+                    <input type="checkbox" id="cloud-consent-checkbox" />
+                    <span>
+                      <strong>Cloud AI Privacy Consent:</strong> Send only compact extracted audio chunks (&le;60s) to
+                      Bayan Studio's free Cloudflare Workers AI gateway (<em>Zero Data Retention</em> — discarded
+                      immediately, never used for model training). Your original video stays on your device.
+                    </span>
+                  </label>
+                </div>
 
                 <div id="form-error" class="inline-alert" role="alert" hidden></div>
 
@@ -271,11 +283,22 @@
                   Generate Captions &amp; Open Editor
                 </button>
 
-                <!-- Technical AI model & tier knobs cleanly tucked away for everyday simplicity -->
+                <!-- Technical AI engine & tier knobs cleanly tucked away for everyday simplicity -->
                 <details class="advanced-ai-disclosure">
-                  <summary>Advanced AI Models, Performance Tier &amp; Offline Status</summary>
+                  <summary>Advanced AI Engine, Desktop Local Models &amp; Offline Status</summary>
                   <div class="advanced-ai-body">
-                    <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Device AI performance mode">
+                    <div class="tier-picker ai-mode-picker" id="ai-engine-mode-picker" role="group" aria-label="AI execution engine">
+                      <button type="button" class="tier-btn active" data-ai-mode="cloud_ai">
+                        <strong>Cloud AI (Recommended)</strong>
+                        <span>0 MB phone RAM · Whisper Turbo + Contextual MT</span>
+                      </button>
+                      <button type="button" class="tier-btn" data-ai-mode="local_ai">
+                        <strong>Desktop Local AI (Offline)</strong>
+                        <span>Optional for &ge;8 GB PCs · Downloads ONNX weights</span>
+                      </button>
+                    </div>
+
+                    <div class="tier-picker" id="device-tier-picker" role="group" aria-label="Desktop local AI model tier">
                       <button type="button" class="tier-btn" data-tier="lightweight">
                         <strong>Lightweight</strong>
                         <span>Weak phones · ~154 MB</span>

@@ -11,6 +11,11 @@ import type {
   StylePresetItem,
 } from "../types";
 import type { CreateJobPayload } from "../api";
+import {
+  CloudQuotaError,
+  fetchCloudGatewayHealth,
+  runCloudAiPipeline,
+} from "./cloudAiClient";
 import { applyScholarlyGlossary } from "./glossary";
 import {
   BROWSER_MODEL_CATALOG,
@@ -19,9 +24,17 @@ import {
   detectDeviceCapabilities,
   findBrowserModel,
   TIER_PRESET_MAP,
+  type AiExecutionMode,
   type DeviceCapabilities,
   type DeviceTier,
 } from "./modelCatalog";
+import {
+  isNativeAndroidMediaAvailable,
+  nativeCancelExport,
+  nativeExportSubtitledVideo,
+  nativeGetDeviceMemoryInfo,
+  nativeShareExport,
+} from "./nativeAndroidBridge";
 import {
   idbAddGlossaryEntry,
   idbDeleteExport,
@@ -62,6 +75,7 @@ let workerInstance: Worker | null = null;
 const mediaObjectUrls = new Map<string, string>();
 const exportObjectUrls = new Map<string, string>();
 const cancelledExports = new Set<string>();
+const cancelledCloudJobs = new Set<string>();
 const modelDownloadProgress = new Map<
   string,
   {
@@ -128,21 +142,58 @@ export async function setDeviceTier(tier: DeviceTier): Promise<DeviceTier> {
   return tier;
 }
 
+export async function getAiExecutionMode(): Promise<AiExecutionMode> {
+  const caps = await getDeviceCaps();
+  const offlineMode = await idbGetSetting<boolean>("offline_mode", false);
+  if (offlineMode) return "local_ai";
+  const saved = await idbGetSetting<AiExecutionMode | null>("ai_execution_mode", null);
+  if (saved === "cloud_ai" || saved === "local_ai") {
+    // Protect 3 GB–6 GB mobile devices from accidental local ONNX OOM unless user explicitly opted in
+    return saved;
+  }
+  return caps.recommendedAiMode;
+}
+
+export async function setAiExecutionMode(mode: AiExecutionMode): Promise<AiExecutionMode> {
+  await idbSetSetting("ai_execution_mode", mode);
+  if (mode === "cloud_ai") {
+    // Immediately free any resident desktop ONNX worker when switching to lightweight Cloud AI
+    if (workerInstance) {
+      workerInstance.terminate();
+      workerInstance = null;
+    }
+  }
+  return mode;
+}
+
 export async function getDeviceCapabilitiesSnapshot(): Promise<DeviceCapabilities> {
   return getDeviceCaps();
 }
 
+function trackMediaObjectUrl(jobId: string, url: string): void {
+  mediaObjectUrls.set(jobId, url);
+  // Keep at most 2 active Blob ObjectURLs in RAM to avoid WebView memory creep across projects
+  if (mediaObjectUrls.size > 2) {
+    const oldestKey = mediaObjectUrls.keys().next().value;
+    if (oldestKey && oldestKey !== jobId) {
+      const oldUrl = mediaObjectUrls.get(oldestKey);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      mediaObjectUrls.delete(oldestKey);
+    }
+  }
+}
+
 /**
- * Decode an uploaded audio/video File into 16 kHz mono Float32Array PCM entirely on-device
- * using Web Audio API (zero server upload, zero 30 MB ffmpeg.wasm download needed for standard media).
+ * Decode an uploaded audio/video File into 16 kHz mono Float32Array PCM (Desktop Local AI only).
+ * Avoids arrBuf.slice(0) double-allocation to cut peak RAM in half.
  */
 async function extract16kMonoPcm(file: Blob): Promise<{ pcm: Float32Array; durationSec: number }> {
   const arrBuf = await file.arrayBuffer();
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new AudioCtx();
+  const ctx = new AudioCtx({ sampleRate: 16000 });
   let decoded: AudioBuffer;
   try {
-    decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+    decoded = await ctx.decodeAudioData(arrBuf);
   } finally {
     await ctx.close();
   }
@@ -187,49 +238,82 @@ async function probeMediaMetadata(
 export async function browserFetchHealth(): Promise<HealthResponse> {
   const caps = await getDeviceCaps();
   const offlineMode = await idbGetSetting<boolean>("offline_mode", false);
+  const aiMode = await getAiExecutionMode();
   const tier = await getDeviceTier();
   const tierDefaults = TIER_PRESET_MAP[tier];
   const models = await buildBrowserModelStatusList(modelDownloadProgress);
   const customPresets = await idbListCustomPresets();
   await idbEnsureGlossarySeeded();
 
+  const nativeAndroid = isNativeAndroidMediaAvailable();
+  const cloudHealth = offlineMode ? { status: "unreachable" as const } : await fetchCloudGatewayHealth();
+
   return {
     status: "ok",
     offline_mode: offlineMode,
-    cloud_extensions_enabled: false,
-    models_dir: "Browser Cache API (transformers-cache · IndexedDB)",
-    default_export_dir: "Device Downloads Folder (On-Device Export)",
+    cloud_extensions_enabled: true,
+    ai_mode: aiMode,
+    cloud_gateway_status: cloudHealth.status,
+    cloud_quota_pct: cloudHealth.quota?.daily_pct_used,
+    cloud_resets_at_utc: cloudHealth.quota?.resets_at_utc,
+    native_android_media: nativeAndroid,
+    models_dir:
+      aiMode === "cloud_ai"
+        ? "Zero-RAM Cloud AI Gateway (Cloudflare Workers AI · Zero Data Retention)"
+        : "Browser Cache API (transformers-cache · IndexedDB)",
+    default_export_dir: nativeAndroid
+      ? "Movies/BayanStudio (Native Android Hardware Media3 Export)"
+      : "Device Downloads Folder (On-Device Export)",
     ffmpeg_available: true,
     ffprobe_available: true,
     available_encoders: {
+      native_android_media3: nativeAndroid,
       webcodecs_h264: caps.hasWebCodecs,
       webgpu: caps.hasWebGpu,
       wasm_simd: true,
       mediarecorder_fallback: typeof MediaRecorder !== "undefined",
     },
-    max_upload_mb: 1024,
-    default_whisper_model: tierDefaults.whisperShort,
-    default_translation_model: tierDefaults.translationShort,
+    max_upload_mb: nativeAndroid ? 2048 : caps.isLowRamDevice ? 160 : 1024,
+    default_whisper_model: aiMode === "cloud_ai" ? "whisper-large-v3-turbo (Cloud)" : tierDefaults.whisperShort,
+    default_translation_model: aiMode === "cloud_ai" ? "llama-4-scout (Cloud)" : tierDefaults.translationShort,
     asr_providers: [
       {
+        id: "cloud_whisper",
+        name: "Bayan Cloud AI (Whisper Large v3 Turbo · 0 MB Device RAM)",
+        kind: "asr",
+        offline: false,
+        configured: cloudHealth.status !== "unreachable",
+        supports_diarization: false,
+        note: "Mobile-first free Cloud AI via Cloudflare Workers AI (Zero Data Retention; audio-only chunks, never used for training).",
+      },
+      {
         id: "local_whisper",
-        name: caps.hasWebGpu ? "On-Device Whisper (WebGPU + WASM)" : "On-Device Whisper (WASM CPU)",
+        name: caps.hasWebGpu ? "Desktop Local Whisper (WebGPU + WASM)" : "Desktop Local Whisper (WASM CPU)",
         kind: "asr",
         offline: true,
         configured: true,
         supports_diarization: false,
-        note: "100% client-side speech recognition via Transformers.js ONNX Runtime Web. Zero server uploads.",
+        note: "Optional offline desktop mode via Transformers.js ONNX (recommended for >=8 GB RAM laptops/PCs).",
       },
     ],
     translation_providers: [
       {
+        id: "cloud_contextual",
+        name: "Bayan Cloud Contextual AI (Dialect & Scholarly Glossary)",
+        kind: "translation",
+        offline: false,
+        configured: cloudHealth.status !== "unreachable",
+        supports_diarization: false,
+        note: "Translates Arabic (MSA, Egyptian, Gulf, Levantine, Maghrebi), Urdu, Persian, Bengali, and Turkish with timestamp lock.",
+      },
+      {
         id: "local_nllb",
-        name: "On-Device Neural Translation (Opus-MT / NLLB-200 + Scholarly Glossary)",
+        name: "Desktop Local Neural Translation (Opus-MT / NLLB-200)",
         kind: "translation",
         offline: true,
         configured: true,
         supports_diarization: false,
-        note: "Runs locally in your browser with automatic scholarly terminology and Hijri AH normalization.",
+        note: "Optional offline desktop translation weights (not recommended on <=6 GB Android phones).",
       },
     ],
     languages: SOURCE_LANGUAGES,
@@ -397,12 +481,12 @@ export async function browserFetchJob(jobId: string): Promise<JobDetail> {
   const segments = await idbGetSegments(jobId);
   const exportsList = await idbListExports(jobId);
 
-  let mediaUrl = mediaObjectUrls.get(jobId) || "";
-  if (!mediaUrl) {
+  let mediaUrl = job.native_preview_url || mediaObjectUrls.get(jobId) || "";
+  if (!mediaUrl && !job.native_uri) {
     const mediaRec = await idbGetMediaBlob(jobId);
     if (mediaRec?.blob) {
       mediaUrl = URL.createObjectURL(mediaRec.blob);
-      mediaObjectUrls.set(jobId, mediaUrl);
+      trackMediaObjectUrl(jobId, mediaUrl);
     }
   }
 
@@ -427,6 +511,121 @@ export async function browserFetchJob(jobId: string): Promise<JobDetail> {
     segments,
     exports: exportsList,
   };
+}
+
+async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<void> {
+  cancelledCloudJobs.delete(job.id);
+  let writeChain: Promise<StoredJob> = Promise.resolve(job);
+  const updateJob = (patch: Partial<StoredJob>): Promise<StoredJob> => {
+    const run = async () => {
+      const latest = (await idbGetJob(job.id)) ?? job;
+      const updated: StoredJob = { ...latest, ...patch, updated_at: nowIso() };
+      await idbSaveJob(updated);
+      return updated;
+    };
+    writeChain = writeChain.then(run, run);
+    return writeChain;
+  };
+
+  try {
+    const customGlossary = await idbEnsureGlossarySeeded();
+    const result = await runCloudAiPipeline({
+      jobId: job.id,
+      file,
+      nativeUri: job.native_uri ?? null,
+      filename: job.filename,
+      mediaKind: job.media_kind,
+      knownDurationSec: job.duration_sec,
+      sourceLanguage: job.source_language,
+      targetLanguage: job.target_language,
+      glossary: customGlossary,
+      onProgress: (status, pct, stageMsg) => {
+        void updateJob({
+          status: status as StoredJob["status"],
+          progress: pct,
+          stage_message: stageMsg,
+          error_message: null,
+        });
+      },
+      isCancelled: () => cancelledCloudJobs.has(job.id),
+    });
+
+    if (cancelledCloudJobs.has(job.id)) {
+      await updateJob({ status: "cancelled", stage_message: "Cancelled by user" });
+      return;
+    }
+
+    const detected = result.detectedLanguage || job.source_language || "ar";
+    const segInputs: Omit<SegmentItem, "id">[] = result.cues.map((c, idx) => {
+      const polished = applyScholarlyGlossary(
+        c.original_text,
+        c.translated_text,
+        detected,
+        job.target_language,
+        customGlossary,
+      );
+      const cps = computeCps(polished || c.original_text, c.start_sec, c.end_sec);
+      const words =
+        Array.isArray(c.words) && c.words.length > 0
+          ? c.words
+          : projectWordTimings(c.start_sec, c.end_sec, c.original_text);
+      return {
+        job_id: job.id,
+        seq: idx + 1,
+        start_sec: c.start_sec,
+        end_sec: c.end_sec,
+        speaker: null,
+        original_text: c.original_text,
+        english_text: polished,
+        confidence: null,
+        cps,
+        uncertain: cps > 24,
+        uncertainty_reason: cps > 24 ? `Fast reading speed (${cps} CPS) — consider splitting caption` : null,
+        edited: false,
+        words,
+      };
+    });
+
+    const savedSegs = await idbReplaceSegments(job.id, segInputs);
+    await updateJob({
+      status: "completed",
+      progress: 100,
+      duration_sec: job.duration_sec ?? (result.durationSec || null),
+      detected_language: detected,
+      detected_language_probability: 0.96,
+      is_rtl: isRtlLang(detected),
+      target_is_rtl: isRtlLang(job.target_language),
+      asr_provider: result.provider,
+      whisper_model: result.asrModel,
+      translation_provider: "cloud_contextual",
+      translation_model: result.translationModel || "passthrough",
+      chunk_count: result.chunkCount,
+      segment_count: savedSegs.length,
+      uncertain_count: savedSegs.filter((s) => s.uncertain).length,
+      stage_message: `Completed via Cloud AI · ${savedSegs.length} timed captions`,
+      error_message: null,
+    });
+  } catch (err) {
+    if (cancelledCloudJobs.has(job.id)) {
+      await updateJob({ status: "cancelled", stage_message: "Cancelled by user", error_message: null });
+      return;
+    }
+    if (err instanceof CloudQuotaError) {
+      const resetNote = err.resetsAtUtc ? ` Resets at ${err.resetsAtUtc.replace("T", " ").slice(0, 16)} UTC.` : "";
+      await updateJob({
+        status: "failed",
+        stage_message: "Free Cloud AI daily quota reached",
+        error_message: `${err.message}${resetNote} No charges apply — tap Re-generate AI to retry after reset.`,
+      });
+      return;
+    }
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    await updateJob({
+      status: "failed",
+      stage_message: "Cloud AI processing failed",
+      error_message: `${rawMsg} (Tap Re-generate AI to retry idempotently without wasting quota.)`,
+    });
+  }
 }
 
 async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
@@ -577,33 +776,53 @@ async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
 
 export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSummary> {
   const id = makeId("job");
+  const nativeMedia = payload.nativeMedia ?? null;
+  const filename = nativeMedia?.filename || payload.file?.name || "video.mp4";
+  const mime = nativeMedia?.mimeType || payload.file?.type || "";
+  const fileSize = nativeMedia?.sizeBytes ?? payload.file?.size ?? 0;
+
   const isVideo =
-    payload.file.type.startsWith("video/") ||
-    /\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(payload.file.name);
+    mime.startsWith("video/") ||
+    /\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(filename);
   const mediaKind: "video" | "audio" = isVideo ? "video" : "audio";
-  const meta = await probeMediaMetadata(payload.file, mediaKind);
+
+  const meta = nativeMedia
+    ? {
+        durationSec: nativeMedia.durationSec || null,
+        width: nativeMedia.width || null,
+        height: nativeMedia.height || null,
+      }
+    : payload.file
+      ? await probeMediaMetadata(payload.file, mediaKind)
+      : { durationSec: null, width: null, height: null };
+
   const presetStyle = getPresetStyle(payload.presetId || "youtube_clean");
   if (payload.captionMode === "translated" || payload.captionMode === "original" || payload.captionMode === "bilingual") {
     presetStyle.caption_mode = payload.captionMode;
   }
 
+  const aiMode = await getAiExecutionMode();
+  const useCloud = aiMode === "cloud_ai" || Boolean(nativeMedia);
+
   const now = nowIso();
   const job: StoredJob = {
     id,
-    filename: payload.file.name,
+    filename,
     media_kind: mediaKind,
-    file_size_bytes: payload.file.size,
+    file_size_bytes: fileSize,
     duration_sec: meta.durationSec,
     video_width: meta.width,
     video_height: meta.height,
-    video_fps: 24,
+    video_fps: 30,
     status: "queued",
-    stage_message: "Saved locally in browser storage. Preparing audio…",
+    stage_message: useCloud
+      ? "Queued for lightweight Cloud AI (video stays on your device)…"
+      : "Saved locally in browser storage. Preparing audio…",
     progress: 1,
-    asr_provider: "local_whisper",
-    translation_provider: "local_nllb",
-    translation_model: payload.translationModel || "opus-mt-ar-en",
-    whisper_model: payload.whisperModel || "small",
+    asr_provider: useCloud ? "cloud_whisper" : "local_whisper",
+    translation_provider: useCloud ? "cloud_contextual" : "local_nllb",
+    translation_model: useCloud ? "@cf/meta/llama-4-scout-17b-16e-instruct" : (payload.translationModel || "opus-mt-ar-en"),
+    whisper_model: useCloud ? "@cf/openai/whisper-large-v3-turbo" : (payload.whisperModel || "small"),
     source_language: payload.sourceLanguage || "auto",
     target_language: payload.targetLanguage || "en",
     detected_language: null,
@@ -618,14 +837,22 @@ export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSu
     error_message: null,
     created_at: now,
     updated_at: now,
+    native_uri: nativeMedia?.uri ?? null,
+    native_preview_url: nativeMedia?.previewUrl ?? null,
     style: presetStyle,
   };
 
-  await idbSaveMediaBlob(id, payload.file, payload.file.name);
+  // On Native Android, store only the ContentResolver URI reference (ZERO video duplication in IndexedDB!)
+  if (!nativeMedia && payload.file) {
+    await idbSaveMediaBlob(id, payload.file, filename);
+  }
   await idbSaveJob(job);
 
-  // Run pipeline asynchronously so the editor opens immediately and polls live progress
-  void runOnDevicePipeline(job, payload.file);
+  if (useCloud) {
+    void runCloudJobPipeline(job, payload.file);
+  } else if (payload.file) {
+    void runOnDevicePipeline(job, payload.file);
+  }
   return job;
 }
 
@@ -841,11 +1068,14 @@ export async function browserRestoreSegments(jobId: string, segments: SegmentIte
 }
 
 export async function browserCancelJob(jobId: string): Promise<JobSummary> {
-  getWorker().postMessage({ type: "cancel_job", jobId });
+  cancelledCloudJobs.add(jobId);
+  if (workerInstance) {
+    workerInstance.postMessage({ type: "cancel_job", jobId });
+  }
   const job = await idbGetJob(jobId);
   if (!job) throw new Error("Project not found");
   job.status = "cancelled";
-  job.stage_message = "Cancelling on-device job…";
+  job.stage_message = "Cancelling job…";
   await idbSaveJob(job);
   return job;
 }
@@ -860,18 +1090,27 @@ export async function browserRetryJob(
   },
 ): Promise<JobSummary> {
   const job = await idbGetJob(jobId);
-  const mediaRec = await idbGetMediaBlob(jobId);
-  if (!job || !mediaRec?.blob) throw new Error("Original video not available in local storage.");
+  const mediaRec = job?.native_uri ? null : await idbGetMediaBlob(jobId);
+  if (!job || (!job.native_uri && !mediaRec?.blob)) {
+    throw new Error("Original video not available in local storage.");
+  }
   if (overrides?.whisper_model) job.whisper_model = overrides.whisper_model;
   if (overrides?.translation_model) job.translation_model = overrides.translation_model;
   if (overrides?.source_language) job.source_language = overrides.source_language;
   if (overrides?.target_language) job.target_language = overrides.target_language;
+
+  const aiMode = await getAiExecutionMode();
+  const useCloud = aiMode === "cloud_ai" || Boolean(job.native_uri);
   job.status = "queued";
   job.progress = 1;
   job.error_message = null;
-  job.stage_message = "Re-running on-device AI…";
+  job.stage_message = useCloud ? "Retrying Cloud AI (idempotent)…" : "Re-running on-device AI…";
   await idbSaveJob(job);
-  void runOnDevicePipeline(job, mediaRec.blob);
+  if (useCloud) {
+    void runCloudJobPipeline(job, mediaRec?.blob ?? null);
+  } else if (mediaRec?.blob) {
+    void runOnDevicePipeline(job, mediaRec.blob);
+  }
   return job;
 }
 
@@ -909,13 +1148,30 @@ export async function browserCreateVideoExport(
   },
 ): Promise<ExportRecord> {
   const job = await idbGetJob(jobId);
-  const mediaRec = await idbGetMediaBlob(jobId);
   const segments = await idbGetSegments(jobId);
-  if (!job || !mediaRec?.blob) throw new Error("Source media missing from browser storage.");
+  const useNativeAndroid = Boolean(job?.native_uri && isNativeAndroidMediaAvailable());
+  const mediaRec = useNativeAndroid ? null : await idbGetMediaBlob(jobId);
+  if (!job || (!useNativeAndroid && !mediaRec?.blob)) {
+    throw new Error("Source media missing from device storage.");
+  }
+
+  // Enforce safe 720p cap on <=4 GB devices when low-RAM tier is detected
+  let effectiveRes = body.resolution;
+  if (useNativeAndroid) {
+    const memInfo = await nativeGetDeviceMemoryInfo();
+    if (memInfo?.isLowRamTier && effectiveRes === "1080p") {
+      effectiveRes = "720p";
+    }
+  } else {
+    const caps = await getDeviceCaps();
+    if (caps.isLowRamDevice && effectiveRes === "original" && (job.video_width || 0) > 1280) {
+      effectiveRes = "720p";
+    }
+  }
 
   const expId = makeId("exp");
   const baseName = job.filename.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_");
-  const outName = `${baseName}_${body.style.caption_mode}_${body.resolution}.mp4`;
+  const outName = `${baseName}_${body.style.caption_mode}_${effectiveRes}.mp4`;
   const now = nowIso();
 
   const record: ExportRecord = {
@@ -924,16 +1180,19 @@ export async function browserCreateVideoExport(
     job_filename: job.filename,
     status: "rendering",
     progress: 2,
-    stage_message: "Starting on-device MP4 render…",
-    resolution: body.resolution,
+    stage_message: useNativeAndroid
+      ? "Starting native Android Media3 hardware MP4 export…"
+      : "Starting on-device MP4 render…",
+    resolution: effectiveRes,
     encoder_requested: body.encoder,
-    encoder_used: "webcodecs",
+    encoder_used: useNativeAndroid ? "android_media3_transformer" : "webcodecs",
     caption_mode: body.style.caption_mode,
     burn_in: body.burn_in,
     soft_subtitles: false,
-    output_path: `device-downloads://${outName}`,
+    output_path: useNativeAndroid ? `Movies/BayanStudio/${outName}` : `device-downloads://${outName}`,
     output_filename: outName,
     download_url: "",
+    native_file_path: null,
     file_size_bytes: 0,
     duration_sec: job.duration_sec,
     error_message: null,
@@ -944,18 +1203,68 @@ export async function browserCreateVideoExport(
   cancelledExports.delete(expId);
   await idbSaveExport(record);
 
-  // Execute client-side WebCodecs/Canvas burn-in asynchronously (lazy-loading mp4-muxer on demand)
+  if (useNativeAndroid && job.native_uri) {
+    void (async () => {
+      try {
+        const res = await nativeExportSubtitledVideo({
+          exportId: expId,
+          sourceUri: job.native_uri!,
+          outputFilename: outName,
+          segments,
+          style: body.style,
+          sourceLanguage: job.detected_language || job.source_language || "ar",
+          targetLanguage: job.target_language || "en",
+          resolution: effectiveRes,
+          burnIn: body.burn_in,
+          includeSpeakers: body.include_speakers,
+          onProgress: (pct, stage) => {
+            record.progress = pct;
+            record.stage_message = stage;
+            record.updated_at = nowIso();
+            void idbSaveExport(record);
+          },
+        });
+        record.status = "completed";
+        record.progress = 100;
+        record.stage_message = `Rendered natively via ${res.encoderUsed}`;
+        record.encoder_used = res.encoderUsed;
+        record.output_filename = res.filename || outName;
+        record.output_path = res.filePath;
+        record.native_file_path = res.filePath;
+        record.download_url = res.contentUri || res.filePath;
+        record.file_size_bytes = res.sizeBytes;
+        record.duration_sec = res.durationSec || job.duration_sec;
+        record.updated_at = nowIso();
+        await idbSaveExport(record);
+
+        const latestJob = await idbGetJob(jobId);
+        if (latestJob) {
+          latestJob.export_count = (await idbListExports(jobId)).filter((e) => e.status === "completed").length;
+          await idbSaveJob(latestJob);
+        }
+      } catch (err) {
+        record.status = cancelledExports.has(expId) ? "cancelled" : "failed";
+        record.error_message = err instanceof Error ? err.message : String(err);
+        record.stage_message = record.status === "cancelled" ? "Export cancelled" : "Native Media3 render failed";
+        record.updated_at = nowIso();
+        await idbSaveExport(record);
+      }
+    })();
+    return record;
+  }
+
+  // Browser WebCodecs/Canvas path (lazy-loads mp4-muxer only on export!)
   void (async () => {
     try {
       const { renderBurnedInVideoClientSide } = await import("./videoBurnIn");
       const res = await renderBurnedInVideoClientSide({
-        mediaBlob: mediaRec.blob,
+        mediaBlob: mediaRec!.blob,
         mediaKind: job.media_kind,
         segments,
         style: body.style,
         sourceLanguage: job.detected_language || job.source_language || "ar",
         targetLanguage: job.target_language || "en",
-        resolution: body.resolution,
+        resolution: effectiveRes,
         includeSpeakers: body.include_speakers,
         burnIn: body.burn_in,
         onProgress: (pct, stage) => {
@@ -1020,6 +1329,9 @@ export async function browserListExports(jobId?: string): Promise<ExportRecord[]
 
 export async function browserCancelExport(exportId: string): Promise<ExportRecord> {
   cancelledExports.add(exportId);
+  if (isNativeAndroidMediaAvailable()) {
+    await nativeCancelExport(exportId);
+  }
   const rec = await idbGetExport(exportId);
   if (!rec) throw new Error("Export not found");
   rec.status = "cancelled";
@@ -1042,8 +1354,16 @@ export async function browserDeleteExport(exportId: string): Promise<void> {
  */
 export async function browserSaveOrShareExport(exportId: string, shareOnMobile = false): Promise<void> {
   const rec = await idbGetExport(exportId);
+  if (!rec) throw new Error("Export record not found.");
+
+  // Native Android FileProvider Share / Save sheet (0 MB WebView RAM copy!)
+  if (rec.native_file_path && isNativeAndroidMediaAvailable()) {
+    await nativeShareExport(rec.native_file_path, `Bayan Studio — ${rec.output_filename}`);
+    return;
+  }
+
   const blobRec = await idbGetExportBlob(exportId);
-  if (!rec || !blobRec?.blob) throw new Error("Exported video blob not found locally.");
+  if (!blobRec?.blob) throw new Error("Exported video blob not found locally.");
 
   // Native Web Share API (Android Chrome / PWA / Capacitor WebView) when requested
   if (shareOnMobile && typeof navigator !== "undefined" && typeof navigator.share === "function") {

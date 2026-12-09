@@ -23,6 +23,7 @@ import {
   fetchPresets,
   findReplaceSegments,
   getActiveRuntimeMode,
+  getAiExecutionMode,
   getDeviceCapabilitiesSnapshot,
   getDeviceTier,
   insertSegment,
@@ -36,6 +37,7 @@ import {
   retryExport,
   retryJob,
   saveJobStyle,
+  setAiExecutionMode,
   setDeviceTier,
   setExportDir,
   setOfflineMode,
@@ -44,9 +46,13 @@ import {
   switchRuntimeMode,
   updateSegment,
   verifyModel,
+  type AiExecutionMode,
   type DeviceTier,
+  type NativePickedMedia,
 } from "./api";
+import { hasCloudAiConsent, setCloudAiConsent } from "./engine/cloudAiClient";
 import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
+import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMediaFile } from "./engine/nativeAndroidBridge";
 import { renderLiveCaptionOverlay } from "./overlay";
 import { initPwaSupport, type PwaController } from "./pwa";
 import { MicrophoneRecorder } from "./recorder";
@@ -134,6 +140,7 @@ class BayanVideoStudio {
   private selectedSegmentId: number | null = null;
   private editingSegmentId: number | null = null;
   private selectedFile: File | null = null;
+  private selectedNativeMedia: NativePickedMedia | null = null;
   private preuploadObjectUrl: string | null = null;
   private pendingDeleteJobId: string | null = null;
 
@@ -171,6 +178,9 @@ class BayanVideoStudio {
   private pwaInstallBtn = byId<HTMLButtonElement>("pwa-install-btn");
   private settingsInstallPwaBtn = byId<HTMLButtonElement>("settings-install-pwa-btn");
   private offlineToggleBtn = byId<HTMLButtonElement>("offline-toggle-btn");
+  private aiModePicker = byId<HTMLDivElement>("ai-engine-mode-picker");
+  private cloudConsentBox = byId<HTMLDivElement>("cloud-consent-box");
+  private cloudConsentCheckbox = byId<HTMLInputElement>("cloud-consent-checkbox");
   private deviceTierPicker = byId<HTMLDivElement>("device-tier-picker");
   private deviceCompatBanner = byId<HTMLDivElement>("device-compat-banner");
   private offlinePillShell = byId<HTMLSpanElement>("offline-pill-shell");
@@ -513,6 +523,32 @@ class BayanVideoStudio {
       );
     });
 
+    this.cloudConsentCheckbox.checked = hasCloudAiConsent();
+    this.cloudConsentCheckbox.addEventListener("change", () => {
+      setCloudAiConsent(this.cloudConsentCheckbox.checked);
+      this.syncSubmitButtonState();
+    });
+
+    this.aiModePicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextMode = btn.dataset.aiMode as AiExecutionMode | undefined;
+        if (!nextMode) return;
+        const caps = await getDeviceCapabilitiesSnapshot();
+        if (nextMode === "local_ai" && caps.isLowRamDevice) {
+          this.showToast(
+            "Warning: Local ONNX models require 1.1–2.9 GB RAM and may crash 3–6 GB phones. Cloud AI is strongly recommended on mobile.",
+          );
+        }
+        await setAiExecutionMode(nextMode);
+        await this.loadHealth();
+        this.showToast(
+          nextMode === "cloud_ai"
+            ? "Switched to Mobile-First Cloud AI (0 MB device model RAM · Zero Data Retention)"
+            : "Switched to Desktop Local AI (On-Device ONNX)",
+        );
+      });
+    });
+
     this.deviceTierPicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tier = btn.dataset.tier as DeviceTier | undefined;
@@ -537,12 +573,31 @@ class BayanVideoStudio {
       this.showToast("You are offline — cached app shell & downloaded AI models continue working locally.");
     });
 
-    // Upload dropzone + pre-upload video preview
-    this.dropzone.addEventListener("click", () => this.fileInput.click());
+    // Upload dropzone + pre-upload video preview (uses native Android Photo Picker when inside APK!)
+    const openPicker = async () => {
+      if (isNativeAndroidMediaAvailable()) {
+        try {
+          const picked = await nativePickMediaFile();
+          if (picked) {
+            this.selectNativeMedia(picked);
+            return;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!/cancel/i.test(msg)) {
+            this.showToast(`Native picker notice: ${msg}`);
+          } else {
+            return;
+          }
+        }
+      }
+      this.fileInput.click();
+    };
+    this.dropzone.addEventListener("click", () => void openPicker());
     this.dropzone.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        this.fileInput.click();
+        void openPicker();
       }
     });
     this.dropzone.addEventListener("dragover", (e) => {
@@ -848,11 +903,57 @@ class BayanVideoStudio {
     });
   }
 
+  private syncSubmitButtonState(): void {
+    const hasMedia = Boolean(this.selectedFile || this.selectedNativeMedia);
+    const needsConsent =
+      getActiveRuntimeMode() === "browser" &&
+      this.health?.ai_mode === "cloud_ai" &&
+      !this.cloudConsentCheckbox.checked;
+    this.submitBtn.disabled = !hasMedia || needsConsent;
+  }
+
+  private selectNativeMedia(media: NativePickedMedia): void {
+    this.selectedFile = null;
+    this.selectedNativeMedia = media;
+    this.dropzoneFilename.textContent = `${media.filename} (${formatBytes(media.sizeBytes)})`;
+    this.formError.hidden = true;
+    this.syncSubmitButtonState();
+
+    if (this.preuploadObjectUrl) {
+      URL.revokeObjectURL(this.preuploadObjectUrl);
+      this.preuploadObjectUrl = null;
+    }
+
+    this.preuploadPreviewCard.hidden = false;
+    this.preuploadMeta.replaceChildren();
+    const badges = [
+      `Size: ${formatBytes(media.sizeBytes)}`,
+      media.width && media.height ? `${media.width}×${media.height}` : "",
+      media.durationSec ? `Duration: ${formatTimeShort(media.durationSec)}` : "",
+      "Native Streaming URI (0 MB WebView Copy)",
+    ].filter(Boolean);
+    for (const label of badges) {
+      const sp = document.createElement("span");
+      sp.className = "mono-badge";
+      sp.textContent = label;
+      this.preuploadMeta.appendChild(sp);
+    }
+
+    if (media.previewUrl && media.mimeType.startsWith("video/")) {
+      this.preuploadVideo.hidden = false;
+      this.preuploadVideo.src = media.previewUrl;
+    } else {
+      this.preuploadVideo.hidden = true;
+      this.preuploadVideo.removeAttribute("src");
+    }
+  }
+
   private selectFile(file: File): void {
+    this.selectedNativeMedia = null;
     this.selectedFile = file;
     this.dropzoneFilename.textContent = `${file.name} (${formatBytes(file.size)})`;
-    this.submitBtn.disabled = false;
     this.formError.hidden = true;
+    this.syncSubmitButtonState();
 
     if (this.preuploadObjectUrl) {
       URL.revokeObjectURL(this.preuploadObjectUrl);
@@ -901,28 +1002,69 @@ class BayanVideoStudio {
 
       if (mode === "browser") {
         const caps = await getDeviceCapabilitiesSnapshot();
+        const activeAiMode = await getAiExecutionMode();
         const activeTier = await getDeviceTier();
+        const nativeMem = h.native_android_media ? await nativeGetDeviceMemoryInfo() : null;
+
+        this.aiModePicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.aiMode === activeAiMode);
+        });
         this.deviceTierPicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((b) => {
           b.classList.toggle("active", b.dataset.tier === activeTier);
         });
-        const accelLabel = caps.hasWebGpu ? "WebGPU + WebCodecs" : "WASM CPU + WebCodecs";
-        this.healthPill.textContent = `ON-DEVICE AI · ${accelLabel}`;
-        this.healthPill.className = "status-pill ok";
-        this.computeAccelPill.textContent = caps.hasWebGpu
-          ? "Hardware Accel: WebGPU Active"
-          : "Compute Engine: WASM CPU Fallback";
-        this.computeAccelPill.className = `accel-pill ${caps.hasWebGpu ? "webgpu" : "wasm"}`;
-        this.mobileEngineBadge.textContent = caps.hasWebGpu ? "WebGPU" : "WASM";
-        this.expEncoderBadge.textContent = caps.hasWebCodecs
-          ? "On-Device WebCodecs H.264 + AAC"
-          : "On-Device MediaRecorder Fallback";
+        this.deviceTierPicker.hidden = activeAiMode === "cloud_ai";
+
+        if (activeAiMode === "cloud_ai") {
+          const gwOk = h.cloud_gateway_status !== "unreachable";
+          const quotaText =
+            typeof h.cloud_quota_pct === "number" ? ` · Free quota ${h.cloud_quota_pct}% used` : "";
+          this.healthPill.textContent = gwOk
+            ? `CLOUD AI READY · 0 MB Device RAM${quotaText}`
+            : "CLOUD AI OFFLINE · Check Internet";
+          this.healthPill.className = `status-pill ${gwOk ? "ok" : "err"}`;
+          this.computeAccelPill.textContent = h.native_android_media
+            ? `Cloud AI + Native Android Media3 (${nativeMem?.totalRamMb ? `${Math.round(nativeMem.totalRamMb / 1024)} GB RAM` : "Hardware"})`
+            : "Cloud AI (Whisper Large v3 Turbo · 0 MB Model RAM)";
+          this.computeAccelPill.className = "accel-pill webgpu";
+          this.mobileEngineBadge.textContent = h.native_android_media ? "CLOUD·HW" : "CLOUD AI";
+          this.cloudConsentBox.hidden = false;
+        } else {
+          const accelLabel = caps.hasWebGpu ? "WebGPU + WebCodecs" : "WASM CPU + WebCodecs";
+          this.healthPill.textContent = `DESKTOP LOCAL AI · ${accelLabel}`;
+          this.healthPill.className = "status-pill ok";
+          this.computeAccelPill.textContent = caps.hasWebGpu
+            ? "Hardware Accel: WebGPU Active"
+            : "Compute Engine: WASM CPU Fallback";
+          this.computeAccelPill.className = `accel-pill ${caps.hasWebGpu ? "webgpu" : "wasm"}`;
+          this.mobileEngineBadge.textContent = caps.hasWebGpu ? "WebGPU" : "WASM";
+          this.cloudConsentBox.hidden = true;
+        }
+
+        if (h.native_android_media) {
+          this.expEncoderBadge.textContent = nativeMem?.hardwareAvcEncoder
+            ? `Native Android Media3 Hardware (${nativeMem.hardwareAvcEncoder})`
+            : "Native Android Media3 Transformer (Streaming)";
+          if (nativeMem?.isLowRamTier) {
+            this.expResolution.value = "720p";
+          }
+        } else {
+          this.expEncoderBadge.textContent = caps.hasWebCodecs
+            ? "On-Device WebCodecs H.264 + AAC"
+            : "On-Device MediaRecorder Fallback";
+          if (caps.isLowRamDevice) {
+            this.expResolution.value = "720p";
+          }
+        }
+
         if (caps.warnings.length > 0) {
           this.deviceCompatBanner.hidden = false;
-          this.deviceCompatBanner.textContent = `Device notice: ${caps.warnings.join(" • ")}`;
+          this.deviceCompatBanner.textContent = `Device optimization: ${caps.warnings.join(" • ")}`;
         } else {
           this.deviceCompatBanner.hidden = true;
         }
+        this.syncSubmitButtonState();
       } else {
+        this.cloudConsentBox.hidden = true;
         this.deviceCompatBanner.hidden = true;
         const qsv = Boolean(h.available_encoders.h264_qsv);
         const ok = h.ffmpeg_available && h.ffprobe_available;
@@ -943,7 +1085,9 @@ class BayanVideoStudio {
       this.exportDirCaption.textContent = `Rendered MP4 destination: ${h.default_export_dir}`;
       this.exportDirInput.value = h.default_export_dir;
       this.dropzoneHint.textContent =
-        `MP4, MOV, MKV, WebM, WAV, MP3, M4A — processed 100% on your device`;
+        h.ai_mode === "cloud_ai"
+          ? "MP4, MOV, MKV, WebM, WAV, MP3, M4A — original video stays on your device; only compact audio chunks go to Cloud AI"
+          : "MP4, MOV, MKV, WebM, WAV, MP3, M4A — processed locally on your device";
 
       this.renderOfflineToggle(h.offline_mode);
       this.updateModelCountsAndSelects();
@@ -1073,6 +1217,17 @@ class BayanVideoStudio {
     this.providerNote.textContent = asrModel
       ? `${asrModel.arabic_quality} · ${asrModel.state === "ready" ? `Cached offline (${asrModel.disk_mb} MB)` : `One-time ${asrModel.size_mb} MB download`}`
       : "";
+
+    if (getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai") {
+      this.firstRunDownloadNotice.className = "download-notice cached";
+      const quotaInfo =
+        typeof this.health.cloud_quota_pct === "number"
+          ? ` Free daily shared quota: ${this.health.cloud_quota_pct}% used (resets 00:00 UTC).`
+          : "";
+      this.firstRunDownloadNotice.textContent =
+        `Instant Cloud AI active — 0 MB local model download required! Uses Whisper Large v3 Turbo + contextual dialect translation with Zero Data Retention.${quotaInfo}`;
+      return;
+    }
 
     // Show transparent pre-download notice so first-time users know exact download size before clicking Generate
     const srcNorm = (this.sourceLangSelect.value || "auto").toLowerCase();
@@ -1204,16 +1359,25 @@ class BayanVideoStudio {
   }
 
   private async handleCreateProject(): Promise<void> {
-    if (!this.selectedFile) return;
+    if (!this.selectedFile && !this.selectedNativeMedia) return;
+    const isCloudMode = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
+    if (isCloudMode && !this.cloudConsentCheckbox.checked) {
+      this.formError.textContent = "Please check the Cloud AI Privacy Consent box before processing.";
+      this.formError.hidden = false;
+      return;
+    }
     this.formError.hidden = true;
     this.submitBtn.disabled = true;
-    this.submitBtn.textContent = "Uploading video & starting local AI...";
+    this.submitBtn.textContent = isCloudMode
+      ? "Preparing audio & starting Cloud AI..."
+      : "Preparing video & starting local AI...";
 
     try {
       const created = await createJob({
         file: this.selectedFile,
-        asrProvider: this.asrProviderSelect.value || "local_whisper",
-        translationProvider: this.translationProvSelect.value,
+        nativeMedia: this.selectedNativeMedia,
+        asrProvider: isCloudMode ? "cloud_whisper" : (this.asrProviderSelect.value || "local_whisper"),
+        translationProvider: isCloudMode ? "cloud_contextual" : this.translationProvSelect.value,
         translationModel: this.translationModelSelect.value || "nllb-200-600m-int8",
         sourceLanguage: this.sourceLangSelect.value,
         targetLanguage: this.targetLangSelect.value,
@@ -1224,19 +1388,24 @@ class BayanVideoStudio {
       });
 
       this.selectedFile = null;
+      this.selectedNativeMedia = null;
       this.fileInput.value = "";
       this.dropzoneFilename.textContent = "Drop a video here (MP4, MOV, MKV, WebM), or click to browse";
       this.preuploadPreviewCard.hidden = true;
 
       await this.refreshProjects();
       await this.openProjectInEditor(created.id);
-      this.showToast(`Generating synchronized captions locally for ${created.filename}`);
+      this.showToast(
+        isCloudMode
+          ? `Generating timed subtitles via Cloud AI for ${created.filename}`
+          : `Generating synchronized captions locally for ${created.filename}`,
+      );
     } catch (err) {
       this.formError.textContent = err instanceof Error ? err.message : "Upload failed.";
       this.formError.hidden = false;
     } finally {
       this.submitBtn.textContent = "Generate Captions & Open Editor";
-      this.submitBtn.disabled = !this.selectedFile;
+      this.syncSubmitButtonState();
     }
   }
 
