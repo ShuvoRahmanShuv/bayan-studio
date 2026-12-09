@@ -43,6 +43,7 @@ const AZURE_LOCALE_MAP: Record<string, string> = {
 };
 
 let azureCooldownUntilMs = 0;
+let azureInFlightCount = 0; // F0 Free tier enforces strictly 1 concurrent real-time request!
 
 export function mapToAzureLocale(sourceLang: string): string {
   const key = (sourceLang || "ar").toLowerCase().trim();
@@ -56,7 +57,7 @@ export function getAzureSpeechHealth(
   azureMonthlyAudioSecUsed: number,
   azureMonthlyBudgetSec = AZURE_MONTHLY_FREE_GUARD_SEC,
 ): ProviderHealthSnapshot {
-  const configured = Boolean(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION);
+  const configured = Boolean(env.AZURE_SPEECH_KEY?.trim() && env.AZURE_SPEECH_REGION?.trim());
   const inCooldown = azureCooldownUntilMs > Date.now();
   const exhausted = azureMonthlyAudioSecUsed >= azureMonthlyBudgetSec;
 
@@ -104,11 +105,12 @@ export function isAzureSpeechEligible(
   byokKey?: string,
   byokRegion?: string,
 ): boolean {
-  const key = byokKey || env.AZURE_SPEECH_KEY;
-  const region = byokRegion || env.AZURE_SPEECH_REGION;
+  const key = (byokKey || env.AZURE_SPEECH_KEY || "").trim();
+  const region = (byokRegion || env.AZURE_SPEECH_REGION || "").trim();
   if (!key || !region) return false;
   if (!byokKey && azureMonthlyAudioSecUsed >= AZURE_MONTHLY_FREE_GUARD_SEC) return false;
   if (!byokKey && Date.now() < azureCooldownUntilMs) return false;
+  if (!byokKey && azureInFlightCount >= 1) return false; // Enforce Azure F0 1-concurrent-request limit
   if (req.audioBytes.byteLength > MAX_AZURE_REST_BYTES) return false;
   if (req.declaredDurationSec > 60) return false;
   // Azure short-audio REST requires PCM WAV or OGG/OPUS (reject M4A/MP3 without transcode)
@@ -125,8 +127,8 @@ export async function runAzureSpeechF0Asr(
   byokKey?: string,
   byokRegion?: string,
 ): Promise<AsrResult> {
-  const key = byokKey || env.AZURE_SPEECH_KEY;
-  const region = (byokRegion || env.AZURE_SPEECH_REGION || "").replace(/[^a-z0-9-]/gi, "");
+  const key = (byokKey || env.AZURE_SPEECH_KEY || "").trim();
+  const region = (byokRegion || env.AZURE_SPEECH_REGION || "").trim().replace(/[^a-z0-9-]/gi, "");
   if (!key || !region) throw new Error("AZURE_SPEECH_UNCONFIGURED");
 
   const t0 = Date.now();
@@ -137,6 +139,7 @@ export async function runAzureSpeechF0Asr(
   const url = `https://${region}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=${encodeURIComponent(locale)}&format=detailed`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);
+  if (!byokKey) azureInFlightCount++;
   try {
     const bodyBytes = new Uint8Array(req.audioBytes.byteLength);
     bodyBytes.set(req.audioBytes);
@@ -152,11 +155,15 @@ export async function runAzureSpeechF0Asr(
     });
 
     if (!resp.ok) {
-      if (resp.status === 429 && !byokKey) {
-        const waitSec = Number(resp.headers.get("retry-after") || "120") || 120;
-        azureCooldownUntilMs = Date.now() + Math.min(3600, waitSec) * 1000;
-      } else if (resp.status >= 500 && !byokKey) {
-        azureCooldownUntilMs = Date.now() + 30_000;
+      if (!byokKey) {
+        if (resp.status === 401 || resp.status === 403) {
+          azureCooldownUntilMs = Date.now() + 600_000;
+        } else if (resp.status === 429) {
+          const waitSec = Number(resp.headers.get("retry-after") || "120") || 120;
+          azureCooldownUntilMs = Date.now() + Math.min(3600, waitSec) * 1000;
+        } else if (resp.status >= 500) {
+          azureCooldownUntilMs = Date.now() + 30_000;
+        }
       }
       const errTxt = await resp.text().catch(() => "");
       throw new Error(`AZURE_F0_${resp.status}: ${errTxt.slice(0, 180)}`);
@@ -210,6 +217,7 @@ export async function runAzureSpeechF0Asr(
       byokUsed: Boolean(byokKey),
     };
   } finally {
+    if (!byokKey) azureInFlightCount = Math.max(0, azureInFlightCount - 1);
     clearTimeout(timer);
   }
 }

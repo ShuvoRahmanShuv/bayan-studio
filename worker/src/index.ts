@@ -99,7 +99,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "6.1.0",
+    "X-Bayan-Api-Version": "6.2.0",
   };
 }
 
@@ -151,7 +151,7 @@ export default {
       return jsonResponse({ code: "FORBIDDEN_ORIGIN", message: "Origin not permitted." }, 403, origin);
     }
 
-    const apiVersion = env.API_VERSION || "6.1.0";
+    const apiVersion = env.API_VERSION || "6.2.0";
     const dailyBudget = Number(env.DAILY_NEURON_BUDGET || "9200");
     const groqDailySecBudget = Number(env.GROQ_DAILY_AUDIO_SEC_BUDGET || "26000");
     const azureMonthlySecBudget = Number(env.AZURE_MONTHLY_AUDIO_SEC_BUDGET || "16500");
@@ -286,6 +286,7 @@ export default {
             },
           ],
           excluded_providers: [
+            { id: "azure_ai_foundry_payg", reason: "Serverless Foundry model deployments are Pay-As-You-Go and require an explicit resource endpoint + model deployment + verified free non-billed allowance; disabled for public production under strict $0 policy." },
             { id: "deepl_api_free", reason: "Retired for new accounts (replaced by one-time non-resetting 1M char Developer credit)." },
             { id: "huggingface_zerogpu", reason: "Very small free daily GPU quota (5 min/day Spaces) — unsuitable as public backend." },
             { id: "nvidia_nim_free", reason: "Developer prototype license forbids public end-user production inference." },
@@ -447,6 +448,9 @@ export default {
       let effectiveJobId = jobId;
       let allowGeminiConsent = geminiConsentHeader;
       let allowOpenRouterConsent = openRouterConsentHeader;
+      let groqModelOverride: "whisper-large-v3-turbo" | "whisper-large-v3" | undefined;
+      let groqDirectTranslate = false;
+      let preferredAsrProvider: "groq" | "cloudflare" | "azure" | "gemini" | undefined;
 
       const ctype = (request.headers.get("Content-Type") || "").toLowerCase();
       try {
@@ -472,6 +476,17 @@ export default {
           }
           if (String(form.get("allow_openrouter_free_consent") || "").toLowerCase() === "true") {
             allowOpenRouterConsent = true;
+          }
+          const rawGroqModel = String(form.get("groq_model") || "").trim();
+          if (rawGroqModel === "whisper-large-v3" || rawGroqModel === "whisper-large-v3-turbo") {
+            groqModelOverride = rawGroqModel;
+          }
+          if (String(form.get("groq_task") || "").trim().toLowerCase() === "translate") {
+            groqDirectTranslate = true;
+          }
+          const rawPrefAsr = String(form.get("preferred_provider") || "").trim().toLowerCase();
+          if (rawPrefAsr === "groq" || rawPrefAsr === "cloudflare" || rawPrefAsr === "azure" || rawPrefAsr === "gemini") {
+            preferredAsrProvider = rawPrefAsr;
           }
           const rawGloss = form.get("glossary_json");
           if (typeof rawGloss === "string" && rawGloss.trim()) {
@@ -592,6 +607,9 @@ export default {
             whisperLang,
             declaredDurationSec,
             allowGeminiFreeTierConsent: allowGeminiConsent,
+            groqModelOverride,
+            groqDirectTranslate,
+            preferredAsrProvider,
           },
           qCtx,
           byok,
@@ -620,6 +638,7 @@ export default {
           {
             code: isAuth && userSuppliedByok ? "BYOK_AUTH_FAILED" : isQuota ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE",
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
+            diagnostic_code: msg.split(":")[0].slice(0, 48),
             message:
               isAuth && userSuppliedByok
                 ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
@@ -639,6 +658,7 @@ export default {
       const cleanSegs = splitLongSegmentsByWords(asr.segments, offsetSec);
       const effectiveSource = sourceLang !== "auto" ? sourceLang : asr.detectedLanguage;
       const needsTranslation =
+        !(groqDirectTranslate && asr.provider === "groq_speech_api") &&
         targetLang !== "none" &&
         effectiveSource.slice(0, 2) !== targetLang.slice(0, 2) &&
         cleanSegs.length > 0;
@@ -751,6 +771,7 @@ export default {
         detected_language: asr.detectedLanguage,
         duration_sec: Number(actualDur.toFixed(2)),
         latency_ms: totalLatencyMs,
+        rate_limit_headers: asr.rateLimitHeaders,
         segments: outputSegments,
         privacy_applied: {
           audio_provider: asr.provider,
@@ -795,6 +816,7 @@ export default {
         glossary?: GlossaryEntry[];
         allow_gemini_free_tier_consent?: boolean;
         allow_openrouter_free_consent?: boolean;
+        preferred_provider?: "groq" | "cloudflare" | "gemini" | "openrouter";
       };
       try {
         body = (await request.json()) as typeof body;
@@ -821,6 +843,7 @@ export default {
             allowOpenRouterFreeConsent:
               body.allow_openrouter_free_consent === true ||
               request.headers.get("X-Bayan-OpenRouter-Consent") === "true",
+            preferredMtProvider: body.preferred_provider,
           },
           qCtx,
           byok,

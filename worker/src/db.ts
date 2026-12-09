@@ -145,7 +145,8 @@ export async function recordProviderUsage(
     const next = Math.round(((memAzureMonthlyAudioSec.get(utcMonth) ?? 0) + audioSeconds) * 100) / 100;
     memAzureMonthlyAudioSec.set(utcMonth, next);
   }
-  if (provider === "openrouter_free_text" && !isError) {
+  if (provider === "openrouter_free_text") {
+    // OpenRouter counts both successful and failed requests toward its 50 req/day free cap
     memOpenRouterDailyReqs.set(utcDate, (memOpenRouterDailyReqs.get(utcDate) ?? 0) + 1);
   }
 

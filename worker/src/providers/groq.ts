@@ -13,6 +13,7 @@ import {
   type AsrResult,
   type Env,
   type ProviderHealthSnapshot,
+  type RateLimitSnapshot,
   type SpeechTranslateRequest,
   type TextTranslateRequest,
   type TextTranslateResult,
@@ -37,6 +38,18 @@ function parseRetryAfterSec(headers: Headers): number {
   return 60;
 }
 
+function extractRateLimitSnapshot(headers: Headers): RateLimitSnapshot {
+  return {
+    limit_requests: headers.get("x-ratelimit-limit-requests"),
+    remaining_requests: headers.get("x-ratelimit-remaining-requests"),
+    reset_requests: headers.get("x-ratelimit-reset-requests"),
+    limit_tokens: headers.get("x-ratelimit-limit-tokens"),
+    remaining_tokens: headers.get("x-ratelimit-remaining-tokens"),
+    limit_audio_seconds: headers.get("x-ratelimit-limit-audio-seconds"),
+    remaining_audio_seconds: headers.get("x-ratelimit-remaining-audio-seconds"),
+  };
+}
+
 function inspectGroqRateHeaders(headers: Headers): number | null {
   const remReq = headers.get("x-ratelimit-remaining-requests");
   if (remReq !== null) {
@@ -53,7 +66,7 @@ function inspectGroqRateHeaders(headers: Headers): number | null {
 }
 
 export function getGroqHealth(env: Env, groqAudioSecUsed: number, groqAudioSecBudget: number): ProviderHealthSnapshot {
-  const configured = Boolean(env.GROQ_API_KEY);
+  const configured = Boolean(env.GROQ_API_KEY?.trim());
   const now = Date.now();
   const inCooldown = groqCooldownUntilMs > now;
   const exhausted = groqAudioSecUsed >= groqAudioSecBudget;
@@ -79,7 +92,7 @@ export function getGroqHealth(env: Env, groqAudioSecUsed: number, groqAudioSecBu
     models: {
       asr: ["whisper-large-v3-turbo", "whisper-large-v3"],
       speech_translation: ["whisper-large-v3"],
-      text_translation: ["llama-3.3-70b-versatile"],
+      text_translation: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
     },
     privacy: {
       zero_data_retention: true, // when ZDR enabled in GroqConsole Data Controls; no model training contractually
@@ -102,7 +115,7 @@ export function isGroqEligible(
   groqAudioSecBudget: number,
   byokKey?: string,
 ): boolean {
-  const key = byokKey || env.GROQ_API_KEY;
+  const key = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!key) return false;
   if (byteLength > MAX_GROQ_FREE_BYTES) return false;
   if (!byokKey && groqAudioSecUsed >= groqAudioSecBudget) return false;
@@ -116,7 +129,7 @@ export async function runGroqAsr(
   model: "whisper-large-v3-turbo" | "whisper-large-v3" = "whisper-large-v3-turbo",
   byokKey?: string,
 ): Promise<AsrResult> {
-  const apiKey = byokKey || env.GROQ_API_KEY;
+  const apiKey = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
 
@@ -142,9 +155,12 @@ export async function runGroqAsr(
     });
 
     const rem = byokKey ? null : inspectGroqRateHeaders(resp.headers);
+    const rlSnap = extractRateLimitSnapshot(resp.headers);
     if (!resp.ok) {
       if (!byokKey) {
-        if (resp.status === 429) {
+        if (resp.status === 401 || resp.status === 403) {
+          groqCooldownUntilMs = Date.now() + 600_000;
+        } else if (resp.status === 429) {
           const waitSec = parseRetryAfterSec(resp.headers);
           groqCooldownUntilMs = Date.now() + waitSec * 1000;
         } else if (resp.status >= 500) {
@@ -203,6 +219,7 @@ export async function runGroqAsr(
       latencyMs: Date.now() - t0,
       estNeurons: 0,
       rateLimitRemaining: rem,
+      rateLimitHeaders: rlSnap,
       byokUsed: Boolean(byokKey),
     };
   } finally {
@@ -219,7 +236,7 @@ export async function runGroqDirectSpeechToEnglish(
   req: SpeechTranslateRequest,
   byokKey?: string,
 ): Promise<AsrResult> {
-  const apiKey = byokKey || env.GROQ_API_KEY;
+  const apiKey = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
 
@@ -241,9 +258,14 @@ export async function runGroqDirectSpeechToEnglish(
       signal: ctrl.signal,
     });
     const rem = byokKey ? null : inspectGroqRateHeaders(resp.headers);
+    const rlSnap = extractRateLimitSnapshot(resp.headers);
     if (!resp.ok) {
-      if (!byokKey && resp.status === 429) {
-        groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
+      if (!byokKey) {
+        if (resp.status === 401 || resp.status === 403) {
+          groqCooldownUntilMs = Date.now() + 600_000;
+        } else if (resp.status === 429) {
+          groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
+        }
       }
       throw new Error(`GROQ_TRANSLATE_${resp.status}`);
     }
@@ -272,6 +294,7 @@ export async function runGroqDirectSpeechToEnglish(
       latencyMs: Date.now() - t0,
       estNeurons: 0,
       rateLimitRemaining: rem,
+      rateLimitHeaders: rlSnap,
       byokUsed: Boolean(byokKey),
     };
   } finally {
@@ -284,10 +307,11 @@ export async function runGroqContextualTranslation(
   req: TextTranslateRequest,
   byokKey?: string,
 ): Promise<TextTranslateResult> {
-  const apiKey = byokKey || env.GROQ_API_KEY;
+  const apiKey = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
-  const model = "llama-3.3-70b-versatile";
+  const candidates = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+  let usedModel = candidates[0];
   const resultMap = new Map<number, string>();
   const batchSize = 18;
 
@@ -296,31 +320,43 @@ export async function runGroqContextualTranslation(
     const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, req.targetLanguage, req.glossary);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
 
-    const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: Math.min(2048, Math.max(256, batch.length * 90)),
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPayload },
-        ],
-      }),
-    });
+    let content = "";
+    let lastErr: Error | null = null;
+    for (const model of candidates) {
+      const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          max_tokens: Math.min(2048, Math.max(256, batch.length * 90)),
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPayload },
+          ],
+        }),
+      });
 
-    if (!byokKey) inspectGroqRateHeaders(resp.headers);
-    if (!resp.ok) {
-      if (!byokKey && resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
-      throw new Error(`GROQ_MT_${resp.status}`);
+      if (!byokKey) inspectGroqRateHeaders(resp.headers);
+      if (!resp.ok) {
+        if (!byokKey && resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
+        lastErr = new Error(`GROQ_MT_${resp.status}`);
+        continue;
+      }
+
+      const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      content = (data?.choices?.[0]?.message?.content || "").trim();
+      usedModel = model;
+      if (content) {
+        lastErr = null;
+        break;
+      }
     }
+    if (lastErr && !content) throw lastErr;
 
-    const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = (data?.choices?.[0]?.message?.content || "").trim();
     const parsed = extractJsonArray(content);
     if (parsed) {
       for (const item of parsed) {
@@ -339,7 +375,7 @@ export async function runGroqContextualTranslation(
 
   return {
     provider: "groq_speech_api",
-    modelUsed: model,
+    modelUsed: usedModel,
     translations: resultMap,
     latencyMs: Date.now() - t0,
     estNeurons: 0,

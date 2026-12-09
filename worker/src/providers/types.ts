@@ -83,6 +83,16 @@ export interface GlossaryEntry {
   target_term: string;
 }
 
+export interface RateLimitSnapshot {
+  limit_requests?: string | null;
+  remaining_requests?: string | null;
+  reset_requests?: string | null;
+  limit_tokens?: string | null;
+  remaining_tokens?: string | null;
+  limit_audio_seconds?: string | null;
+  remaining_audio_seconds?: string | null;
+}
+
 export interface AsrRequest {
   audioBytes: Uint8Array;
   filename: string;
@@ -91,6 +101,9 @@ export interface AsrRequest {
   whisperLang?: string;
   declaredDurationSec: number;
   allowGeminiFreeTierConsent?: boolean;
+  groqModelOverride?: "whisper-large-v3-turbo" | "whisper-large-v3";
+  groqDirectTranslate?: boolean;
+  preferredAsrProvider?: "groq" | "cloudflare" | "azure" | "gemini";
 }
 
 export interface AsrResult {
@@ -102,6 +115,7 @@ export interface AsrResult {
   latencyMs: number;
   estNeurons: number;
   rateLimitRemaining?: number | null;
+  rateLimitHeaders?: RateLimitSnapshot;
   byokUsed?: boolean;
 }
 
@@ -119,6 +133,7 @@ export interface TextTranslateRequest {
   glossary: GlossaryEntry[];
   allowGeminiFreeTierConsent?: boolean;
   allowOpenRouterFreeConsent?: boolean;
+  preferredMtProvider?: "groq" | "cloudflare" | "gemini" | "openrouter";
 }
 
 export interface TextTranslateResult {
@@ -177,6 +192,7 @@ export interface TranscribeChunkResponse {
   detected_language: string;
   duration_sec: number;
   latency_ms: number;
+  rate_limit_headers?: RateLimitSnapshot;
   segments: OutputSegment[];
   privacy_applied: {
     audio_provider: ProviderId;
