@@ -1,7 +1,7 @@
 {
   "name": "bayan-studio-desktop",
-  "version": "6.1.0",
-  "description": "Bayan Studio v6.1 — Hybrid Cloud AI & Offline Local Video Captioning, Translation & MP4 Export Studio",
+  "version": "6.2.0",
+  "description": "Bayan Studio v6.2 — Hybrid Cloud AI & Offline Local Video Captioning, Translation & MP4 Export Studio",
   "author": "Shuvo Rahman (Bayan Studio)",
   "license": "MIT",
   "main": "main.cjs",
