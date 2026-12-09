@@ -1015,16 +1015,29 @@ class BayanVideoStudio {
         this.deviceTierPicker.hidden = activeAiMode === "cloud_ai";
 
         if (activeAiMode === "cloud_ai") {
-          const gwOk = h.cloud_gateway_status !== "unreachable";
+          const gwStatus = h.cloud_user_status || (h.cloud_gateway_status === "unreachable" ? "temporary_provider_unavailable" : "cloud_ai_ready");
           const quotaText =
             typeof h.cloud_quota_pct === "number" ? ` · Free quota ${h.cloud_quota_pct}% used` : "";
-          this.healthPill.textContent = gwOk
-            ? `CLOUD AI READY · 0 MB Device RAM${quotaText}`
-            : "CLOUD AI OFFLINE · Check Internet";
-          this.healthPill.className = `status-pill ${gwOk ? "ok" : "err"}`;
+          const desktopFallbackHint = !caps.isLowRamDevice ? " · Local desktop fallback available" : "";
+
+          if (gwStatus === "daily_free_capacity_exhausted") {
+            this.healthPill.textContent = `DAILY FREE CAPACITY EXHAUSTED · Retry later${desktopFallbackHint}`;
+            this.healthPill.className = "status-pill err";
+          } else if (gwStatus === "temporary_provider_unavailable" || gwStatus === "retry_later") {
+            this.healthPill.textContent = `TEMPORARY PROVIDER UNAVAILABLE · Retry later${desktopFallbackHint}`;
+            this.healthPill.className = "status-pill err";
+          } else if (gwStatus === "alternative_provider_active") {
+            this.healthPill.textContent = `ALTERNATIVE PROVIDER ACTIVE · 0 MB RAM${quotaText}`;
+            this.healthPill.className = "status-pill ok";
+          } else {
+            this.healthPill.textContent = `CLOUD AI READY · 0 MB Device RAM${quotaText}`;
+            this.healthPill.className = "status-pill ok";
+          }
           this.computeAccelPill.textContent = h.native_android_media
             ? `Cloud AI + Native Android Media3 (${nativeMem?.totalRamMb ? `${Math.round(nativeMem.totalRamMb / 1024)} GB RAM` : "Hardware"})`
-            : "Cloud AI (Whisper Large v3 Turbo · 0 MB Model RAM)";
+            : h.cloud_database_connected
+              ? "Cloud AI Ready · D1 Sync Active (0 MB Model RAM)"
+              : "Cloud AI (Whisper Large v3 Turbo · 0 MB Model RAM)";
           this.computeAccelPill.className = "accel-pill webgpu";
           this.mobileEngineBadge.textContent = h.native_android_media ? "CLOUD·HW" : "CLOUD AI";
           this.cloudConsentBox.hidden = false;

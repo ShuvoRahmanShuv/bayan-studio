@@ -1,6 +1,6 @@
 {
   "name": "bayan-studio-api",
-  "version": "5.2.0",
+  "version": "6.0.0",
   "private": true,
   "description": "Bayan Studio v5.2 Cloudflare Worker Cloud AI Gateway (Zero Data Retention, $0 Free Tier)",
   "scripts": {

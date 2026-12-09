@@ -7,15 +7,25 @@ workers_dev = true
 binding = "AI"
 
 [vars]
+API_VERSION = "6.0.0"
 DAILY_NEURON_BUDGET = "9200"
+GROQ_DAILY_AUDIO_SEC_BUDGET = "26000"
 MAX_CHUNK_BYTES = "4194304"
 MAX_CHUNK_DURATION_SEC = "95"
+MAX_JOB_DURATION_SEC = "660"
 MAX_SESSION_CHUNKS_PER_DAY = "40"
 MAX_IP_CHUNKS_PER_HOUR = "60"
 PRIMARY_ASR_MODEL = "@cf/openai/whisper-large-v3-turbo"
+FALLBACK_ASR_MODEL = "@cf/openai/whisper"
 PRIMARY_MT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 FALLBACK_MT_MODEL = "@cf/meta/m2m100-1.2b"
 
 [[kv_namespaces]]
 binding = "QUOTA_KV"
 id = "34cb264d83014f4b985b4d1896459a12"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bayan-studio-db"
+database_id = "6e1d860e-20ef-4376-81b7-d05528acaadd"
+migrations_dir = "migrations"

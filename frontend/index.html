@@ -790,52 +790,54 @@
               <p class="section-kicker">Transparent Privacy &amp; Hybrid Architecture</p>
               <h2 class="section-title" style="text-align: start">Your videos stay on your device. Zero-retention Cloud AI on phones.</h2>
               <p class="section-desc" style="text-align: start; margin-bottom: 1.5rem">
-                Bayan Studio v5.2 runs lightweight Cloud AI on 3 GB–6 GB Android phones and mobile browsers so you never
-                download gigabyte AI weights—while keeping video decoding, editing, and MP4 rendering 100% on-device.
+                Bayan Studio v6 runs a complete zero-cost full-stack architecture (Cloudflare Pages, Workers, D1, and a
+                modular multi-provider Cloud AI router) so 3 GB–6 GB phones transcribe fast with 0 MB AI RAM while
+                keeping video decoding, editing, and MP4 rendering 100% on your device.
               </p>
               <ul class="privacy-checklist">
-                <li><strong>Original video stays on-device (0 bytes of video uploaded):</strong> Only compact extracted audio chunks (&le;60s) are sent for transcription with your explicit consent.</li>
-                <li><strong>Zero Data Retention Cloud AI:</strong> Processed via Bayan Studio's Cloudflare Worker using Cloudflare Workers AI — audio is discarded immediately after inference and never used to train models.</li>
-                <li><strong>Optional Desktop Offline Mode:</strong> On &ge;8 GB laptops and desktops, you can optionally switch to local ONNX models with Strict Offline Lock. Delete any local project or export anytime.</li>
+                <li><strong>Original video stays on-device (0 bytes of video uploaded):</strong> Only compact extracted audio chunks (&le;60s) are sent for transcription with your explicit consent; Cloudflare R2 is intentionally disabled so no user media is stored on external object buckets.</li>
+                <li><strong>Zero Data Retention Cloud AI Routing:</strong> Default requests route through Bayan Studio's Cloudflare Worker to Zero-Data-Retention providers (Cloudflare Workers AI and optional Groq Speech API) with Cloudflare D1 job/quota tracking. Audio is never sent to training-enabled free tiers.</li>
+                <li><strong>Optional Desktop Offline Mode:</strong> On &ge;8 GB laptops and desktops, switch anytime between fast Cloud AI and 100% private on-device local AI with Strict Offline Lock.</li>
               </ul>
             </div>
 
-            <div class="telemetry-card" aria-label="v5.2 privacy and mobile performance architecture">
-              <p class="inspector-kicker">Verified v5.2 Architecture</p>
+            <div class="telemetry-card" aria-label="v6 privacy and free full-stack architecture">
+              <p class="inspector-kicker">Verified v6 Free Full-Stack Architecture</p>
               <div class="telemetry-row">
                 <span>Original Video Uploaded</span>
                 <strong class="ok-val">0 Bytes (On-Device Only)</strong>
               </div>
               <div class="telemetry-row">
                 <span>Mobile / 4 GB Phone AI RAM</span>
-                <strong class="ok-val">0 MB (Cloud Whisper Turbo)</strong>
+                <strong class="ok-val">0 MB (Modular Cloud AI Router)</strong>
               </div>
               <div class="telemetry-row">
-                <span>Cloud AI Data Retention</span>
-                <strong class="ok-val">Zero Data Retention (No Training)</strong>
+                <span>Public Backend &amp; Database</span>
+                <strong class="ok-val">Cloudflare Workers + D1 Free</strong>
               </div>
               <div class="telemetry-row">
-                <span>Android MP4 Export Engine</span>
-                <strong>Native Media3 Hardware Codec</strong>
+                <span>Android &amp; Desktop MP4 Export</span>
+                <strong>Native Media3 / WebCodecs / QSV</strong>
               </div>
               <div class="telemetry-row">
                 <span>Hosting &amp; Usage Cost</span>
-                <strong class="ok-val">$0 Forever (Free Tier)</strong>
+                <strong class="ok-val">$0 Forever (Hard Free-Quota Caps)</strong>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- SECTION 8: CROSS-PLATFORM DOWNLOADS (v5.2.0) -->
+      <!-- SECTION 8: CROSS-PLATFORM DOWNLOADS (v6.0.0) -->
       <section class="band" id="download">
         <div class="container">
           <div class="section-head reveal-up">
             <p class="section-kicker">Consistent Brand Across Every Platform</p>
-            <h2 class="section-title">Web, PWA, Windows Desktop &amp; Android v5.2</h2>
+            <h2 class="section-title">Web, PWA, Windows Desktop &amp; Android — all v6</h2>
             <p class="section-desc">
-              Start immediately in your browser or install standalone packages free from GitHub Releases. Mobile web and
-              Android v5.2 use zero-RAM Cloud AI + native hardware media; Windows desktop runs full local AI offline.
+              Start immediately in your browser or install standalone v6 packages free from GitHub Releases. Mobile web
+              and Android use zero-RAM Cloud AI + native Media3; Windows desktop pairs fast Cloud AI with full offline
+              local AI.
             </p>
           </div>
 
@@ -864,19 +866,19 @@
             </article>
 
             <article class="platform-card">
-              <span class="platform-meta">WINDOWS 10 / 11 · X64 · V5.1.0</span>
+              <span class="platform-meta">WINDOWS 10 / 11 · X64 · V6.0.0</span>
               <h3>Windows Desktop</h3>
               <p>
-                Branded standalone installer with dedicated splash window, About dialog, zero terminal windows, and
-                automatic Intel Quick Sync QSV support.
+                Branded standalone v6 installer supporting both instant Cloud AI and 100% offline local Whisper/NLLB AI
+                with automatic Intel Quick Sync QSV hardware export.
               </p>
               <a
-                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Setup.exe"
+                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.0.0/BayanStudio-Setup.exe"
                 class="btn btn-secondary btn-sm"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download v5.1 Setup (.exe)
+                Download v6 Setup (.exe)
               </a>
             </article>
 
@@ -888,12 +890,12 @@
                 hardware-accelerated Media3 MP4 export, and native Share Sheet.
               </p>
               <a
-                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/BayanStudio-Android.apk"
+                href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.0.0/BayanStudio-Android.apk"
                 class="btn btn-secondary btn-sm"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download v5.2 APK (.apk)
+                Download v6 APK (.apk)
               </a>
             </article>
           </div>
@@ -943,7 +945,7 @@
           </div>
 
           <div class="footer-col">
-            <h4>Downloads (v5.2.0)</h4>
+            <h4>Downloads (v6.0.0)</h4>
             <ul>
               <li>
                 <a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">
@@ -952,29 +954,29 @@
               </li>
               <li>
                 <a
-                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.1.0/BayanStudio-Setup.exe"
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.0.0/BayanStudio-Setup.exe"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Windows Installer v5.1 (.exe)
+                  Windows Installer v6 (.exe)
                 </a>
               </li>
               <li>
                 <a
-                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/BayanStudio-Android.apk"
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.0.0/BayanStudio-Android.apk"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Android APK v5.2 (.apk)
+                  Android APK v6 (.apk)
                 </a>
               </li>
               <li>
                 <a
-                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v5.2.0/SHA256SUMS.txt"
+                  href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.0.0/SHA256SUMS.txt"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  SHA-256 Checksums (v5.2)
+                  SHA-256 Checksums (v6)
                 </a>
               </li>
             </ul>
@@ -1020,8 +1022,8 @@
         </div>
 
         <div class="footer-bottom">
-          <span>Bayan Studio v5.2 · Mobile-First Cloud AI &amp; Optional On-Device Video Captioning</span>
-          <span>Powered by Cloudflare Workers AI (Zero Data Retention), AndroidX Media3, open-source Whisper &amp; WebCodecs</span>
+          <span>Bayan Studio v6 · Complete Zero-Cost Cloud AI &amp; On-Device Video Captioning Platform</span>
+          <span>Powered by Cloudflare Pages, Workers, D1, Workers AI (Zero Data Retention), AndroidX Media3 &amp; WebCodecs</span>
         </div>
       </div>
     </footer>
