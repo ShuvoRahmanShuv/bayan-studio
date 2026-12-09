@@ -72,7 +72,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
         if (!active) {
           // Check Cache API directly in case SW just installed
           if (typeof caches !== "undefined") {
-            const c = await caches.open("bayan-studio-shell-v5.2");
+            const c = await caches.open("bayan-studio-shell-v5.3");
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };
           }
