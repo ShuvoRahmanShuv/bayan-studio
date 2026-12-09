@@ -22,6 +22,83 @@ export const DEFAULT_CLOUD_API_BASE =
 
 const SESSION_STORAGE_KEY = "bayan_cloud_session_id_v1";
 const CONSENT_STORAGE_KEY = "bayan_cloud_ai_consent_v1";
+const BYOK_SESSION_STORAGE_KEY = "bayan_byok_session_v1";
+
+export interface SessionByokKeys {
+  groqApiKey?: string;
+  geminiApiKey?: string;
+  azureSpeechKey?: string;
+  azureSpeechRegion?: string;
+  openRouterApiKey?: string;
+  allowGeminiFreeConsent?: boolean;
+  allowOpenRouterFreeConsent?: boolean;
+}
+
+/**
+ * Optional Personal API Key Mode (BYOK):
+ * Stored strictly in `window.sessionStorage` (cleared when the browser tab closes),
+ * never written to localStorage/IndexedDB or saved/logged on Bayan Studio servers.
+ */
+export function getSessionByokKeys(): SessionByokKeys {
+  try {
+    const raw = window.sessionStorage.getItem(BYOK_SESSION_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as SessionByokKeys;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setSessionByokKeys(keys: SessionByokKeys): void {
+  try {
+    const cleaned: SessionByokKeys = {
+      groqApiKey: keys.groqApiKey?.trim() || undefined,
+      geminiApiKey: keys.geminiApiKey?.trim() || undefined,
+      azureSpeechKey: keys.azureSpeechKey?.trim() || undefined,
+      azureSpeechRegion: keys.azureSpeechRegion?.trim().toLowerCase().replace(/[^a-z0-9-]/g, "") || undefined,
+      openRouterApiKey: keys.openRouterApiKey?.trim() || undefined,
+      allowGeminiFreeConsent: Boolean(keys.allowGeminiFreeConsent),
+      allowOpenRouterFreeConsent: Boolean(keys.allowOpenRouterFreeConsent),
+    };
+    window.sessionStorage.setItem(BYOK_SESSION_STORAGE_KEY, JSON.stringify(cleaned));
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
+
+export function clearSessionByokKeys(): void {
+  try {
+    window.sessionStorage.removeItem(BYOK_SESSION_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getActiveByokProviderNames(): string[] {
+  const k = getSessionByokKeys();
+  const names: string[] = [];
+  if (k.groqApiKey) names.push("Groq");
+  if (k.azureSpeechKey && k.azureSpeechRegion) names.push("Azure Speech");
+  if (k.geminiApiKey && k.allowGeminiFreeConsent) names.push("Gemini");
+  if (k.openRouterApiKey) names.push("OpenRouter");
+  return names;
+}
+
+export function buildByokRequestHeaders(): Record<string, string> {
+  const k = getSessionByokKeys();
+  const headers: Record<string, string> = {};
+  if (k.groqApiKey) headers["X-Bayan-BYOK-Groq"] = k.groqApiKey;
+  if (k.geminiApiKey) headers["X-Bayan-BYOK-Gemini"] = k.geminiApiKey;
+  if (k.azureSpeechKey && k.azureSpeechRegion) {
+    headers["X-Bayan-BYOK-Azure-Key"] = k.azureSpeechKey;
+    headers["X-Bayan-BYOK-Azure-Region"] = k.azureSpeechRegion;
+  }
+  if (k.openRouterApiKey) headers["X-Bayan-BYOK-OpenRouter"] = k.openRouterApiKey;
+  if (k.allowGeminiFreeConsent) headers["X-Bayan-Gemini-Consent"] = "true";
+  if (k.allowOpenRouterFreeConsent) headers["X-Bayan-OpenRouter-Consent"] = "true";
+  return headers;
+}
 
 export type CloudUserStatus =
   | "cloud_ai_ready"
@@ -554,6 +631,13 @@ export async function runCloudAiPipeline(opts: {
         form.append("chunk_index", String(ch.index));
         form.append("job_id", opts.jobId);
         if (glossaryJson) form.append("glossary_json", glossaryJson);
+        const byokHeaders = buildByokRequestHeaders();
+        if (byokHeaders["X-Bayan-Gemini-Consent"] === "true") {
+          form.append("allow_gemini_free_tier_consent", "true");
+        }
+        if (byokHeaders["X-Bayan-OpenRouter-Consent"] === "true") {
+          form.append("allow_openrouter_free_consent", "true");
+        }
 
         const ctrl = new AbortController();
         const timer = window.setTimeout(() => ctrl.abort(), 75_000);
@@ -564,6 +648,7 @@ export async function runCloudAiPipeline(opts: {
               "X-Bayan-Session": sessionId,
               "X-Bayan-Job-Id": opts.jobId,
               "X-Bayan-Chunk-Index": String(ch.index),
+              ...byokHeaders,
             },
             body: form,
             signal: ctrl.signal,

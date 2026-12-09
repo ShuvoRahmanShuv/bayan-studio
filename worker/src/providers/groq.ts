@@ -95,11 +95,18 @@ export function getGroqHealth(env: Env, groqAudioSecUsed: number, groqAudioSecBu
   };
 }
 
-export function isGroqEligible(env: Env, byteLength: number, groqAudioSecUsed: number, groqAudioSecBudget: number): boolean {
-  if (!env.GROQ_API_KEY) return false;
+export function isGroqEligible(
+  env: Env,
+  byteLength: number,
+  groqAudioSecUsed: number,
+  groqAudioSecBudget: number,
+  byokKey?: string,
+): boolean {
+  const key = byokKey || env.GROQ_API_KEY;
+  if (!key) return false;
   if (byteLength > MAX_GROQ_FREE_BYTES) return false;
-  if (groqAudioSecUsed >= groqAudioSecBudget) return false;
-  if (Date.now() < groqCooldownUntilMs) return false;
+  if (!byokKey && groqAudioSecUsed >= groqAudioSecBudget) return false;
+  if (!byokKey && Date.now() < groqCooldownUntilMs) return false;
   return true;
 }
 
@@ -107,8 +114,9 @@ export async function runGroqAsr(
   env: Env,
   req: AsrRequest,
   model: "whisper-large-v3-turbo" | "whisper-large-v3" = "whisper-large-v3-turbo",
+  byokKey?: string,
 ): Promise<AsrResult> {
-  const apiKey = env.GROQ_API_KEY;
+  const apiKey = byokKey || env.GROQ_API_KEY;
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
 
@@ -133,13 +141,15 @@ export async function runGroqAsr(
       signal: ctrl.signal,
     });
 
-    const rem = inspectGroqRateHeaders(resp.headers);
+    const rem = byokKey ? null : inspectGroqRateHeaders(resp.headers);
     if (!resp.ok) {
-      if (resp.status === 429) {
-        const waitSec = parseRetryAfterSec(resp.headers);
-        groqCooldownUntilMs = Date.now() + waitSec * 1000;
-      } else if (resp.status >= 500) {
-        groqCooldownUntilMs = Date.now() + 20_000;
+      if (!byokKey) {
+        if (resp.status === 429) {
+          const waitSec = parseRetryAfterSec(resp.headers);
+          groqCooldownUntilMs = Date.now() + waitSec * 1000;
+        } else if (resp.status >= 500) {
+          groqCooldownUntilMs = Date.now() + 20_000;
+        }
       }
       const errTxt = await resp.text().catch(() => "");
       throw new Error(`GROQ_${resp.status}: ${errTxt.slice(0, 220)}`);
@@ -193,6 +203,7 @@ export async function runGroqAsr(
       latencyMs: Date.now() - t0,
       estNeurons: 0,
       rateLimitRemaining: rem,
+      byokUsed: Boolean(byokKey),
     };
   } finally {
     clearTimeout(timer);
@@ -203,8 +214,12 @@ export async function runGroqAsr(
  * Direct Speech-to-English Translation via Groq `/audio/translations`.
  * Explicitly uses `whisper-large-v3` (per Groq docs, `whisper-large-v3-turbo` does NOT support translations).
  */
-export async function runGroqDirectSpeechToEnglish(env: Env, req: SpeechTranslateRequest): Promise<AsrResult> {
-  const apiKey = env.GROQ_API_KEY;
+export async function runGroqDirectSpeechToEnglish(
+  env: Env,
+  req: SpeechTranslateRequest,
+  byokKey?: string,
+): Promise<AsrResult> {
+  const apiKey = byokKey || env.GROQ_API_KEY;
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
 
@@ -225,9 +240,9 @@ export async function runGroqDirectSpeechToEnglish(env: Env, req: SpeechTranslat
       body: form,
       signal: ctrl.signal,
     });
-    const rem = inspectGroqRateHeaders(resp.headers);
+    const rem = byokKey ? null : inspectGroqRateHeaders(resp.headers);
     if (!resp.ok) {
-      if (resp.status === 429) {
+      if (!byokKey && resp.status === 429) {
         groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
       }
       throw new Error(`GROQ_TRANSLATE_${resp.status}`);
@@ -257,14 +272,19 @@ export async function runGroqDirectSpeechToEnglish(env: Env, req: SpeechTranslat
       latencyMs: Date.now() - t0,
       estNeurons: 0,
       rateLimitRemaining: rem,
+      byokUsed: Boolean(byokKey),
     };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function runGroqContextualTranslation(env: Env, req: TextTranslateRequest): Promise<TextTranslateResult> {
-  const apiKey = env.GROQ_API_KEY;
+export async function runGroqContextualTranslation(
+  env: Env,
+  req: TextTranslateRequest,
+  byokKey?: string,
+): Promise<TextTranslateResult> {
+  const apiKey = byokKey || env.GROQ_API_KEY;
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
   const model = "llama-3.3-70b-versatile";
@@ -293,9 +313,9 @@ export async function runGroqContextualTranslation(env: Env, req: TextTranslateR
       }),
     });
 
-    inspectGroqRateHeaders(resp.headers);
+    if (!byokKey) inspectGroqRateHeaders(resp.headers);
     if (!resp.ok) {
-      if (resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
+      if (!byokKey && resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
       throw new Error(`GROQ_MT_${resp.status}`);
     }
 
@@ -324,5 +344,6 @@ export async function runGroqContextualTranslation(env: Env, req: TextTranslateR
     latencyMs: Date.now() - t0,
     estNeurons: 0,
     fallbackUsed: false,
+    byokUsed: Boolean(byokKey),
   };
 }
