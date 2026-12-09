@@ -1,0 +1,2287 @@
+import "./styles.css";
+
+import {
+  addGlossaryEntry,
+  cancelExport,
+  cancelJob,
+  createJob,
+  createPreset,
+  createVideoExport,
+  deleteExport,
+  deleteGlossaryEntry,
+  deleteJob,
+  deleteModel,
+  deletePreset,
+  deleteSegment,
+  downloadSubtitleTrack,
+  fetchExportEstimate,
+  fetchGlossary,
+  fetchHealth,
+  fetchJob,
+  fetchModels,
+  fetchPresets,
+  findReplaceSegments,
+  getActiveRuntimeMode,
+  getDeviceCapabilitiesSnapshot,
+  getDeviceTier,
+  insertSegment,
+  isLocalServerDetected,
+  listExports,
+  listJobs,
+  mergeSegments,
+  openExportedFile,
+  openExportedFolder,
+  restoreSegmentsSnapshot,
+  retryExport,
+  retryJob,
+  saveJobStyle,
+  setDeviceTier,
+  setExportDir,
+  setOfflineMode,
+  splitSegment,
+  startModelDownload,
+  switchRuntimeMode,
+  updateSegment,
+  verifyModel,
+  type DeviceTier,
+} from "./api";
+import { TIER_PRESET_MAP } from "./engine/modelCatalog";
+import { renderLiveCaptionOverlay } from "./overlay";
+import { initPwaSupport, type PwaController } from "./pwa";
+import { MicrophoneRecorder } from "./recorder";
+import { initThemeToggle } from "./theme";
+import type {
+  CaptionAlignment,
+  CaptionAnimation,
+  CaptionMode,
+  CaptionStyle,
+  ExportRecord,
+  GlossaryEntry,
+  HealthResponse,
+  JobDetail,
+  JobSummary,
+  ModelStatusItem,
+  SegmentItem,
+  StylePresetItem,
+} from "./types";
+
+const ACTIVE_JOB_STATUSES = new Set([
+  "queued",
+  "downloading_model",
+  "extracting",
+  "transcribing",
+  "translating",
+]);
+const ACTIVE_EXPORT_STATUSES = new Set(["queued", "rendering"]);
+
+type ViewName = "home" | "editor" | "exports" | "models" | "settings";
+type InspectorTab = "captions" | "style" | "export";
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing DOM element #${id}`);
+  return el as T;
+}
+
+function formatTimeShort(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatTimecode(sec: number): string {
+  const s = Math.max(0, sec);
+  const mins = Math.floor(s / 60);
+  const rem = s - mins * 60;
+  return `${String(mins).padStart(2, "0")}:${rem.toFixed(2).padStart(5, "0")}`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function badgeClass(status: string): string {
+  if (status === "completed") return "completed";
+  if (status === "failed") return "failed";
+  if (status === "cancelled") return "cancelled";
+  return "running";
+}
+
+function modelStateLabel(state: string): string {
+  if (state === "ready") return "Ready Offline";
+  if (state === "downloading") return "Downloading";
+  if (state === "corrupted") return "Corrupted";
+  if (state === "error") return "Error";
+  return "Not Downloaded";
+}
+
+class BayanVideoStudio {
+  private health: HealthResponse | null = null;
+  private models: ModelStatusItem[] = [];
+  private presets: StylePresetItem[] = [];
+  private glossary: GlossaryEntry[] = [];
+  private jobs: JobSummary[] = [];
+  private allExports: ExportRecord[] = [];
+  private activeJob: JobDetail | null = null;
+  private selectedSegmentId: number | null = null;
+  private editingSegmentId: number | null = null;
+  private selectedFile: File | null = null;
+  private preuploadObjectUrl: string | null = null;
+  private pendingDeleteJobId: string | null = null;
+
+  private currentView: ViewName = "home";
+  private currentInspector: InspectorTab = "captions";
+  private undoStack: SegmentItem[][] = [];
+  private redoStack: SegmentItem[][] = [];
+
+  private jobPollTimer: number | null = null;
+  private exportPollTimer: number | null = null;
+  private modelPollTimer: number | null = null;
+  private styleSaveTimer: number | null = null;
+  private toastTimer: number | null = null;
+  private rafId: number | null = null;
+  private lastPlayedMediaJobId: string | null = null;
+  private recorder = new MicrophoneRecorder();
+  private pwa: PwaController | null = null;
+
+  // Topbar
+  private healthPill = byId<HTMLDivElement>("health-pill");
+  private runtimeSwitchBtn = byId<HTMLButtonElement>("runtime-switch-btn");
+  private pwaInstallBtn = byId<HTMLButtonElement>("pwa-install-btn");
+  private settingsInstallPwaBtn = byId<HTMLButtonElement>("settings-install-pwa-btn");
+  private offlineToggleBtn = byId<HTMLButtonElement>("offline-toggle-btn");
+  private deviceTierPicker = byId<HTMLDivElement>("device-tier-picker");
+  private deviceCompatBanner = byId<HTMLDivElement>("device-compat-banner");
+  private offlinePillShell = byId<HTMLSpanElement>("offline-pill-shell");
+  private offlinePillModels = byId<HTMLSpanElement>("offline-pill-models");
+  private offlinePillWorkflow = byId<HTMLSpanElement>("offline-pill-workflow");
+  private themeToggle = byId<HTMLButtonElement>("theme-toggle");
+  private modelsReadyCount = byId<HTMLSpanElement>("models-ready-count");
+  private navExportsCount = byId<HTMLSpanElement>("nav-exports-count");
+
+  // Home / Upload
+  private uploadForm = byId<HTMLFormElement>("upload-form");
+  private dropzone = byId<HTMLDivElement>("dropzone");
+  private fileInput = byId<HTMLInputElement>("media-file-input");
+  private dropzoneFilename = byId<HTMLParagraphElement>("dropzone-filename");
+  private dropzoneHint = byId<HTMLParagraphElement>("dropzone-hint");
+  private preuploadPreviewCard = byId<HTMLDivElement>("preupload-preview-card");
+  private preuploadVideo = byId<HTMLVideoElement>("preupload-video");
+  private preuploadMeta = byId<HTMLDivElement>("preupload-meta");
+  private recordBtn = byId<HTMLButtonElement>("record-btn");
+  private recordTimer = byId<HTMLSpanElement>("record-timer");
+  private recordMeter = byId<HTMLMeterElement>("record-meter");
+  private recordStatus = byId<HTMLSpanElement>("record-status");
+
+  private sourceLangSelect = byId<HTMLSelectElement>("source-language");
+  private targetLangSelect = byId<HTMLSelectElement>("target-language");
+  private initialModeSelect = byId<HTMLSelectElement>("initial-caption-mode");
+  private initialPresetSelect = byId<HTMLSelectElement>("initial-preset");
+  private whisperModelSelect = byId<HTMLSelectElement>("whisper-model");
+  private translationProvSelect = byId<HTMLSelectElement>("translation-provider");
+  private translationModelField = byId<HTMLDivElement>("translation-model-field");
+  private translationModelSelect = byId<HTMLSelectElement>("translation-model");
+  private asrProviderField = byId<HTMLDivElement>("asr-provider-field");
+  private asrProviderSelect = byId<HTMLSelectElement>("asr-provider");
+  private providerNote = byId<HTMLParagraphElement>("provider-note");
+  private formError = byId<HTMLDivElement>("form-error");
+  private submitBtn = byId<HTMLButtonElement>("submit-job-btn");
+
+  private historySearch = byId<HTMLInputElement>("history-search");
+  private historyCount = byId<HTMLSpanElement>("history-count");
+  private projectsGrid = byId<HTMLDivElement>("projects-grid");
+
+  // Editor
+  private editorEmptyState = byId<HTMLDivElement>("editor-empty-state");
+  private editorWorkspace = byId<HTMLDivElement>("editor-workspace");
+  private goHomeFromEmpty = byId<HTMLButtonElement>("go-home-from-empty");
+  private activeJobTitle = byId<HTMLHeadingElement>("active-job-title");
+  private activeJobMeta = byId<HTMLDivElement>("active-job-meta");
+  private undoBtn = byId<HTMLButtonElement>("undo-btn");
+  private redoBtn = byId<HTMLButtonElement>("redo-btn");
+  private cancelJobBtn = byId<HTMLButtonElement>("cancel-job-btn");
+  private retryJobBtn = byId<HTMLButtonElement>("retry-job-btn");
+  private deleteJobBtn = byId<HTMLButtonElement>("delete-job-btn");
+  private quickExportMp4Btn = byId<HTMLButtonElement>("quick-export-mp4-btn");
+
+  private progressPanel = byId<HTMLDivElement>("progress-panel");
+  private progressStage = byId<HTMLSpanElement>("progress-stage");
+  private progressPercent = byId<HTMLSpanElement>("progress-percent");
+  private progressBar = byId<HTMLProgressElement>("progress-bar");
+  private jobErrorBanner = byId<HTMLDivElement>("job-error-banner");
+  private uncertaintySummaryBanner = byId<HTMLDivElement>("uncertainty-summary-banner");
+
+  private videoStage = byId<HTMLDivElement>("video-stage");
+  private videoPlayer = byId<HTMLVideoElement>("video-player");
+  private audioPlayer = byId<HTMLAudioElement>("audio-player");
+  private audioCanvasPlaceholder = byId<HTMLDivElement>("audio-canvas-placeholder");
+  private liveCaptionOverlay = byId<HTMLDivElement>("live-caption-overlay");
+  private skipBackBtn = byId<HTMLButtonElement>("skip-back-btn");
+  private playPauseBtn = byId<HTMLButtonElement>("play-pause-btn");
+  private skipFwdBtn = byId<HTMLButtonElement>("skip-fwd-btn");
+  private timecodeReadout = byId<HTMLSpanElement>("timecode-readout");
+  private playbackRateSelect = byId<HTMLSelectElement>("playback-rate");
+  private quickModeSelect = byId<HTMLSelectElement>("quick-mode-select");
+
+  // Timeline
+  private tlAddBtn = byId<HTMLButtonElement>("tl-add-btn");
+  private tlSplitBtn = byId<HTMLButtonElement>("tl-split-btn");
+  private tlMergeBtn = byId<HTMLButtonElement>("tl-merge-btn");
+  private tlDeleteBtn = byId<HTMLButtonElement>("tl-delete-btn");
+  private timelineZoom = byId<HTMLInputElement>("timeline-zoom");
+  private timelineTrack = byId<HTMLDivElement>("timeline-track");
+  private timelinePlayhead = byId<HTMLDivElement>("timeline-playhead");
+  private timelineBlocks = byId<HTMLDivElement>("timeline-blocks");
+
+  // Inspector Captions
+  private segmentSearch = byId<HTMLInputElement>("segment-search");
+  private flaggedOnlyWrap = byId<HTMLLabelElement>("flagged-only-wrap");
+  private flaggedOnlyToggle = byId<HTMLInputElement>("flagged-only-toggle");
+  private segmentCountLabel = byId<HTMLSpanElement>("segment-count-label");
+  private findReplaceForm = byId<HTMLFormElement>("find-replace-form");
+  private frFind = byId<HTMLInputElement>("fr-find");
+  private frReplace = byId<HTMLInputElement>("fr-replace");
+  private frTrack = byId<HTMLSelectElement>("fr-track");
+  private segmentsContainer = byId<HTMLDivElement>("segments-container");
+
+  // Inspector Style
+  private presetsGrid = byId<HTMLDivElement>("presets-grid");
+  private stCaptionMode = byId<HTMLSelectElement>("st-caption-mode");
+  private stFontFamily = byId<HTMLSelectElement>("st-font-family");
+  private stFontSize = byId<HTMLInputElement>("st-font-size");
+  private stFontSizeVal = byId<HTMLSpanElement>("st-font-size-val");
+  private stFontWeight = byId<HTMLSelectElement>("st-font-weight");
+  private stTextColor = byId<HTMLInputElement>("st-text-color");
+  private stHighlightColor = byId<HTMLInputElement>("st-highlight-color");
+  private stSecondaryColor = byId<HTMLInputElement>("st-secondary-color");
+  private stBgColor = byId<HTMLInputElement>("st-bg-color");
+  private stBgOpacity = byId<HTMLInputElement>("st-bg-opacity");
+  private stBgOpacityVal = byId<HTMLSpanElement>("st-bg-opacity-val");
+  private stOutlineColor = byId<HTMLInputElement>("st-outline-color");
+  private stOutlineWidth = byId<HTMLInputElement>("st-outline-width");
+  private stOutlineWidthVal = byId<HTMLSpanElement>("st-outline-width-val");
+  private stShadowDepth = byId<HTMLInputElement>("st-shadow-depth");
+  private stShadowDepthVal = byId<HTMLSpanElement>("st-shadow-depth-val");
+  private stAlignment = byId<HTMLSelectElement>("st-alignment");
+  private stPosY = byId<HTMLInputElement>("st-pos-y");
+  private stPosYVal = byId<HTMLSpanElement>("st-pos-y-val");
+  private stMaxWidth = byId<HTMLInputElement>("st-max-width");
+  private stMaxWidthVal = byId<HTMLSpanElement>("st-max-width-val");
+  private stLineSpacing = byId<HTMLInputElement>("st-line-spacing");
+  private stLineSpacingVal = byId<HTMLSpanElement>("st-line-spacing-val");
+  private stMaxLines = byId<HTMLSelectElement>("st-max-lines");
+  private stAnimation = byId<HTMLSelectElement>("st-animation");
+  private stActiveWord = byId<HTMLInputElement>("st-active-word");
+  private savePresetForm = byId<HTMLFormElement>("save-preset-form");
+  private customPresetName = byId<HTMLInputElement>("custom-preset-name");
+
+  // Inspector Export
+  private expResolution = byId<HTMLSelectElement>("exp-resolution");
+  private expEncoder = byId<HTMLSelectElement>("exp-encoder");
+  private expBurnIn = byId<HTMLInputElement>("exp-burn-in");
+  private expSoftSub = byId<HTMLInputElement>("exp-soft-sub");
+  private expEncoderBadge = byId<HTMLSpanElement>("exp-encoder-badge");
+  private expSizeEstimate = byId<HTMLSpanElement>("exp-size-estimate");
+  private renderMp4Btn = byId<HTMLButtonElement>("render-mp4-btn");
+  private jobExportsList = byId<HTMLDivElement>("job-exports-list");
+  private exportTrack = byId<HTMLSelectElement>("export-track");
+  private exportFormat = byId<HTMLSelectElement>("export-format");
+  private downloadExportBtn = byId<HTMLButtonElement>("download-export-btn");
+  private copyEnglishBtn = byId<HTMLButtonElement>("copy-english-btn");
+
+  // Other Views
+  private exportDirCaption = byId<HTMLParagraphElement>("export-dir-caption");
+  private allExportsList = byId<HTMLDivElement>("all-exports-list");
+  private modelsStoragePath = byId<HTMLParagraphElement>("models-storage-path");
+  private modelsPageList = byId<HTMLDivElement>("models-page-list");
+  private glossaryForm = byId<HTMLFormElement>("glossary-form");
+  private glSource = byId<HTMLInputElement>("gl-source");
+  private glTarget = byId<HTMLInputElement>("gl-target");
+  private glAliases = byId<HTMLInputElement>("gl-aliases");
+  private glossaryList = byId<HTMLDivElement>("glossary-list");
+  private exportDirForm = byId<HTMLFormElement>("export-dir-form");
+  private exportDirInput = byId<HTMLInputElement>("export-dir-input");
+  private privacyStatusText = byId<HTMLParagraphElement>("privacy-status-text");
+
+  private deleteDialog = byId<HTMLDialogElement>("delete-dialog");
+  private toastEl = byId<HTMLDivElement>("toast");
+
+  async init(): Promise<void> {
+    initThemeToggle(this.themeToggle);
+    this.installDialogLightDismiss(this.deleteDialog);
+    this.pwa = initPwaSupport((available) => {
+      this.pwaInstallBtn.hidden = !available;
+      this.settingsInstallPwaBtn.hidden = !available;
+    });
+    this.bindEvents();
+    await this.loadHealth();
+    await Promise.all([this.refreshProjects(), this.refreshAllExports(), this.refreshGlossary()]);
+    await this.refreshOfflineReadiness();
+    this.startPreviewLoop();
+  }
+
+  private async refreshOfflineReadiness(): Promise<void> {
+    const mode = getActiveRuntimeMode();
+    if (mode === "local_server") {
+      const asrReady = this.models.some((m) => m.kind === "asr" && m.state === "ready");
+      const mtReady = this.models.some((m) => m.kind === "translation" && m.state === "ready");
+      this.offlinePillShell.textContent = "App Shell: Local Ready";
+      this.offlinePillShell.className = "readiness-pill ready";
+      this.offlinePillModels.textContent =
+        asrReady && mtReady ? "AI Models: Cached Offline" : "AI Models: Download Needed";
+      this.offlinePillModels.className = `readiness-pill ${asrReady && mtReady ? "ready" : "warn"}`;
+      this.offlinePillWorkflow.textContent =
+        asrReady && mtReady ? "Full Workflow: Offline Ready" : "Full Workflow: Needs Models";
+      this.offlinePillWorkflow.className = `readiness-pill ${asrReady && mtReady ? "ready" : "warn"}`;
+      return;
+    }
+
+    const isCapacitorNative = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+    );
+    const isDesktopApp = Boolean(
+      (window as unknown as { bayanDesktop?: { isDesktop?: boolean } }).bayanDesktop?.isDesktop,
+    );
+    const shellInfo =
+      isCapacitorNative || isDesktopApp
+        ? { shellReady: true, cachedAssetCount: 12 }
+        : this.pwa
+          ? await this.pwa.checkAppShellOffline()
+          : { shellReady: false, cachedAssetCount: 0 };
+    const asrReady = this.models.some((m) => m.kind === "asr" && m.state === "ready");
+    const mtReady = this.models.some((m) => m.kind === "translation" && m.state === "ready");
+    const modelsReady = asrReady && mtReady;
+    const workflowReady = shellInfo.shellReady && modelsReady;
+
+    this.offlinePillShell.textContent = isCapacitorNative
+      ? "App Shell: Offline Ready (APK)"
+      : isDesktopApp
+        ? "App Shell: Offline Ready (Desktop)"
+        : shellInfo.shellReady
+          ? `App Shell: Offline Ready (${shellInfo.cachedAssetCount})`
+          : "App Shell: Online (Caching…)";
+    this.offlinePillShell.className = `readiness-pill ${shellInfo.shellReady ? "ready" : "warn"}`;
+
+    this.offlinePillModels.textContent = modelsReady
+      ? "AI Models: Cached Offline"
+      : asrReady || mtReady
+        ? "AI Models: Partial Cache"
+        : "AI Models: Downloads on 1st Run";
+    this.offlinePillModels.className = `readiness-pill ${modelsReady ? "ready" : "warn"}`;
+
+    this.offlinePillWorkflow.textContent = workflowReady
+      ? "Full Video Workflow: Offline Ready"
+      : "Full Video Workflow: Online 1st Run";
+    this.offlinePillWorkflow.className = `readiness-pill ${workflowReady ? "ready" : "warn"}`;
+  }
+
+  private installDialogLightDismiss(dialog: HTMLDialogElement): void {
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+    const outside = (e: PointerEvent): boolean => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOut = false;
+    dialog.addEventListener("pointerdown", (e) => {
+      downOut = outside(e);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (downOut && outside(e)) dialog.close("cancel");
+    });
+  }
+
+  private mediaEl(): HTMLMediaElement {
+    return this.activeJob?.media_kind === "video" ? this.videoPlayer : this.audioPlayer;
+  }
+
+  private switchView(view: ViewName): void {
+    this.currentView = view;
+    const views: ViewName[] = ["home", "editor", "exports", "models", "settings"];
+    for (const v of views) {
+      byId<HTMLElement>(`view-${v}`).hidden = v !== view;
+    }
+    document.querySelectorAll<HTMLButtonElement>(".nav-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === view);
+    });
+    if (view === "models") void this.refreshModels();
+    if (view === "exports") void this.refreshAllExports();
+    if (view === "settings") void this.refreshGlossary();
+  }
+
+  private switchInspector(tab: InspectorTab): void {
+    this.currentInspector = tab;
+    const tabs: InspectorTab[] = ["captions", "style", "export"];
+    for (const t of tabs) {
+      byId<HTMLElement>(`inspector-${t}`).hidden = t !== tab;
+    }
+    document.querySelectorAll<HTMLButtonElement>(".inspector-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.inspector === tab);
+    });
+    if (tab === "export" && this.activeJob) {
+      void this.updateExportEstimate();
+    }
+  }
+
+  private bindEvents(): void {
+    // Top navigation
+    document.querySelectorAll<HTMLButtonElement>(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.view as ViewName | undefined;
+        if (target) this.switchView(target);
+      });
+    });
+    this.goHomeFromEmpty.addEventListener("click", () => this.switchView("home"));
+
+    // Inspector tabs
+    document.querySelectorAll<HTMLButtonElement>(".inspector-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.inspector as InspectorTab | undefined;
+        if (target) this.switchInspector(target);
+      });
+    });
+
+    // Offline Lock, PWA Install, Runtime Engine Switcher & Device Tiers
+    this.offlineToggleBtn.addEventListener("click", () => void this.toggleOfflineMode());
+
+    const triggerInstall = async () => {
+      if (!this.pwa) return;
+      const res = await this.pwa.promptInstall();
+      if (res === "accepted") this.showToast("Bayan Studio installed on your device!");
+    };
+    this.pwaInstallBtn.addEventListener("click", () => void triggerInstall());
+    this.settingsInstallPwaBtn.addEventListener("click", () => void triggerInstall());
+
+    this.runtimeSwitchBtn.addEventListener("click", async () => {
+      const next = getActiveRuntimeMode() === "local_server" ? "browser" : "local_server";
+      switchRuntimeMode(next);
+      this.activeJob = null;
+      this.switchView("home");
+      await this.loadHealth();
+      await Promise.all([this.refreshProjects(), this.refreshAllExports(), this.refreshGlossary()]);
+      await this.refreshOfflineReadiness();
+      this.showToast(
+        next === "browser"
+          ? "Switched to 100% On-Device Browser AI (Zero Server)"
+          : "Switched to Local Native Turbo Engine (FFmpeg QSV)",
+      );
+    });
+
+    this.deviceTierPicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tier = btn.dataset.tier as DeviceTier | undefined;
+        if (!tier) return;
+        await setDeviceTier(tier);
+        this.deviceTierPicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.tier === tier);
+        });
+        const cfg = TIER_PRESET_MAP[tier];
+        if (getActiveRuntimeMode() === "browser") {
+          this.whisperModelSelect.value = cfg.whisperShort;
+          this.translationModelSelect.value = cfg.translationShort;
+        }
+        this.showToast(`${cfg.label} selected — ${cfg.summary}`);
+      });
+    });
+
+    window.addEventListener("online", () => void this.refreshOfflineReadiness());
+    window.addEventListener("offline", () => {
+      void this.refreshOfflineReadiness();
+      this.showToast("You are offline — cached app shell & downloaded AI models continue working locally.");
+    });
+
+    // Upload dropzone + pre-upload video preview
+    this.dropzone.addEventListener("click", () => this.fileInput.click());
+    this.dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.fileInput.click();
+      }
+    });
+    this.dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      this.dropzone.classList.add("dragover");
+    });
+    this.dropzone.addEventListener("dragleave", () => this.dropzone.classList.remove("dragover"));
+    this.dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      this.dropzone.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) this.selectFile(file);
+    });
+    this.fileInput.addEventListener("change", () => {
+      const file = this.fileInput.files?.[0];
+      if (file) this.selectFile(file);
+    });
+
+    // Mic recorder
+    this.recordBtn.addEventListener("click", () => {
+      if (this.recorder.isRecording) {
+        this.recorder.stop();
+        this.recordBtn.textContent = "Start Recording";
+        this.recordMeter.value = 0;
+        return;
+      }
+      this.recordBtn.textContent = "Stop Recording";
+      this.recordStatus.textContent = "Recording locally...";
+      void this.recorder.start({
+        onLevel: (lvl) => {
+          this.recordMeter.value = lvl;
+        },
+        onTick: (secs) => {
+          this.recordTimer.textContent = formatTimeShort(secs);
+        },
+        onComplete: (file) => {
+          this.recordBtn.textContent = "Start Recording";
+          this.recordMeter.value = 0;
+          this.recordStatus.textContent = `Captured ${file.name}`;
+          this.selectFile(file);
+        },
+        onError: (msg) => {
+          this.recordBtn.textContent = "Start Recording";
+          this.recordStatus.textContent = msg;
+        },
+      });
+    });
+
+    this.whisperModelSelect.addEventListener("change", () => this.updateProviderNotes());
+    this.translationProvSelect.addEventListener("change", () => this.updateProviderNotes());
+    this.translationModelSelect.addEventListener("change", () => this.updateProviderNotes());
+
+    this.uploadForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleCreateProject();
+    });
+
+    let searchDeb: number | null = null;
+    this.historySearch.addEventListener("input", () => {
+      if (searchDeb !== null) window.clearTimeout(searchDeb);
+      searchDeb = window.setTimeout(() => void this.refreshProjects(), 220);
+    });
+
+    // Editor Header actions
+    this.undoBtn.addEventListener("click", () => void this.handleUndo());
+    this.redoBtn.addEventListener("click", () => void this.handleRedo());
+    this.cancelJobBtn.addEventListener("click", () => void this.handleCancelJob());
+    this.retryJobBtn.addEventListener("click", () => void this.handleRetryJob());
+    this.deleteJobBtn.addEventListener("click", () => {
+      if (this.activeJob) this.promptDeleteJob(this.activeJob.id);
+    });
+    this.quickExportMp4Btn.addEventListener("click", () => {
+      this.switchInspector("export");
+    });
+
+    this.deleteDialog.addEventListener("close", () => {
+      const choice = this.deleteDialog.returnValue;
+      this.deleteDialog.returnValue = "";
+      const targetId = this.pendingDeleteJobId;
+      this.pendingDeleteJobId = null;
+      if (choice === "confirm" && targetId) void this.handleDeleteJob(targetId);
+    });
+
+    // Transport controls
+    this.skipBackBtn.addEventListener("click", () => {
+      const m = this.mediaEl();
+      m.currentTime = Math.max(0, m.currentTime - 5);
+      this.updateFrameSync();
+    });
+    this.skipFwdBtn.addEventListener("click", () => {
+      const m = this.mediaEl();
+      const maxT = Number.isFinite(m.duration) ? m.duration : m.currentTime + 5;
+      m.currentTime = Math.min(maxT, m.currentTime + 5);
+      this.updateFrameSync();
+    });
+    this.playPauseBtn.addEventListener("click", () => {
+      const m = this.mediaEl();
+      if (m.paused) void m.play().catch(() => {});
+      else m.pause();
+    });
+    const onPlayState = () => {
+      this.playPauseBtn.textContent = this.mediaEl().paused ? "Play" : "Pause";
+    };
+    this.videoPlayer.addEventListener("play", onPlayState);
+    this.videoPlayer.addEventListener("pause", onPlayState);
+    this.videoPlayer.addEventListener("seeked", () => this.updateFrameSync());
+    this.audioPlayer.addEventListener("play", onPlayState);
+    this.audioPlayer.addEventListener("pause", onPlayState);
+    this.audioPlayer.addEventListener("seeked", () => this.updateFrameSync());
+
+    this.playbackRateSelect.addEventListener("change", () => {
+      const r = Number(this.playbackRateSelect.value) || 1;
+      this.videoPlayer.playbackRate = r;
+      this.audioPlayer.playbackRate = r;
+    });
+    this.quickModeSelect.addEventListener("change", () => {
+      if (!this.activeJob) return;
+      const mode = this.quickModeSelect.value as CaptionMode;
+      this.activeJob.style.caption_mode = mode;
+      this.stCaptionMode.value = mode;
+      this.scheduleStyleSave();
+      this.updateFrameSync();
+    });
+
+    // Timeline controls
+    this.timelineZoom.addEventListener("input", () => {
+      if (this.activeJob) this.renderTimeline(this.activeJob);
+    });
+    this.timelineTrack.addEventListener("click", (e) => {
+      if (!this.activeJob || (e.target as HTMLElement).closest(".timeline-block")) return;
+      const rect = this.timelineTrack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const dur = this.activeJob.duration_sec || this.mediaEl().duration || 10;
+      this.mediaEl().currentTime = ratio * dur;
+      this.updateFrameSync();
+    });
+    this.tlAddBtn.addEventListener("click", () => void this.handleAddCaptionAtPlayhead());
+    this.tlSplitBtn.addEventListener("click", () => void this.handleSplitSelected());
+    this.tlMergeBtn.addEventListener("click", () => void this.handleMergeSelected());
+    this.tlDeleteBtn.addEventListener("click", () => void this.handleDeleteSelected());
+
+    // Caption filters & Find/Replace
+    this.segmentSearch.addEventListener("input", () => {
+      if (this.activeJob) this.renderSegments(this.activeJob);
+    });
+    this.flaggedOnlyToggle.addEventListener("change", () => {
+      if (this.activeJob) this.renderSegments(this.activeJob);
+    });
+    this.findReplaceForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleFindReplace();
+    });
+
+    // Live style inputs
+    const bindStyleInput = (el: HTMLElement, ev: "input" | "change", updater: () => void) => {
+      el.addEventListener(ev, () => {
+        if (!this.activeJob) return;
+        updater();
+        this.scheduleStyleSave();
+        this.updateFrameSync();
+      });
+    };
+    bindStyleInput(this.stCaptionMode, "change", () => {
+      this.activeJob!.style.caption_mode = this.stCaptionMode.value as CaptionMode;
+      this.quickModeSelect.value = this.stCaptionMode.value;
+    });
+    bindStyleInput(this.stFontFamily, "change", () => {
+      this.activeJob!.style.font_family = this.stFontFamily.value;
+    });
+    bindStyleInput(this.stFontSize, "input", () => {
+      const v = Number(this.stFontSize.value);
+      this.activeJob!.style.font_size = v;
+      this.stFontSizeVal.textContent = String(v);
+    });
+    bindStyleInput(this.stFontWeight, "change", () => {
+      this.activeJob!.style.font_weight = this.stFontWeight.value as "normal" | "bold";
+    });
+    bindStyleInput(this.stTextColor, "input", () => {
+      this.activeJob!.style.text_color = this.stTextColor.value;
+    });
+    bindStyleInput(this.stHighlightColor, "input", () => {
+      this.activeJob!.style.highlight_color = this.stHighlightColor.value;
+    });
+    bindStyleInput(this.stSecondaryColor, "input", () => {
+      this.activeJob!.style.secondary_color = this.stSecondaryColor.value;
+    });
+    bindStyleInput(this.stBgColor, "input", () => {
+      this.activeJob!.style.bg_color = this.stBgColor.value;
+    });
+    bindStyleInput(this.stBgOpacity, "input", () => {
+      const v = Number(this.stBgOpacity.value);
+      this.activeJob!.style.bg_opacity = v;
+      this.stBgOpacityVal.textContent = String(v);
+    });
+    bindStyleInput(this.stOutlineColor, "input", () => {
+      this.activeJob!.style.outline_color = this.stOutlineColor.value;
+    });
+    bindStyleInput(this.stOutlineWidth, "input", () => {
+      const v = Number(this.stOutlineWidth.value);
+      this.activeJob!.style.outline_width = v;
+      this.stOutlineWidthVal.textContent = String(v);
+    });
+    bindStyleInput(this.stShadowDepth, "input", () => {
+      const v = Number(this.stShadowDepth.value);
+      this.activeJob!.style.shadow_depth = v;
+      this.stShadowDepthVal.textContent = String(v);
+    });
+    bindStyleInput(this.stAlignment, "change", () => {
+      this.activeJob!.style.alignment = this.stAlignment.value as CaptionAlignment;
+    });
+    bindStyleInput(this.stPosY, "input", () => {
+      const v = Number(this.stPosY.value);
+      this.activeJob!.style.position_y_pct = v;
+      this.stPosYVal.textContent = String(v);
+    });
+    bindStyleInput(this.stMaxWidth, "input", () => {
+      const v = Number(this.stMaxWidth.value);
+      this.activeJob!.style.max_width_pct = v;
+      this.stMaxWidthVal.textContent = String(v);
+    });
+    bindStyleInput(this.stLineSpacing, "input", () => {
+      const v = Number(this.stLineSpacing.value);
+      this.activeJob!.style.line_spacing = v;
+      this.stLineSpacingVal.textContent = v.toFixed(2);
+    });
+    bindStyleInput(this.stMaxLines, "change", () => {
+      this.activeJob!.style.max_lines = Number(this.stMaxLines.value);
+    });
+    bindStyleInput(this.stAnimation, "change", () => {
+      this.activeJob!.style.animation = this.stAnimation.value as CaptionAnimation;
+    });
+    bindStyleInput(this.stActiveWord, "change", () => {
+      this.activeJob!.style.active_word_highlight = this.stActiveWord.checked;
+    });
+
+    this.savePresetForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleSaveCustomPreset();
+    });
+
+    // Video Export controls
+    this.expResolution.addEventListener("change", () => void this.updateExportEstimate());
+    this.renderMp4Btn.addEventListener("click", () => void this.handleStartVideoExport());
+
+    this.downloadExportBtn.addEventListener("click", () => {
+      if (!this.activeJob) return;
+      const fmt = this.exportFormat.value as "txt" | "srt" | "vtt" | "ass";
+      const track = this.exportTrack.value as "english" | "original" | "bilingual";
+      void downloadSubtitleTrack(this.activeJob.id, fmt, track).catch((e) => this.showToast(String(e)));
+    });
+    this.copyEnglishBtn.addEventListener("click", () => void this.copyTranslatedText());
+
+    // Glossary & Export Dir Settings
+    this.glossaryForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleAddGlossary();
+    });
+    this.exportDirForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.handleSaveExportDir();
+    });
+  }
+
+  private startPreviewLoop(): void {
+    const tick = () => {
+      if (this.currentView === "editor" && this.activeJob) {
+        this.updateFrameSync();
+      }
+      this.rafId = requestAnimationFrame(tick);
+    };
+    if (this.rafId === null) this.rafId = requestAnimationFrame(tick);
+  }
+
+  private updateFrameSync(): void {
+    if (!this.activeJob) return;
+    const m = this.mediaEl();
+    const now = m.currentTime || 0;
+    const total = Number.isFinite(m.duration) && m.duration > 0 ? m.duration : (this.activeJob.duration_sec || 0);
+    this.timecodeReadout.textContent = `${formatTimecode(now)} / ${formatTimecode(total)}`;
+
+    const activeSeg = renderLiveCaptionOverlay(
+      this.liveCaptionOverlay,
+      this.videoStage,
+      this.activeJob,
+      this.activeJob.style,
+      now,
+    );
+
+    // Move timeline playhead
+    const dur = Math.max(0.5, total || 1);
+    const pct = Math.max(0, Math.min(100, (now / dur) * 100));
+    this.timelinePlayhead.style.left = `${pct}%`;
+
+    // Highlight active segment card & timeline block lightly without rebuilding DOM
+    const activeId = activeSeg?.id ?? -1;
+    this.segmentsContainer.querySelectorAll<HTMLElement>(".segment-card").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.segId) === activeId);
+    });
+    this.timelineBlocks.querySelectorAll<HTMLElement>(".timeline-block").forEach((el) => {
+      el.classList.toggle("active-now", Number(el.dataset.segId) === activeId);
+    });
+  }
+
+  private selectFile(file: File): void {
+    this.selectedFile = file;
+    this.dropzoneFilename.textContent = `${file.name} (${formatBytes(file.size)})`;
+    this.submitBtn.disabled = false;
+    this.formError.hidden = true;
+
+    if (this.preuploadObjectUrl) {
+      URL.revokeObjectURL(this.preuploadObjectUrl);
+      this.preuploadObjectUrl = null;
+    }
+
+    const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|mkv|webm)$/i.test(file.name);
+    this.preuploadPreviewCard.hidden = false;
+    this.preuploadMeta.replaceChildren();
+    const sizePill = document.createElement("span");
+    sizePill.className = "mono-badge";
+    sizePill.textContent = `Size: ${formatBytes(file.size)}`;
+    this.preuploadMeta.appendChild(sizePill);
+
+    if (isVideo) {
+      this.preuploadObjectUrl = URL.createObjectURL(file);
+      this.preuploadVideo.hidden = false;
+      this.preuploadVideo.src = this.preuploadObjectUrl;
+      this.preuploadVideo.onloadedmetadata = () => {
+        const res = document.createElement("span");
+        res.className = "mono-badge";
+        res.textContent = `${this.preuploadVideo.videoWidth}×${this.preuploadVideo.videoHeight}`;
+        const dur = document.createElement("span");
+        dur.className = "mono-badge";
+        dur.textContent = `Duration: ${formatTimeShort(this.preuploadVideo.duration)}`;
+        this.preuploadMeta.append(res, dur);
+      };
+    } else {
+      this.preuploadVideo.hidden = true;
+      this.preuploadVideo.removeAttribute("src");
+    }
+  }
+
+  private async loadHealth(): Promise<void> {
+    try {
+      const h = await fetchHealth();
+      this.health = h;
+      this.models = h.models;
+      this.presets = h.presets;
+
+      const mode = getActiveRuntimeMode();
+      const localDetected = isLocalServerDetected();
+      this.runtimeSwitchBtn.hidden = !localDetected;
+      this.runtimeSwitchBtn.textContent =
+        mode === "local_server" ? "Use On-Device Browser AI" : "Use Local Turbo Engine";
+
+      if (mode === "browser") {
+        const caps = await getDeviceCapabilitiesSnapshot();
+        const activeTier = await getDeviceTier();
+        this.deviceTierPicker.querySelectorAll<HTMLButtonElement>(".tier-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.tier === activeTier);
+        });
+        const accelLabel = caps.hasWebGpu ? "WebGPU + WebCodecs" : "WASM CPU + WebCodecs";
+        this.healthPill.textContent = `ON-DEVICE AI · ${accelLabel}`;
+        this.healthPill.className = "status-pill ok";
+        this.expEncoderBadge.textContent = caps.hasWebCodecs
+          ? "On-Device WebCodecs H.264 + AAC"
+          : "On-Device MediaRecorder Fallback";
+        if (caps.warnings.length > 0) {
+          this.deviceCompatBanner.hidden = false;
+          this.deviceCompatBanner.textContent = `Device notice: ${caps.warnings.join(" • ")}`;
+        } else {
+          this.deviceCompatBanner.hidden = true;
+        }
+      } else {
+        this.deviceCompatBanner.hidden = true;
+        const qsv = Boolean(h.available_encoders.h264_qsv);
+        const ok = h.ffmpeg_available && h.ffprobe_available;
+        this.healthPill.textContent = ok
+          ? (qsv ? "LOCAL TURBO ENGINE · Intel QSV Ready" : "LOCAL TURBO ENGINE · FFmpeg Ready")
+          : "FFmpeg Missing";
+        this.healthPill.className = `status-pill ${ok ? "ok" : "err"}`;
+        this.expEncoderBadge.textContent = qsv
+          ? "Intel Quick Sync (h264_qsv) Active"
+          : "CPU libx264 Active";
+      }
+      this.modelsStoragePath.textContent = `Local weights storage: ${h.models_dir}`;
+      this.exportDirCaption.textContent = `Rendered MP4 destination: ${h.default_export_dir}`;
+      this.exportDirInput.value = h.default_export_dir;
+      this.dropzoneHint.textContent =
+        `MP4, MOV, MKV, WebM, WAV, MP3, M4A — processed 100% on your device`;
+
+      this.renderOfflineToggle(h.offline_mode);
+      this.updateModelCountsAndSelects();
+      void this.refreshOfflineReadiness();
+
+      this.asrProviderField.hidden = !h.cloud_extensions_enabled;
+      this.populateSelect(
+        this.asrProviderSelect,
+        h.asr_providers.map((p) => ({ value: p.id, label: p.name })),
+        "local_whisper",
+      );
+      this.populateSelect(
+        this.translationProvSelect,
+        h.translation_providers.map((p) => ({ value: p.id, label: p.name })),
+        "local_nllb",
+      );
+      this.populateSelect(
+        this.sourceLangSelect,
+        h.languages.map((l) => ({
+          value: l.code,
+          label: l.code === "auto" ? l.name : `${l.name} — ${l.native_name}`,
+        })),
+        "auto",
+      );
+      this.populateSelect(
+        this.targetLangSelect,
+        h.target_languages.map((l) => ({
+          value: l.code,
+          label: `${l.name} — ${l.native_name}`,
+        })),
+        "en",
+      );
+      this.populateSelect(
+        this.initialPresetSelect,
+        h.presets.map((p) => ({ value: p.id, label: `${p.name} (${p.category})` })),
+        "youtube_clean",
+      );
+      this.populateSelect(
+        this.stFontFamily,
+        h.fonts.map((f) => ({ value: f.id, label: f.label })),
+        "Segoe UI",
+      );
+
+      this.renderPresetsGallery();
+      this.updateProviderNotes();
+    } catch (err) {
+      this.healthPill.textContent = `Backend offline (${err instanceof Error ? err.message : "error"})`;
+      this.healthPill.className = "status-pill err";
+    }
+  }
+
+  private renderOfflineToggle(offline: boolean): void {
+    this.offlineToggleBtn.setAttribute("aria-pressed", String(offline));
+    this.offlineToggleBtn.classList.toggle("offline-locked", offline);
+    this.offlineToggleBtn.textContent = offline ? "OFFLINE LOCKED" : "LOCAL · AUTO-CACHE";
+    this.privacyStatusText.textContent = offline
+      ? "Strict Offline Mode is LOCKED: zero outbound network requests permitted; only cached local AI models run."
+      : "Local AI Mode: your videos never leave your PC. Internet is used only if you download an open-source model in AI Models.";
+  }
+
+  private async toggleOfflineMode(): Promise<void> {
+    if (!this.health) return;
+    try {
+      const res = await setOfflineMode(!this.health.offline_mode);
+      this.health.offline_mode = res.offline_mode;
+      this.renderOfflineToggle(res.offline_mode);
+      this.showToast(res.privacy_notice);
+      if (this.currentView === "models") this.renderModelsPage();
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Failed to toggle offline mode.");
+    }
+  }
+
+  private updateModelCountsAndSelects(): void {
+    const readyCount = this.models.filter((m) => m.state === "ready").length;
+    this.modelsReadyCount.textContent = String(readyCount);
+
+    const prevW = this.whisperModelSelect.value || this.health?.default_whisper_model || "large-v3-turbo";
+    this.populateSelect(
+      this.whisperModelSelect,
+      this.models
+        .filter((m) => m.kind === "asr")
+        .map((m) => ({
+          value: m.short_id,
+          label: `${m.name}${m.recommended ? " ★" : ""} [${m.state === "ready" ? "Ready Offline" : `~${m.size_mb} MB`}]`,
+        })),
+      prevW,
+    );
+
+    const prevTr = this.translationModelSelect.value || this.health?.default_translation_model || "nllb-200-600m-int8";
+    this.populateSelect(
+      this.translationModelSelect,
+      this.models
+        .filter((m) => m.kind === "translation")
+        .map((m) => ({
+          value: m.short_id || m.id,
+          label: `${m.name}${m.recommended ? " ★" : ""} [${m.state === "ready" ? "Ready Offline" : `~${m.size_mb} MB`}]`,
+        })),
+      prevTr,
+    );
+  }
+
+  private populateSelect(
+    select: HTMLSelectElement,
+    options: Array<{ value: string; label: string }>,
+    defaultValue: string,
+  ): void {
+    select.replaceChildren();
+    for (const opt of options) {
+      const el = document.createElement("option");
+      el.value = opt.value;
+      el.textContent = opt.label;
+      if (opt.value === defaultValue) el.selected = true;
+      select.appendChild(el);
+    }
+  }
+
+  private updateProviderNotes(): void {
+    const asrModel = this.models.find(
+      (m) => m.kind === "asr" && m.short_id === this.whisperModelSelect.value,
+    );
+    if (asrModel && !asrModel.supports_whisper_translate && this.translationProvSelect.value === "whisper_direct") {
+      this.translationProvSelect.value = "local_nllb";
+      this.showToast("Auto-selected Local NLLB-200 for Whisper Large v3 Turbo.");
+    }
+    this.translationModelField.hidden = this.translationProvSelect.value !== "local_nllb";
+    this.providerNote.textContent = asrModel
+      ? `${asrModel.arabic_quality} · ${asrModel.state === "ready" ? `Cached offline (${asrModel.disk_mb} MB)` : `One-time ${asrModel.size_mb} MB download`}`
+      : "";
+  }
+
+  // --- Projects & Upload ---
+
+  private async refreshProjects(): Promise<void> {
+    try {
+      this.jobs = await listJobs(this.historySearch.value);
+      this.historyCount.textContent = String(this.jobs.length);
+      this.renderProjectsGrid();
+    } catch {
+      /* Ignore transient errors. */
+    }
+  }
+
+  private renderProjectsGrid(): void {
+    this.projectsGrid.replaceChildren();
+    if (this.jobs.length === 0) {
+      const p = document.createElement("p");
+      p.className = "history-empty";
+      p.textContent = "No video projects yet. Drop a video above to generate synchronized translated subtitles.";
+      this.projectsGrid.appendChild(p);
+      return;
+    }
+
+    for (const job of this.jobs) {
+      const card = document.createElement("article");
+      card.className = "project-card";
+
+      const top = document.createElement("div");
+      top.className = "project-card-top";
+      const name = document.createElement("h3");
+      name.className = "project-name";
+      name.textContent = job.filename;
+      const badge = document.createElement("span");
+      badge.className = `job-badge ${badgeClass(job.status)}`;
+      badge.textContent = job.status.replace("_", " ");
+      top.append(name, badge);
+
+      const meta = document.createElement("div");
+      meta.className = "job-meta-row";
+      const tags: string[] = [
+        `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}`,
+      ];
+      if (job.video_width && job.video_height) tags.push(`${job.video_width}×${job.video_height}`);
+      if (job.duration_sec !== null) tags.push(formatTimeShort(job.duration_sec));
+      tags.push(`${job.segment_count} captions`);
+      if (job.export_count > 0) tags.push(`${job.export_count} MP4`);
+      for (const t of tags) {
+        const s = document.createElement("span");
+        s.className = "mono-badge";
+        s.textContent = t;
+        meta.appendChild(s);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "project-card-actions";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn btn-primary btn-sm";
+      openBtn.textContent = "Open Caption Editor";
+      openBtn.addEventListener("click", () => void this.openProjectInEditor(job.id));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-sm";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => this.promptDeleteJob(job.id));
+
+      actions.append(openBtn, delBtn);
+      card.append(top, meta, actions);
+      this.projectsGrid.appendChild(card);
+    }
+  }
+
+  private async handleCreateProject(): Promise<void> {
+    if (!this.selectedFile) return;
+    this.formError.hidden = true;
+    this.submitBtn.disabled = true;
+    this.submitBtn.textContent = "Uploading video & starting local AI...";
+
+    try {
+      const created = await createJob({
+        file: this.selectedFile,
+        asrProvider: this.asrProviderSelect.value || "local_whisper",
+        translationProvider: this.translationProvSelect.value,
+        translationModel: this.translationModelSelect.value || "nllb-200-600m-int8",
+        sourceLanguage: this.sourceLangSelect.value,
+        targetLanguage: this.targetLangSelect.value,
+        captionMode: this.initialModeSelect.value,
+        presetId: this.initialPresetSelect.value,
+        whisperModel: this.whisperModelSelect.value,
+        enableDiarization: false,
+      });
+
+      this.selectedFile = null;
+      this.fileInput.value = "";
+      this.dropzoneFilename.textContent = "Drop a video here (MP4, MOV, MKV, WebM), or click to browse";
+      this.preuploadPreviewCard.hidden = true;
+
+      await this.refreshProjects();
+      await this.openProjectInEditor(created.id);
+      this.showToast(`Generating synchronized captions locally for ${created.filename}`);
+    } catch (err) {
+      this.formError.textContent = err instanceof Error ? err.message : "Upload failed.";
+      this.formError.hidden = false;
+    } finally {
+      this.submitBtn.textContent = "Generate Video Captions & Open Editor";
+      this.submitBtn.disabled = !this.selectedFile;
+    }
+  }
+
+  // --- Caption Editor Workspace ---
+
+  private async openProjectInEditor(jobId: string): Promise<void> {
+    this.editingSegmentId = null;
+    this.selectedSegmentId = null;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.updateUndoRedoButtons();
+    this.switchView("editor");
+
+    try {
+      const detail = await fetchJob(jobId);
+      this.activeJob = detail;
+      this.renderActiveJob(detail);
+      this.scheduleJobPollIfNeeded(detail);
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Failed to open project.");
+    }
+  }
+
+  private scheduleJobPollIfNeeded(job: JobDetail): void {
+    if (this.jobPollTimer !== null) {
+      window.clearTimeout(this.jobPollTimer);
+      this.jobPollTimer = null;
+    }
+    if (!ACTIVE_JOB_STATUSES.has(job.status)) return;
+
+    this.jobPollTimer = window.setTimeout(async () => {
+      if (!this.activeJob || this.activeJob.id !== job.id) return;
+      try {
+        const fresh = await fetchJob(job.id);
+        this.activeJob = fresh;
+        this.renderActiveJob(fresh);
+        await this.refreshProjects();
+        if (!ACTIVE_JOB_STATUSES.has(fresh.status)) {
+          void this.refreshModels().then(() => this.refreshOfflineReadiness());
+        }
+        this.scheduleJobPollIfNeeded(fresh);
+      } catch {
+        this.scheduleJobPollIfNeeded(job);
+      }
+    }, 1100);
+  }
+
+  private renderActiveJob(job: JobDetail): void {
+    this.editorEmptyState.hidden = true;
+    this.editorWorkspace.hidden = false;
+    this.activeJobTitle.textContent = job.filename;
+
+    this.activeJobMeta.replaceChildren();
+    const tags: string[] = [
+      `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}`,
+      `Whisper ${job.whisper_model}`,
+    ];
+    if (job.video_width && job.video_height) {
+      tags.push(`${job.video_width}×${job.video_height}${job.video_fps ? ` @ ${job.video_fps} fps` : ""}`);
+    }
+    if (job.duration_sec !== null) tags.push(formatTimeShort(job.duration_sec));
+    tags.push(`${job.segments.length} captions`);
+    for (const t of tags) {
+      const s = document.createElement("span");
+      s.className = "mono-badge";
+      s.textContent = t;
+      this.activeJobMeta.appendChild(s);
+    }
+
+    const isRunning = ACTIVE_JOB_STATUSES.has(job.status);
+    this.cancelJobBtn.hidden = !isRunning;
+    this.retryJobBtn.hidden = isRunning;
+    this.quickExportMp4Btn.disabled = isRunning || job.segments.length === 0;
+    this.renderMp4Btn.disabled = isRunning || job.segments.length === 0;
+
+    this.progressPanel.hidden = !isRunning;
+    if (isRunning) {
+      this.progressStage.textContent = job.stage_message;
+      this.progressPercent.textContent = `${job.progress}%`;
+      this.progressBar.value = job.progress;
+    }
+
+    if (job.error_message) {
+      this.jobErrorBanner.textContent = job.error_message;
+      this.jobErrorBanner.hidden = false;
+    } else {
+      this.jobErrorBanner.hidden = true;
+    }
+
+    const flagged = job.segments.filter((s) => s.uncertain).length;
+    this.flaggedOnlyWrap.hidden = flagged === 0;
+    if (flagged > 0 && !isRunning) {
+      this.uncertaintySummaryBanner.textContent =
+        `${flagged} caption${flagged === 1 ? " is" : "s are"} flagged for review (low confidence, script mismatch, or translation check). Edit & save to verify.`;
+      this.uncertaintySummaryBanner.hidden = false;
+    } else {
+      this.uncertaintySummaryBanner.hidden = true;
+    }
+
+    // Bind media player only when switching project
+    if (this.lastPlayedMediaJobId !== job.id) {
+      this.lastPlayedMediaJobId = job.id;
+      const rate = Number(this.playbackRateSelect.value) || 1;
+      if (job.media_kind === "video") {
+        this.audioPlayer.hidden = true;
+        this.audioPlayer.removeAttribute("src");
+        this.audioCanvasPlaceholder.hidden = true;
+        this.videoPlayer.hidden = false;
+        this.videoPlayer.src = job.media_url;
+        this.videoPlayer.playbackRate = rate;
+      } else {
+        this.videoPlayer.hidden = true;
+        this.videoPlayer.removeAttribute("src");
+        this.audioCanvasPlaceholder.hidden = false;
+        this.audioPlayer.hidden = false;
+        this.audioPlayer.src = job.media_url;
+        this.audioPlayer.playbackRate = rate;
+      }
+    }
+
+    this.syncStyleInputsFromJob(job.style);
+    this.renderTimeline(job);
+    this.renderSegments(job);
+    this.renderExportList(this.jobExportsList, job.exports);
+    this.scheduleExportPollIfNeeded(job.exports);
+    if (this.currentInspector === "export") void this.updateExportEstimate();
+    this.updateFrameSync();
+  }
+
+  private syncStyleInputsFromJob(s: CaptionStyle): void {
+    this.quickModeSelect.value = s.caption_mode;
+    this.stCaptionMode.value = s.caption_mode;
+    this.stFontFamily.value = s.font_family;
+    this.stFontSize.value = String(s.font_size);
+    this.stFontSizeVal.textContent = String(s.font_size);
+    this.stFontWeight.value = s.font_weight;
+    this.stTextColor.value = s.text_color;
+    this.stHighlightColor.value = s.highlight_color;
+    this.stSecondaryColor.value = s.secondary_color;
+    this.stBgColor.value = s.bg_color;
+    this.stBgOpacity.value = String(s.bg_opacity);
+    this.stBgOpacityVal.textContent = String(s.bg_opacity);
+    this.stOutlineColor.value = s.outline_color;
+    this.stOutlineWidth.value = String(s.outline_width);
+    this.stOutlineWidthVal.textContent = String(s.outline_width);
+    this.stShadowDepth.value = String(s.shadow_depth);
+    this.stShadowDepthVal.textContent = String(s.shadow_depth);
+    this.stAlignment.value = s.alignment;
+    this.stPosY.value = String(s.position_y_pct);
+    this.stPosYVal.textContent = String(s.position_y_pct);
+    this.stMaxWidth.value = String(s.max_width_pct);
+    this.stMaxWidthVal.textContent = String(s.max_width_pct);
+    this.stLineSpacing.value = String(s.line_spacing);
+    this.stLineSpacingVal.textContent = s.line_spacing.toFixed(2);
+    this.stMaxLines.value = String(s.max_lines);
+    this.stAnimation.value = s.animation;
+    this.stActiveWord.checked = s.active_word_highlight;
+    this.renderPresetsGallery();
+  }
+
+  private scheduleStyleSave(): void {
+    if (!this.activeJob) return;
+    const jobId = this.activeJob.id;
+    const styleSnap = { ...this.activeJob.style };
+    if (this.styleSaveTimer !== null) window.clearTimeout(this.styleSaveTimer);
+    this.styleSaveTimer = window.setTimeout(() => {
+      void saveJobStyle(jobId, styleSnap).catch(() => {});
+    }, 350);
+  }
+
+  // --- Visual Interactive Timeline ---
+
+  private renderTimeline(job: JobDetail): void {
+    const dur = Math.max(1, job.duration_sec || 10);
+    const zoom = Number(this.timelineZoom.value) || 1.5;
+    this.timelineTrack.style.width = `${Math.max(100, Math.round(dur * 24 * zoom))}px`;
+    this.timelineBlocks.replaceChildren();
+
+    for (const seg of job.segments) {
+      const leftPct = (seg.start_sec / dur) * 100;
+      const widthPct = Math.max(1.2, ((seg.end_sec - seg.start_sec) / dur) * 100);
+      const block = document.createElement("button");
+      block.type = "button";
+      block.className = `timeline-block${seg.id === this.selectedSegmentId ? " selected" : ""}${seg.uncertain ? " uncertain" : ""}`;
+      block.dataset.segId = String(seg.id);
+      block.style.left = `${leftPct}%`;
+      block.style.width = `${widthPct}%`;
+      block.title = `${formatTimecode(seg.start_sec)}–${formatTimecode(seg.end_sec)}: ${seg.english_text || seg.original_text}`;
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "tl-block-time";
+      timeEl.textContent = `${formatTimeShort(seg.start_sec)}–${formatTimeShort(seg.end_sec)}`;
+
+      const txtEl = document.createElement("span");
+      txtEl.className = "tl-block-text";
+      txtEl.textContent = seg.english_text || seg.original_text || "(empty)";
+
+      block.append(timeEl, txtEl);
+      block.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.selectedSegmentId = seg.id;
+        this.mediaEl().currentTime = seg.start_sec;
+        this.updateTimelineButtons();
+        this.renderTimeline(job);
+        this.renderSegments(job);
+        this.updateFrameSync();
+      });
+      this.timelineBlocks.appendChild(block);
+    }
+    this.updateTimelineButtons();
+  }
+
+  private updateTimelineButtons(): void {
+    const segs = this.activeJob?.segments ?? [];
+    const idx = segs.findIndex((s) => s.id === this.selectedSegmentId);
+    const hasSelected = idx >= 0;
+    this.tlSplitBtn.disabled = !hasSelected;
+    this.tlDeleteBtn.disabled = !hasSelected;
+    this.tlMergeBtn.disabled = !(hasSelected && idx + 1 < segs.length);
+  }
+
+  // --- Undo / Redo ---
+
+  private pushUndoSnapshot(): void {
+    if (!this.activeJob) return;
+    this.undoStack.push(structuredClone(this.activeJob.segments));
+    if (this.undoStack.length > 30) this.undoStack.shift();
+    this.redoStack = [];
+    this.updateUndoRedoButtons();
+  }
+
+  private updateUndoRedoButtons(): void {
+    this.undoBtn.disabled = this.undoStack.length === 0;
+    this.redoBtn.disabled = this.redoStack.length === 0;
+  }
+
+  private async handleUndo(): Promise<void> {
+    if (!this.activeJob || this.undoStack.length === 0) return;
+    const prev = this.undoStack.pop()!;
+    this.redoStack.push(structuredClone(this.activeJob.segments));
+    const restored = await restoreSegmentsSnapshot(this.activeJob.id, prev);
+    this.activeJob.segments = restored;
+    this.editingSegmentId = null;
+    this.updateUndoRedoButtons();
+    this.renderTimeline(this.activeJob);
+    this.renderSegments(this.activeJob);
+    this.updateFrameSync();
+    this.showToast("Undid last caption change.");
+  }
+
+  private async handleRedo(): Promise<void> {
+    if (!this.activeJob || this.redoStack.length === 0) return;
+    const next = this.redoStack.pop()!;
+    this.undoStack.push(structuredClone(this.activeJob.segments));
+    const restored = await restoreSegmentsSnapshot(this.activeJob.id, next);
+    this.activeJob.segments = restored;
+    this.editingSegmentId = null;
+    this.updateUndoRedoButtons();
+    this.renderTimeline(this.activeJob);
+    this.renderSegments(this.activeJob);
+    this.updateFrameSync();
+    this.showToast("Redid caption change.");
+  }
+
+  // --- Timeline & Segment Mutations ---
+
+  private async handleAddCaptionAtPlayhead(): Promise<void> {
+    if (!this.activeJob) return;
+    this.pushUndoSnapshot();
+    const now = Number((this.mediaEl().currentTime || 0).toFixed(2));
+    const dur = this.activeJob.duration_sec || 60;
+    const end = Number(Math.min(dur, now + 2.5).toFixed(2));
+    try {
+      const created = await insertSegment(this.activeJob.id, {
+        start_sec: now,
+        end_sec: Math.max(now + 0.5, end),
+        original_text: "",
+        english_text: "New caption...",
+      });
+      const fresh = await fetchJob(this.activeJob.id);
+      this.activeJob = fresh;
+      this.selectedSegmentId = created.id;
+      this.editingSegmentId = created.id;
+      this.renderActiveJob(fresh);
+      this.showToast("Added caption at playhead.");
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Add caption failed.");
+    }
+  }
+
+  private async handleSplitSelected(segIdOverride?: number): Promise<void> {
+    if (!this.activeJob) return;
+    const targetId = segIdOverride ?? this.selectedSegmentId;
+    if (!targetId) return;
+    this.pushUndoSnapshot();
+    const now = this.mediaEl().currentTime;
+    try {
+      const segs = await splitSegment(this.activeJob.id, targetId, now);
+      this.activeJob.segments = segs;
+      this.editingSegmentId = null;
+      this.renderActiveJob(this.activeJob);
+      this.showToast("Caption split into two segments.");
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Split failed.");
+    }
+  }
+
+  private async handleMergeSelected(firstIdOverride?: number): Promise<void> {
+    if (!this.activeJob) return;
+    const targetId = firstIdOverride ?? this.selectedSegmentId;
+    const idx = this.activeJob.segments.findIndex((s) => s.id === targetId);
+    if (idx < 0 || idx + 1 >= this.activeJob.segments.length) return;
+    this.pushUndoSnapshot();
+    try {
+      const segs = await mergeSegments(
+        this.activeJob.id,
+        this.activeJob.segments[idx].id,
+        this.activeJob.segments[idx + 1].id,
+      );
+      this.activeJob.segments = segs;
+      this.editingSegmentId = null;
+      this.renderActiveJob(this.activeJob);
+      this.showToast("Merged with next caption.");
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Merge failed.");
+    }
+  }
+
+  private async handleDeleteSelected(segIdOverride?: number): Promise<void> {
+    if (!this.activeJob) return;
+    const targetId = segIdOverride ?? this.selectedSegmentId;
+    if (!targetId) return;
+    this.pushUndoSnapshot();
+    try {
+      await deleteSegment(this.activeJob.id, targetId);
+      this.activeJob.segments = this.activeJob.segments.filter((s) => s.id !== targetId);
+      if (this.selectedSegmentId === targetId) this.selectedSegmentId = null;
+      if (this.editingSegmentId === targetId) this.editingSegmentId = null;
+      this.renderActiveJob(this.activeJob);
+      this.showToast("Deleted caption segment.");
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Delete caption failed.");
+    }
+  }
+
+  private async handleFindReplace(): Promise<void> {
+    if (!this.activeJob) return;
+    const findText = this.frFind.value;
+    if (!findText) return;
+    this.pushUndoSnapshot();
+    try {
+      const res = await findReplaceSegments(this.activeJob.id, {
+        find_text: findText,
+        replace_text: this.frReplace.value,
+        track: this.frTrack.value as "english" | "original" | "both",
+      });
+      this.activeJob.segments = res.segments;
+      this.renderActiveJob(this.activeJob);
+      this.showToast(`Updated ${res.replaced_segments} caption segment(s).`);
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Replace failed.");
+    }
+  }
+
+  // --- Caption Cards ---
+
+  private renderSegments(job: JobDetail): void {
+    this.segmentsContainer.replaceChildren();
+    const filter = this.segmentSearch.value.trim().toLowerCase();
+    const onlyFlagged = this.flaggedOnlyToggle.checked;
+
+    const filtered = job.segments.filter((s) => {
+      if (onlyFlagged && !s.uncertain) return false;
+      if (!filter) return true;
+      return (
+        s.original_text.toLowerCase().includes(filter) ||
+        s.english_text.toLowerCase().includes(filter)
+      );
+    });
+
+    this.segmentCountLabel.textContent = `${filtered.length}/${job.segments.length}`;
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "history-empty";
+      empty.textContent = ACTIVE_JOB_STATUSES.has(job.status)
+        ? "Generating synchronized captions locally..."
+        : "No captions match this filter.";
+      this.segmentsContainer.appendChild(empty);
+      return;
+    }
+
+    const origLang = (job.detected_language || job.source_language).split("-")[0];
+    const tgtLang = (job.target_language || "en").split("-")[0];
+
+    for (const seg of filtered) {
+      const card = document.createElement("article");
+      card.className = `segment-card${seg.id === this.selectedSegmentId ? " selected" : ""}${seg.uncertain ? " uncertain" : ""}`;
+      card.dataset.segId = String(seg.id);
+
+      const head = document.createElement("div");
+      head.className = "segment-head";
+
+      const left = document.createElement("div");
+      left.className = "segment-head-left";
+
+      const tBtn = document.createElement("button");
+      tBtn.type = "button";
+      tBtn.className = "timestamp-btn";
+      tBtn.textContent = `#${seg.seq} · ${formatTimecode(seg.start_sec)} – ${formatTimecode(seg.end_sec)}`;
+      tBtn.addEventListener("click", () => {
+        this.selectedSegmentId = seg.id;
+        this.mediaEl().currentTime = seg.start_sec;
+        this.renderTimeline(job);
+        this.renderSegments(job);
+        this.updateFrameSync();
+      });
+      left.appendChild(tBtn);
+
+      const cpsBadge = document.createElement("span");
+      cpsBadge.className = `edited-pill ${seg.cps > 21 ? "cps-fast" : "cps-ok"}`;
+      cpsBadge.textContent = `${seg.cps} cps`;
+      left.appendChild(cpsBadge);
+
+      if (seg.uncertain) {
+        const u = document.createElement("span");
+        u.className = "uncertain-pill";
+        u.textContent = "Review";
+        left.appendChild(u);
+      } else if (seg.edited) {
+        const ed = document.createElement("span");
+        ed.className = "edited-pill";
+        ed.textContent = "Edited";
+        left.appendChild(ed);
+      }
+
+      const right = document.createElement("div");
+      right.className = "segment-head-right";
+      const isEditing = this.editingSegmentId === seg.id;
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-ghost btn-sm";
+      editBtn.textContent = isEditing ? "Close" : "Edit";
+      editBtn.addEventListener("click", () => {
+        this.selectedSegmentId = seg.id;
+        this.editingSegmentId = isEditing ? null : seg.id;
+        this.renderSegments(job);
+      });
+      right.appendChild(editBtn);
+
+      head.append(left, right);
+      card.appendChild(head);
+
+      if (seg.uncertain && seg.uncertainty_reason && !isEditing) {
+        const note = document.createElement("p");
+        note.className = "uncertainty-note";
+        note.textContent = seg.uncertainty_reason;
+        card.appendChild(note);
+      }
+
+      if (isEditing) {
+        card.appendChild(this.buildSegmentEditor(job, seg, origLang, tgtLang));
+      } else {
+        const transBox = document.createElement("div");
+        transBox.className = "track-box";
+        const tl = document.createElement("span");
+        tl.className = "track-label";
+        tl.textContent = `Translated (${tgtLang.toUpperCase()})`;
+        const tp = document.createElement("p");
+        tp.className = "track-text";
+        tp.dir = job.target_is_rtl ? "rtl" : "ltr";
+        tp.lang = tgtLang;
+        tp.textContent = seg.english_text || "—";
+        transBox.append(tl, tp);
+
+        const origBox = document.createElement("div");
+        origBox.className = "track-box";
+        const ol = document.createElement("span");
+        ol.className = "track-label";
+        ol.textContent = `Original (${origLang.toUpperCase()})`;
+        const op = document.createElement("p");
+        op.className = "track-text";
+        op.dir = job.is_rtl ? "rtl" : "ltr";
+        op.lang = origLang;
+        op.textContent = seg.original_text || "—";
+        origBox.append(ol, op);
+
+        card.append(transBox, origBox);
+      }
+
+      this.segmentsContainer.appendChild(card);
+    }
+  }
+
+  private buildSegmentEditor(
+    job: JobDetail,
+    seg: SegmentItem,
+    origLang: string,
+    tgtLang: string,
+  ): HTMLFormElement {
+    const form = document.createElement("form");
+    form.className = "style-section";
+
+    const timeRow = document.createElement("div");
+    timeRow.className = "time-edit-row";
+
+    const startField = document.createElement("div");
+    startField.className = "field";
+    const startLbl = document.createElement("label");
+    startLbl.textContent = "Start (sec)";
+    const startIn = document.createElement("input");
+    startIn.type = "number";
+    startIn.step = "0.05";
+    startIn.min = "0";
+    startIn.className = "text-input";
+    startIn.value = String(seg.start_sec);
+    startField.append(startLbl, startIn);
+
+    const endField = document.createElement("div");
+    endField.className = "field";
+    const endLbl = document.createElement("label");
+    endLbl.textContent = "End (sec)";
+    const endIn = document.createElement("input");
+    endIn.type = "number";
+    endIn.step = "0.05";
+    endIn.min = "0.1";
+    endIn.className = "text-input";
+    endIn.value = String(seg.end_sec);
+    endField.append(endLbl, endIn);
+
+    timeRow.append(startField, endField);
+
+    const trLbl = document.createElement("label");
+    trLbl.className = "track-label";
+    trLbl.textContent = `Translated Caption (${tgtLang.toUpperCase()})`;
+    const trInput = document.createElement("textarea");
+    trInput.className = "segment-textarea";
+    trInput.dir = job.target_is_rtl ? "rtl" : "ltr";
+    trInput.value = seg.english_text;
+
+    const origLbl = document.createElement("label");
+    origLbl.className = "track-label";
+    origLbl.textContent = `Original Caption (${origLang.toUpperCase()})`;
+    const origInput = document.createElement("textarea");
+    origInput.className = "segment-textarea";
+    origInput.dir = job.is_rtl ? "rtl" : "ltr";
+    origInput.value = seg.original_text;
+
+    const imeSafeEnter = (ev: KeyboardEvent) => {
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        if (ev.isComposing || ev.keyCode === 229) return;
+        form.requestSubmit();
+      }
+    };
+    trInput.addEventListener("keydown", imeSafeEnter);
+    origInput.addEventListener("keydown", imeSafeEnter);
+
+    const actions = document.createElement("div");
+    actions.className = "edit-actions";
+
+    const splitBtn = document.createElement("button");
+    splitBtn.type = "button";
+    splitBtn.className = "btn btn-ghost btn-sm";
+    splitBtn.textContent = "Split";
+    splitBtn.addEventListener("click", () => void this.handleSplitSelected(seg.id));
+
+    const mergeBtn = document.createElement("button");
+    mergeBtn.type = "button";
+    mergeBtn.className = "btn btn-ghost btn-sm";
+    mergeBtn.textContent = "Merge Next";
+    mergeBtn.addEventListener("click", () => void this.handleMergeSelected(seg.id));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-ghost btn-sm";
+    delBtn.textContent = "Delete";
+    delBtn.addEventListener("click", () => void this.handleDeleteSelected(seg.id));
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "submit";
+    saveBtn.className = "btn btn-primary btn-sm";
+    saveBtn.textContent = "Save";
+
+    actions.append(splitBtn, mergeBtn, delBtn, saveBtn);
+    form.append(timeRow, trLbl, trInput, origLbl, origInput, actions);
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      this.pushUndoSnapshot();
+      try {
+        await updateSegment(job.id, seg.id, {
+          start_sec: Number(startIn.value),
+          end_sec: Number(endIn.value),
+          original_text: origInput.value,
+          english_text: trInput.value,
+        });
+        const fresh = await fetchJob(job.id);
+        this.activeJob = fresh;
+        this.editingSegmentId = null;
+        this.renderActiveJob(fresh);
+        this.showToast("Caption timing & text saved.");
+      } catch (err) {
+        this.undoStack.pop();
+        this.updateUndoRedoButtons();
+        this.showToast(err instanceof Error ? err.message : "Save failed.");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    return form;
+  }
+
+  // --- Style Presets ---
+
+  private renderPresetsGallery(): void {
+    this.presetsGrid.replaceChildren();
+    const activePresetId = this.activeJob?.style.preset_id;
+
+    for (const preset of this.presets) {
+      const card = document.createElement("div");
+      card.className = `preset-card${preset.id === activePresetId ? " active" : ""}`;
+
+      const top = document.createElement("div");
+      top.className = "preset-card-top";
+      const name = document.createElement("span");
+      name.className = "preset-name";
+      name.textContent = preset.name;
+      top.appendChild(name);
+
+      if (!preset.builtin) {
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "btn btn-ghost btn-sm";
+        rm.textContent = "×";
+        rm.title = "Delete custom preset";
+        rm.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await deletePreset(preset.id);
+          this.presets = await fetchPresets();
+          this.renderPresetsGallery();
+        });
+        top.appendChild(rm);
+      }
+
+      const cat = document.createElement("span");
+      cat.className = "preset-cat";
+      cat.textContent = preset.category;
+
+      card.append(top, cat);
+      card.addEventListener("click", () => {
+        if (!this.activeJob) return;
+        this.activeJob.style = { ...preset.style, preset_id: preset.id };
+        this.syncStyleInputsFromJob(this.activeJob.style);
+        this.scheduleStyleSave();
+        this.updateFrameSync();
+        this.showToast(`Applied "${preset.name}" style preset.`);
+      });
+      this.presetsGrid.appendChild(card);
+    }
+  }
+
+  private async handleSaveCustomPreset(): Promise<void> {
+    if (!this.activeJob) return;
+    const name = this.customPresetName.value.trim();
+    if (!name) return;
+    try {
+      await createPreset({
+        name,
+        category: "Custom",
+        description: "Saved custom Bayan Studio preset",
+        style: this.activeJob.style,
+      });
+      this.customPresetName.value = "";
+      this.presets = await fetchPresets();
+      this.renderPresetsGallery();
+      this.showToast(`Saved custom preset "${name}".`);
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Could not save preset.");
+    }
+  }
+
+  // --- Video MP4 Export Queue ---
+
+  private async updateExportEstimate(): Promise<void> {
+    if (!this.activeJob) return;
+    try {
+      const est = await fetchExportEstimate(this.activeJob.id, this.expResolution.value);
+      this.expSizeEstimate.textContent = `Est. MP4 size: ~${est.estimated_mb} MB`;
+    } catch {
+      this.expSizeEstimate.textContent = "Est. MP4 size: —";
+    }
+  }
+
+  private async handleStartVideoExport(): Promise<void> {
+    if (!this.activeJob) return;
+    this.renderMp4Btn.disabled = true;
+    try {
+      await saveJobStyle(this.activeJob.id, this.activeJob.style);
+      const exp = await createVideoExport(this.activeJob.id, {
+        resolution: this.expResolution.value as "original" | "1080p" | "720p",
+        encoder: this.expEncoder.value as "auto" | "qsv" | "cpu",
+        burn_in: this.expBurnIn.checked,
+        soft_subtitles: this.expSoftSub.checked,
+        include_speakers: false,
+        style: this.activeJob.style,
+      });
+      this.showToast(`Started MP4 render (${exp.resolution})...`);
+      const fresh = await fetchJob(this.activeJob.id);
+      this.activeJob = fresh;
+      this.renderActiveJob(fresh);
+      await this.refreshAllExports();
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Export failed to start.");
+    } finally {
+      this.renderMp4Btn.disabled = false;
+    }
+  }
+
+  private async refreshAllExports(): Promise<void> {
+    try {
+      this.allExports = await listExports();
+      this.navExportsCount.textContent = String(this.allExports.length);
+      this.renderExportList(this.allExportsList, this.allExports);
+      this.scheduleExportPollIfNeeded(this.allExports);
+    } catch {
+      /* Ignore transient errors. */
+    }
+  }
+
+  private scheduleExportPollIfNeeded(records: ExportRecord[]): void {
+    const hasActive = records.some((e) => ACTIVE_EXPORT_STATUSES.has(e.status));
+    if (!hasActive) return;
+    if (this.exportPollTimer !== null) window.clearTimeout(this.exportPollTimer);
+    this.exportPollTimer = window.setTimeout(async () => {
+      await this.refreshAllExports();
+      if (this.activeJob) {
+        const fresh = await fetchJob(this.activeJob.id);
+        this.activeJob.exports = fresh.exports;
+        this.renderExportList(this.jobExportsList, fresh.exports);
+      }
+      await this.refreshProjects();
+    }, 1000);
+  }
+
+  private renderExportList(container: HTMLElement, records: ExportRecord[]): void {
+    container.replaceChildren();
+    if (records.length === 0) {
+      const p = document.createElement("p");
+      p.className = "history-empty";
+      p.textContent = "No MP4 exports rendered yet.";
+      container.appendChild(p);
+      return;
+    }
+
+    for (const exp of records) {
+      const card = document.createElement("div");
+      card.className = "export-card";
+
+      const top = document.createElement("div");
+      top.className = "export-card-top";
+      const title = document.createElement("strong");
+      title.style.fontSize = "0.82rem";
+      title.style.wordBreak = "break-all";
+      title.textContent = exp.output_filename;
+      const badge = document.createElement("span");
+      badge.className = `job-badge ${badgeClass(exp.status)}`;
+      badge.textContent = exp.status === "rendering" ? `${exp.progress}%` : exp.status;
+      top.append(title, badge);
+
+      const meta = document.createElement("div");
+      meta.className = "job-meta-row";
+      const chips = [exp.resolution, exp.caption_mode];
+      if (exp.encoder_used) chips.push(exp.encoder_used);
+      if (exp.file_size_bytes > 0) chips.push(formatBytes(exp.file_size_bytes));
+      if (exp.soft_subtitles) chips.push("+soft-sub");
+      for (const c of chips) {
+        const s = document.createElement("span");
+        s.className = "mono-badge";
+        s.textContent = c;
+        meta.appendChild(s);
+      }
+
+      card.append(top, meta);
+
+      if (ACTIVE_EXPORT_STATUSES.has(exp.status)) {
+        const msg = document.createElement("span");
+        msg.className = "count-label";
+        msg.textContent = exp.stage_message;
+        const bar = document.createElement("progress");
+        bar.max = 100;
+        bar.value = exp.progress;
+        card.append(msg, bar);
+      }
+
+      if (exp.error_message) {
+        const err = document.createElement("p");
+        err.className = "uncertainty-note";
+        err.textContent = exp.error_message;
+        card.appendChild(err);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "export-actions";
+
+      if (exp.status === "completed") {
+        const isBrowser = getActiveRuntimeMode() === "browser";
+        const openVid = document.createElement("button");
+        openVid.type = "button";
+        openVid.className = "btn btn-primary btn-sm";
+        openVid.textContent = isBrowser ? "Download MP4" : "Open Video";
+        openVid.addEventListener("click", () => {
+          void openExportedFile(exp.id).catch((e) => this.showToast(String(e)));
+        });
+
+        const openDir = document.createElement("button");
+        openDir.type = "button";
+        openDir.className = "btn btn-secondary btn-sm";
+        openDir.textContent = isBrowser ? "Share Video" : "Open Folder";
+        openDir.addEventListener("click", () => {
+          void openExportedFolder(exp.id).catch((e) => this.showToast(String(e)));
+        });
+
+        if (isBrowser) {
+          actions.append(openVid, openDir);
+        } else {
+          const dl = document.createElement("a");
+          dl.className = "btn btn-ghost btn-sm";
+          dl.style.textDecoration = "none";
+          dl.href = exp.download_url;
+          dl.download = exp.output_filename;
+          dl.textContent = "Download MP4";
+          actions.append(openVid, openDir, dl);
+        }
+      } else if (ACTIVE_EXPORT_STATUSES.has(exp.status)) {
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-danger btn-sm";
+        cancelBtn.textContent = "Cancel Render";
+        cancelBtn.addEventListener("click", async () => {
+          await cancelExport(exp.id);
+          await this.refreshAllExports();
+        });
+        actions.appendChild(cancelBtn);
+      } else {
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "btn btn-secondary btn-sm";
+        retryBtn.textContent = "Retry Render";
+        retryBtn.addEventListener("click", async () => {
+          await retryExport(exp.id);
+          await this.refreshAllExports();
+        });
+        actions.appendChild(retryBtn);
+      }
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-sm";
+      delBtn.textContent = "Remove";
+      delBtn.addEventListener("click", async () => {
+        await deleteExport(exp.id);
+        await this.refreshAllExports();
+        if (this.activeJob) {
+          const fresh = await fetchJob(this.activeJob.id);
+          this.activeJob.exports = fresh.exports;
+          this.renderExportList(this.jobExportsList, fresh.exports);
+        }
+      });
+      actions.appendChild(delBtn);
+
+      card.appendChild(actions);
+      container.appendChild(card);
+    }
+  }
+
+  // --- AI Models View ---
+
+  private async refreshModels(): Promise<void> {
+    try {
+      this.models = await fetchModels();
+      this.updateModelCountsAndSelects();
+      this.updateProviderNotes();
+      if (this.currentView === "models") {
+        this.renderModelsPage();
+        if (this.modelPollTimer !== null) {
+          window.clearTimeout(this.modelPollTimer);
+          this.modelPollTimer = null;
+        }
+        if (this.models.some((m) => m.state === "downloading")) {
+          this.modelPollTimer = window.setTimeout(() => void this.refreshModels(), 1000);
+        }
+      }
+    } catch {
+      /* Ignore transient errors. */
+    }
+  }
+
+  private renderModelsPage(): void {
+    this.modelsPageList.replaceChildren();
+    const groups = [
+      { title: "Local Speech Recognition (Whisper CTranslate2 int8)", items: this.models.filter((m) => m.kind === "asr") },
+      { title: "Local Neural Translation (NLLB-200 CTranslate2 int8)", items: this.models.filter((m) => m.kind === "translation") },
+    ];
+    for (const g of groups) {
+      const h = document.createElement("h3");
+      h.className = "models-section-title";
+      h.textContent = g.title;
+      this.modelsPageList.appendChild(h);
+
+      for (const m of g.items) {
+        const card = document.createElement("div");
+        card.className = "model-card";
+
+        const top = document.createElement("div");
+        top.className = "model-card-top";
+        const tw = document.createElement("div");
+        tw.className = "model-card-title";
+        const nm = document.createElement("span");
+        nm.textContent = m.name;
+        tw.appendChild(nm);
+        if (m.recommended) {
+          const r = document.createElement("span");
+          r.className = "speaker-pill";
+          r.textContent = "Recommended";
+          tw.appendChild(r);
+        }
+        const st = document.createElement("span");
+        st.className = `job-badge ${m.state === "ready" ? "completed" : m.state === "downloading" ? "running" : m.state === "corrupted" || m.state === "error" ? "failed" : "cancelled"}`;
+        st.textContent = m.state === "downloading" ? `${m.percent}%` : modelStateLabel(m.state);
+        top.append(tw, st);
+
+        const chips = document.createElement("div");
+        chips.className = "model-meta-chips";
+        for (const t of [
+          `Size: ${m.state === "ready" ? `${m.disk_mb} MB` : `~${m.size_mb} MB`}`,
+          `RAM: ~${m.ram_mb} MB`,
+          `CPU: ${m.cpu_speed}`,
+          `License: ${m.license}`,
+        ]) {
+          const s = document.createElement("span");
+          s.className = "mono-badge";
+          s.textContent = t;
+          chips.appendChild(s);
+        }
+
+        const notes = document.createElement("p");
+        notes.className = "model-notes";
+        notes.textContent = `${m.arabic_quality} — ${m.notes}`;
+
+        card.append(top, chips, notes);
+
+        if (m.state === "downloading") {
+          const bar = document.createElement("progress");
+          bar.max = 100;
+          bar.value = m.percent;
+          card.appendChild(bar);
+        }
+        if (m.error) {
+          const err = document.createElement("p");
+          err.className = "uncertainty-note";
+          err.textContent = m.error;
+          card.appendChild(err);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "model-card-actions";
+        const repo = document.createElement("span");
+        repo.className = "mono-badge";
+        repo.textContent = m.repo_id;
+
+        const btns = document.createElement("div");
+        btns.className = "export-actions";
+
+        if (m.state !== "ready" && m.state !== "downloading") {
+          const dl = document.createElement("button");
+          dl.type = "button";
+          dl.className = "btn btn-primary btn-sm";
+          dl.textContent = m.state === "corrupted" ? "Repair / Re-download" : "Download";
+          dl.disabled = Boolean(this.health?.offline_mode);
+          dl.addEventListener("click", async () => {
+            try {
+              await startModelDownload(m.id);
+              this.showToast(`Downloading ${m.name}...`);
+              await this.refreshModels();
+            } catch (e) {
+              this.showToast(e instanceof Error ? e.message : "Download failed.");
+            }
+          });
+          btns.appendChild(dl);
+        }
+        if (m.state === "ready" || m.state === "corrupted") {
+          const ver = document.createElement("button");
+          ver.type = "button";
+          ver.className = "btn btn-ghost btn-sm";
+          ver.textContent = "Verify SHA-256";
+          ver.addEventListener("click", async () => {
+            const res = await verifyModel(m.id);
+            this.showToast(res.state === "ready" ? `${m.name} verified OK.` : (res.error ?? res.state));
+            await this.refreshModels();
+          });
+          const rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "btn btn-ghost btn-sm";
+          rm.textContent = "Remove Cache";
+          rm.addEventListener("click", async () => {
+            await deleteModel(m.id);
+            this.showToast(`Removed ${m.name} cache.`);
+            await this.refreshModels();
+          });
+          btns.append(ver, rm);
+        }
+        actions.append(repo, btns);
+        card.appendChild(actions);
+        this.modelsPageList.appendChild(card);
+      }
+    }
+  }
+
+  // --- Glossary & Settings ---
+
+  private async refreshGlossary(): Promise<void> {
+    try {
+      this.glossary = await fetchGlossary();
+      this.renderGlossaryList();
+    } catch {
+      /* Ignore. */
+    }
+  }
+
+  private renderGlossaryList(): void {
+    this.glossaryList.replaceChildren();
+    for (const g of this.glossary) {
+      const row = document.createElement("div");
+      row.className = "glossary-row";
+      const txt = document.createElement("span");
+      txt.textContent = `${g.source_term}  →  ${g.target_term}${g.aliases ? ` (aliases: ${g.aliases})` : ""}`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "btn btn-ghost btn-sm";
+      rm.textContent = "Remove";
+      rm.addEventListener("click", async () => {
+        await deleteGlossaryEntry(g.id);
+        await this.refreshGlossary();
+      });
+      row.append(txt, rm);
+      this.glossaryList.appendChild(row);
+    }
+  }
+
+  private async handleAddGlossary(): Promise<void> {
+    try {
+      await addGlossaryEntry({
+        source_term: this.glSource.value.trim(),
+        target_term: this.glTarget.value.trim(),
+        source_lang: "ar",
+        target_lang: "en",
+        aliases: this.glAliases.value.trim(),
+      });
+      this.glSource.value = "";
+      this.glTarget.value = "";
+      this.glAliases.value = "";
+      await this.refreshGlossary();
+      this.showToast("Glossary rule added.");
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Failed to add glossary entry.");
+    }
+  }
+
+  private async handleSaveExportDir(): Promise<void> {
+    try {
+      const res = await setExportDir(this.exportDirInput.value.trim());
+      this.exportDirCaption.textContent = `Rendered MP4 folder: ${res.export_dir}`;
+      this.showToast(`Export folder set to ${res.export_dir}`);
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Invalid output folder.");
+    }
+  }
+
+  // --- Job lifecycle helpers ---
+
+  private promptDeleteJob(jobId: string): void {
+    this.pendingDeleteJobId = jobId;
+    this.deleteDialog.returnValue = "";
+    this.deleteDialog.showModal();
+  }
+
+  private async handleCancelJob(): Promise<void> {
+    if (!this.activeJob) return;
+    await cancelJob(this.activeJob.id);
+    await this.openProjectInEditor(this.activeJob.id);
+    await this.refreshProjects();
+  }
+
+  private async handleRetryJob(): Promise<void> {
+    if (!this.activeJob) return;
+    await retryJob(this.activeJob.id, {
+      asr_provider: this.asrProviderSelect.value || "local_whisper",
+      translation_provider: this.translationProvSelect.value,
+      translation_model: this.translationModelSelect.value || "nllb-200-600m-int8",
+      source_language: this.sourceLangSelect.value,
+      target_language: this.targetLangSelect.value,
+      whisper_model: this.whisperModelSelect.value,
+    });
+    await this.openProjectInEditor(this.activeJob.id);
+    await this.refreshProjects();
+  }
+
+  private async handleDeleteJob(jobId: string): Promise<void> {
+    try {
+      await deleteJob(jobId);
+      if (this.activeJob?.id === jobId) {
+        this.activeJob = null;
+        this.lastPlayedMediaJobId = null;
+        this.editorWorkspace.hidden = true;
+        this.editorEmptyState.hidden = false;
+      }
+      await Promise.all([this.refreshProjects(), this.refreshAllExports()]);
+      this.showToast("Video project deleted.");
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
+  private async copyTranslatedText(): Promise<void> {
+    if (!this.activeJob) return;
+    const text = this.activeJob.segments.map((s) => s.english_text || s.original_text).join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      this.showToast("Copied translated captions to clipboard.");
+    } catch {
+      this.showToast("Clipboard blocked by browser.");
+    }
+  }
+
+  private showToast(message: string): void {
+    this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.hidden = true;
+    }, 3400);
+  }
+}
+
+const studio = new BayanVideoStudio();
+void studio.init();
