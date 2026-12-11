@@ -399,26 +399,26 @@ function initLanding(): void {
   const syncHeroToggleLabel = () => {
     if (!heroToggleBtn || !heroVideo) return;
     const isPaused = heroVideo.paused;
-    heroToggleBtn.textContent = isPaused ? "▶ Play Video" : "❚❚ Background Video";
+    heroToggleBtn.textContent = isPaused ? "Play Background" : "Pause Background";
     heroToggleBtn.setAttribute("aria-pressed", String(isPaused));
   };
 
   const syncFeaturedPlayBtn = () => {
     if (!featuredPlayBtn || !featuredVideo) return;
-    featuredPlayBtn.textContent = featuredVideo.paused ? "▶ Play" : "❚❚ Pause";
+    featuredPlayBtn.textContent = featuredVideo.paused ? "Play" : "Pause";
   };
 
   const syncAudioButtons = () => {
     if (featuredMuteBtn && featuredVideo) {
       const isMuted = featuredVideo.muted;
-      featuredMuteBtn.textContent = isMuted ? "🔇 Unmute Audio" : "🔊 Mute Audio";
+      featuredMuteBtn.textContent = isMuted ? "Unmute Audio" : "Mute Audio";
       featuredMuteBtn.setAttribute("aria-pressed", String(!isMuted));
     }
     document.querySelectorAll<HTMLButtonElement>("[data-card-mute]").forEach((btn) => {
       const card = btn.closest<HTMLElement>("[data-demo-card]");
       const vid = card?.querySelector<HTMLVideoElement>("video.reel-video");
       const unmuted = Boolean(vid && !vid.muted && !vid.paused);
-      btn.textContent = unmuted ? "🔊" : "🔇";
+      btn.textContent = unmuted ? "Sound" : "Muted";
       btn.setAttribute("aria-pressed", String(unmuted));
     });
   };
@@ -861,7 +861,7 @@ function initLanding(): void {
       toggleBeforeAfterBtn.setAttribute("aria-pressed", String(showSubtitles));
     }
     if (playBtn) {
-      playBtn.textContent = playing ? "❚❚" : "▶";
+      playBtn.textContent = playing ? "Pause" : "Play";
       playBtn.setAttribute("aria-label", playing ? "Pause interactive preview" : "Play interactive preview");
     }
 
@@ -994,6 +994,30 @@ function initLanding(): void {
     tab.addEventListener("click", () => renderPipelineStage(tab.dataset.pipelineStage || "speech"));
   });
   renderPipelineStage("speech");
+
+  // V7 Homepage Pricing Preview Monthly / Annual Toggle
+  const billingBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-billing-cycle]"));
+  if (billingBtns.length > 0) {
+    billingBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cycle = btn.dataset.billingCycle === "annual" ? "annual" : "monthly";
+        billingBtns.forEach((b) => {
+          const active = b.dataset.billingCycle === cycle;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
+        document.querySelectorAll<HTMLElement>("[data-price-monthly]").forEach((el) => {
+          const amount = cycle === "annual" ? el.dataset.priceAnnual : el.dataset.priceMonthly;
+          const span = el.querySelector<HTMLElement>("[data-period-monthly]");
+          const period = span ? (cycle === "annual" ? span.dataset.periodAnnual : span.dataset.periodMonthly) : "";
+          if (amount && el.firstChild && el.firstChild.nodeType === Node.TEXT_NODE) {
+            el.firstChild.textContent = `${amount} `;
+          }
+          if (span && period) span.textContent = period;
+        });
+      });
+    });
+  }
 
   // Subtle IntersectionObserver scroll-reveal
   const revealEls = Array.from(document.querySelectorAll<HTMLElement>(".reveal-up"));

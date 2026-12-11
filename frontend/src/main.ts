@@ -546,6 +546,9 @@ class BayanVideoStudio {
     document.querySelectorAll<HTMLButtonElement>(".nav-tab").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === view);
     });
+    document.querySelectorAll<HTMLButtonElement>(".mobile-nav-btn[data-mobile-view]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mobileView === view);
+    });
     if (view === "models") void this.refreshModels();
     if (view === "exports") void this.refreshAllExports();
     if (view === "settings") void this.refreshGlossary();
@@ -585,6 +588,27 @@ class BayanVideoStudio {
       btn.addEventListener("click", () => {
         const target = btn.dataset.view as ViewName | undefined;
         if (target) this.switchView(target);
+      });
+    });
+
+    // V7 Mobile bottom navigation & mobile header theme toggle
+    document.getElementById("mobile-theme-toggle")?.addEventListener("click", () => {
+      this.themeToggle.click();
+    });
+    document.querySelectorAll<HTMLButtonElement>(".mobile-nav-btn[data-mobile-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.mobileView as ViewName | undefined;
+        if (target) this.switchView(target);
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>(".mobile-nav-btn[data-mobile-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.mobileAction;
+        if (action === "ai-modal") {
+          this.openProviderModalBtn.click();
+        } else if (action === "account") {
+          this.accountSidebarBtn.click();
+        }
       });
     });
     this.goHomeFromEmpty.addEventListener("click", () => this.switchView("home"));
@@ -1135,7 +1159,7 @@ class BayanVideoStudio {
       }
     } else {
       this.accountSidebarName.textContent = "Guest Mode";
-      this.accountSidebarPlan.textContent = "Local Storage · Optional Account";
+      this.accountSidebarPlan.textContent = "15 chunks/day · Optional";
       this.accountSidebarBtn.textContent = "Sign In";
       this.accountUsageBarWrap.hidden = true;
     }

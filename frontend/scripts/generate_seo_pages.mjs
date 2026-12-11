@@ -19,171 +19,371 @@ const LASTMOD = "2026-12-11";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
-  --bg: #07090d;
-  --surface: #0f141d;
-  --surface-2: #151c28;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-gold: rgba(212, 165, 74, 0.34);
-  --text: #f3f5f8;
-  --muted: #a6b0c3;
-  --gold: #d4a54a;
-  --gold-bright: #f0c975;
-  --emerald: #34d399;
-  --amber: #f59e0b;
-  --radius: 14px;
-  --max-w: 1120px;
+  color-scheme: light dark;
+  --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-rtl: "Noto Naskh Arabic", "Tahoma", "Segoe UI", serif;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --max-w: 1160px;
+
+  /* Light defaults ("Archival Studio Paper") */
+  --bg: #faf9f6;
+  --surface: #ffffff;
+  --surface-2: #f3f1ec;
+  --border: rgba(17, 20, 26, 0.09);
+  --border-strong: rgba(17, 20, 26, 0.17);
+  --text: #11141a;
+  --muted: #495264;
+  --muted-2: #646f82;
+  --accent: #986d14;
+  --accent-soft: rgba(152, 109, 20, 0.1);
+  --cta-bg: #11141a;
+  --cta-fg: #faf9f6;
+  --cta-hover: #242934;
+  --emerald: #137953;
+  --emerald-soft: rgba(19, 121, 83, 0.1);
+  --amber: #9a5b06;
+  --amber-soft: rgba(154, 91, 6, 0.1);
+  --danger: #b91c1c;
+  --footer-bg: #f3f1ec;
+  --shadow-sm: 0 2px 6px rgba(17, 20, 26, 0.06);
+  --shadow-md: 0 10px 28px rgba(17, 20, 26, 0.08);
 }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #080a0f;
+    --surface: #10131b;
+    --surface-2: #161b26;
+    --border: rgba(245, 246, 248, 0.085);
+    --border-strong: rgba(245, 246, 248, 0.165);
+    --text: #f5f6f8;
+    --muted: #b4bdce;
+    --muted-2: #8590a6;
+    --accent: #e3be62;
+    --accent-soft: rgba(227, 190, 98, 0.13);
+    --cta-bg: #e3be62;
+    --cta-fg: #090b10;
+    --cta-hover: #efcf7c;
+    --emerald: #34d399;
+    --emerald-soft: rgba(52, 211, 153, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.13);
+    --danger: #f87171;
+    --footer-bg: #05070b;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #080a0f;
+  --surface: #10131b;
+  --surface-2: #161b26;
+  --border: rgba(245, 246, 248, 0.085);
+  --border-strong: rgba(245, 246, 248, 0.165);
+  --text: #f5f6f8;
+  --muted: #b4bdce;
+  --muted-2: #8590a6;
+  --accent: #e3be62;
+  --accent-soft: rgba(227, 190, 98, 0.13);
+  --cta-bg: #e3be62;
+  --cta-fg: #090b10;
+  --cta-hover: #efcf7c;
+  --emerald: #34d399;
+  --emerald-soft: rgba(52, 211, 153, 0.12);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.13);
+  --danger: #f87171;
+  --footer-bg: #05070b;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+:root[data-theme="light"] { color-scheme: light; }
+
 * { box-sizing: border-box; }
-html { color-scheme: dark; scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: clip; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.65;
+  font-family: var(--font-sans);
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
-a { color: var(--gold-bright); text-decoration: none; }
+a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .skip-link {
   position: absolute; left: -9999px; top: 8px;
-  background: var(--gold); color: #090b0f; padding: 8px 14px; border-radius: 8px; font-weight: 700;
+  background: var(--cta-bg); color: var(--cta-fg); padding: 8px 14px; border-radius: 8px; font-weight: 700;
 }
 .skip-link:focus { left: 16px; z-index: 100; }
 .wrap { max-width: var(--max-w); margin: 0 auto; padding: 0 20px; }
+
+/* Theme-polar brand icons */
+.brand-icon-light { display: none; }
+:root[data-theme="light"] .brand-icon-dark { display: none; }
+:root[data-theme="light"] .brand-icon-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .brand-icon-dark { display: none; }
+  :root:not([data-theme="dark"]) .brand-icon-light { display: block; }
+}
+
+/* Unified Floating Pill Navbar (matches Homepage) */
 .site-header {
   position: sticky; top: 0; z-index: 40;
-  background: rgba(7, 9, 13, 0.92);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
+  padding: 12px 16px 0;
+  background: linear-gradient(180deg, var(--bg) 68%, transparent);
 }
-.header-inner {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  min-height: 68px; flex-wrap: wrap; padding: 10px 0;
+.header-pill {
+  max-width: var(--max-w); margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow-md);
 }
 .brand {
   display: inline-flex; align-items: center; gap: 10px;
-  color: var(--text); font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em;
+  color: var(--text); text-decoration: none; flex-shrink: 0;
 }
 .brand:hover { text-decoration: none; }
-.brand-sub { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
-.nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; font-size: 0.9rem; }
-.nav-links a { color: var(--muted); font-weight: 500; }
-.nav-links a:hover, .nav-links a[aria-current="page"] { color: var(--text); text-decoration: none; }
-.nav-links a.btn-primary, .nav-links a.btn-primary:hover { color: #090b10; font-weight: 700; }
+.brand-icon { width: 30px; height: 30px; border-radius: 7px; }
+.brand-wordmark { display: flex; flex-direction: column; line-height: 1; gap: 2px; }
+.brand-wordmark strong { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.025em; }
+.brand-wordmark em {
+  font-style: normal; font-family: var(--font-mono);
+  font-size: 0.56rem; font-weight: 600; letter-spacing: 0.22em; color: var(--accent);
+}
+.nav-links {
+  display: flex; align-items: center; gap: 2px;
+  list-style: none; margin: 0; padding: 0;
+}
+.nav-links a {
+  display: inline-flex; align-items: center;
+  padding: 7px 12px; border-radius: var(--radius-pill);
+  font-size: 0.86rem; font-weight: 500; color: var(--muted);
+  transition: color 140ms var(--ease-out), background 140ms var(--ease-out);
+}
+.nav-links a:hover, .nav-links a[aria-current="page"] {
+  color: var(--text); background: var(--surface-2); text-decoration: none;
+}
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.mobile-menu-btn { display: none; }
+
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 0.92rem;
-  border: 1px solid transparent; cursor: pointer; transition: transform 0.12s ease, opacity 0.15s ease;
+  padding: 10px 18px; border-radius: var(--radius-pill); font-weight: 600; font-size: 0.88rem;
+  border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+  transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
-.btn:hover { text-decoration: none; opacity: 0.94; }
-.btn-primary {
-  background: linear-gradient(135deg, #d4a54a, #b6842c);
-  color: #090b10;
+.btn:hover { text-decoration: none; }
+.btn:active { transform: translateY(1px); }
+.btn-sm { padding: 8px 15px; font-size: 0.82rem; }
+.btn-primary, a.btn-primary, a.btn-primary:hover {
+  background: var(--cta-bg); color: var(--cta-fg); font-weight: 600;
 }
-.btn-secondary {
-  background: var(--surface-2); color: var(--text); border-color: var(--border);
+.btn-primary:hover { background: var(--cta-hover); }
+.btn-secondary, a.btn-secondary {
+  background: var(--surface); color: var(--text); border-color: var(--border-strong);
 }
+.btn-secondary:hover { background: var(--surface-2); text-decoration: none; }
+
+/* Mobile drawer dialog */
+.mobile-drawer {
+  inset: 0; width: 100dvw; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: transparent;
+  overscroll-behavior: contain;
+}
+.mobile-drawer::backdrop { background: rgba(6, 8, 14, 0.62); overflow: hidden; overscroll-behavior: contain; }
+.drawer-panel {
+  width: min(310px, 84dvw); height: 100%; margin-inline-start: auto;
+  background: var(--surface); color: var(--text); border-inline-start: 1px solid var(--border);
+  padding: 20px; display: flex; flex-direction: column; gap: 16px;
+}
+.drawer-head { display: flex; align-items: center; justify-content: space-between; }
+.drawer-nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.drawer-nav a {
+  display: block; padding: 11px 12px; border-radius: var(--radius-sm);
+  color: var(--text); font-weight: 500; font-size: 0.94rem;
+}
+.drawer-nav a:hover { background: var(--surface-2); text-decoration: none; }
+
 .breadcrumbs {
-  font-size: 0.84rem; color: var(--muted); padding: 20px 0 8px;
+  font-size: 0.8rem; color: var(--muted-2); padding: 18px 0 6px;
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
-.breadcrumbs a { color: var(--muted); }
-.breadcrumbs a:hover { color: var(--gold-bright); }
-.hero {
-  padding: 34px 0 40px;
-  border-bottom: 1px solid var(--border);
-}
+.breadcrumbs a { color: var(--muted-2); }
+.breadcrumbs a:hover { color: var(--accent); }
+
+.hero { padding: 20px 0 32px; border-bottom: 1px solid var(--border); }
 .eyebrow {
-  display: inline-block; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.08em;
-  text-transform: uppercase; color: var(--gold-bright);
-  background: rgba(212, 165, 74, 0.12); border: 1px solid var(--border-gold);
-  padding: 5px 11px; border-radius: 999px; margin-bottom: 14px;
+  display: inline-block; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  padding: 4px 10px; border-radius: var(--radius-pill); margin-bottom: 12px;
 }
-h1, h2, h3 { font-family: "Space Grotesk", "Inter", system-ui, sans-serif; line-height: 1.2; letter-spacing: -0.02em; }
-h1 { font-size: clamp(1.9rem, 4vw, 3rem); margin: 0 0 14px; max-width: 24ch; }
-.lead { font-size: 1.08rem; color: var(--muted); max-width: 68ch; margin: 0 0 22px; }
-.cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.section { padding: 42px 0; border-bottom: 1px solid var(--border); }
+h1 {
+  font-family: var(--font-display); font-weight: 400;
+  font-size: clamp(2rem, 4.1vw, 3.25rem); line-height: 1.07; letter-spacing: -0.02em;
+  margin: 0 0 12px; max-width: 24ch; text-wrap: balance;
+}
+h2 {
+  font-family: var(--font-display); font-weight: 400;
+  font-size: clamp(1.55rem, 2.6vw, 2.2rem); line-height: 1.12; letter-spacing: -0.015em;
+  margin: 0 0 10px; color: var(--text);
+}
+h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+.lead { font-size: 1.02rem; color: var(--muted); max-width: 66ch; margin: 0 0 18px; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.section { padding: 34px 0; border-bottom: 1px solid var(--border); }
 .section:last-of-type { border-bottom: none; }
-.section h2 { font-size: clamp(1.35rem, 2.4vw, 1.9rem); margin: 0 0 12px; }
 .section p { color: var(--muted); max-width: 74ch; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 20px; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: 20px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 18px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 18px; }
+.pricing-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
 .card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 20px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 20px; box-shadow: var(--shadow-sm);
 }
-.card.highlight { border-color: var(--border-gold); background: linear-gradient(180deg, rgba(212,165,74,0.08), var(--surface)); }
-.card h3 { margin: 0 0 8px; font-size: 1.08rem; color: var(--text); }
-.card p, .card li { color: var(--muted); font-size: 0.94rem; }
-.card ul { padding-left: 18px; margin: 10px 0 0; }
+.card.highlight {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 42%);
+}
+.card h3 { margin: 0 0 6px; font-size: 1.06rem; color: var(--text); }
+.card p, .card li { color: var(--muted); font-size: 0.9rem; }
+.card ul { padding-left: 18px; margin: 8px 0 0; display: grid; gap: 5px; }
+
 .badge {
-  display: inline-block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.05em; padding: 3px 8px; border-radius: 6px; margin-bottom: 10px;
+  display: inline-block; align-self: flex-start; font-family: var(--font-mono);
+  font-size: 0.66rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 3px 8px; border-radius: var(--radius-xs); margin-bottom: 10px;
 }
-.badge-live { background: rgba(52, 211, 153, 0.14); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.35); }
-.badge-planned { background: rgba(245, 158, 11, 0.14); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
-.badge-optin { background: rgba(212, 165, 74, 0.14); color: var(--gold-bright); border: 1px solid var(--border-gold); }
-.table-wrap { overflow-x: auto; margin-top: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { color: var(--text); font-weight: 600; background: rgba(255,255,255,0.03); }
+.badge-live { background: var(--emerald-soft); color: var(--emerald); }
+.badge-planned { background: var(--accent-soft); color: var(--accent); }
+.badge-soon { background: var(--surface-2); color: var(--muted-2); border: 1px solid var(--border); }
+.badge-optin { background: var(--amber-soft); color: var(--amber); }
+
+/* Above-the-fold Pricing Header & Toggle */
+.pricing-top-bar {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 18px; flex-wrap: wrap; padding: 14px 0 6px;
+}
+.pricing-top-bar h1 { margin-bottom: 6px; max-width: 26ch; }
+.pricing-top-bar .lead { margin-bottom: 0; font-size: 0.96rem; max-width: 60ch; }
+.pricing-status-strip {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 12px; padding: 9px 14px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--surface-2);
+  font-size: 0.84rem; color: var(--muted);
+}
+.pricing-status-strip strong { color: var(--text); }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); flex-shrink: 0; }
+.billing-toggle {
+  display: inline-flex; align-items: center; gap: 3px; padding: 4px;
+  border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface);
+}
+.billing-btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: 600;
+  padding: 7px 14px; border-radius: var(--radius-pill); cursor: pointer;
+}
+.billing-btn.active { background: var(--cta-bg); color: var(--cta-fg); }
+.save-pill {
+  font-family: var(--font-mono); font-size: 0.66rem; padding: 2px 6px;
+  border-radius: var(--radius-pill); background: var(--emerald-soft); color: var(--emerald);
+}
+.billing-btn.active .save-pill { background: rgba(19, 121, 83, 0.22); color: inherit; }
+.price {
+  font-family: var(--font-sans); font-size: 1.9rem; font-weight: 800;
+  letter-spacing: -0.03em; color: var(--text); margin: 6px 0 8px; font-variant-numeric: tabular-nums;
+}
+.price span { font-size: 0.82rem; font-weight: 500; color: var(--muted-2); }
+
+.table-wrap { overflow-x: auto; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text); font-weight: 600; background: var(--surface-2); }
 td { color: var(--muted); }
 tr:last-child td { border-bottom: none; }
-.rtl { direction: rtl; font-family: "Noto Naskh Arabic", "Segoe UI", serif; font-size: 1.15rem; color: var(--text); }
+code {
+  font-family: var(--font-mono); font-size: 0.85em;
+  background: var(--surface-2); padding: 1px 5px; border-radius: 5px; color: var(--text);
+}
+.rtl { direction: rtl; font-family: var(--font-rtl); font-size: 1.15rem; color: var(--text); unicode-bidi: isolate; }
 .callout {
-  background: var(--surface-2); border-left: 3px solid var(--gold);
-  border-radius: 0 var(--radius) var(--radius) 0; padding: 16px 18px; margin: 20px 0;
-  color: var(--muted); font-size: 0.94rem;
+  background: var(--surface-2); border-inline-start: 3px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0; padding: 14px 18px; margin: 18px 0;
+  color: var(--muted); font-size: 0.92rem;
 }
 .callout strong { color: var(--text); }
-.faq-list { display: grid; gap: 12px; margin-top: 18px; }
+.faq-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 16px; }
 .faq-item {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: 16px 18px;
 }
-.faq-item h3 { margin: 0 0 6px; font-size: 1rem; color: var(--text); }
-.faq-item p { margin: 0; font-size: 0.94rem; color: var(--muted); }
-.price { font-size: 2rem; font-weight: 800; color: var(--text); margin: 8px 0; font-family: "Space Grotesk", sans-serif; }
-.price span { font-size: 0.9rem; font-weight: 500; color: var(--muted); }
-.form-stack { display: grid; gap: 14px; max-width: 620px; margin-top: 18px; }
-.form-stack label { display: grid; gap: 6px; font-size: 0.9rem; color: var(--text); font-weight: 500; }
+.faq-item h3 { margin: 0 0 6px; font-size: 0.98rem; color: var(--text); }
+.faq-item p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.form-stack { display: grid; gap: 14px; max-width: 620px; margin-top: 14px; }
+.form-stack label { display: grid; gap: 6px; font-size: 0.88rem; color: var(--text); font-weight: 600; }
 .form-stack input, .form-stack select, .form-stack textarea {
-  width: 100%; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
-  font: inherit;
-}
-.form-stack input:focus, .form-stack select:focus, .form-stack textarea:focus {
-  outline: 2px solid var(--gold); border-color: transparent;
+  width: 100%; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 10px 13px; font: inherit;
 }
 .form-status { min-height: 22px; font-size: 0.9rem; color: var(--emerald); }
-.form-status.error { color: #f87171; }
-.article-body h2 { margin-top: 32px; }
-.article-body h3 { margin-top: 22px; color: var(--text); }
+.form-status.error { color: var(--danger); }
+.article-body h2 { margin-top: 28px; }
+.article-body h3 { margin-top: 20px; color: var(--text); }
 .article-body ul, .article-body ol { color: var(--muted); padding-left: 20px; max-width: 72ch; }
 .article-body li { margin-bottom: 6px; }
+
 .site-footer {
-  border-top: 1px solid var(--border);
-  background: #05070a;
-  padding: 40px 0 32px;
-  margin-top: 40px;
+  border-top: 1px solid var(--border); background: var(--footer-bg);
+  padding: 36px 0 28px; margin-top: 32px;
 }
 .footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 24px; }
-.footer-col h4 { margin: 0 0 10px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); }
-.footer-col ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; font-size: 0.88rem; }
+.footer-col h4 {
+  margin: 0 0 10px; font-family: var(--font-mono); font-size: 0.74rem;
+  text-transform: uppercase; letter-spacing: 0.07em; color: var(--text);
+}
+.footer-col ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; font-size: 0.86rem; }
 .footer-col a { color: var(--muted); }
-.footer-col a:hover { color: var(--gold-bright); }
+.footer-col a:hover { color: var(--accent); }
 .footer-bottom {
-  margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border);
-  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
-  font-size: 0.82rem; color: var(--muted);
+  margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border);
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+  font-size: 0.8rem; color: var(--muted-2);
+}
+
+@media (max-width: 1080px) {
+  .pricing-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .nav-links { display: none; }
+  .mobile-menu-btn { display: inline-flex; }
 }
 @media (max-width: 640px) {
-  .header-inner { gap: 10px; }
-  .nav-links { gap: 12px; font-size: 0.85rem; }
-  .hero { padding: 24px 0 28px; }
-  .section { padding: 30px 0; }
+  .site-header { padding: 8px 12px 0; }
+  .pricing-grid-4 { grid-template-columns: 1fr; }
+  .hero { padding: 14px 0 22px; }
+  .section { padding: 26px 0; }
 }
 `;
 
@@ -306,33 +506,85 @@ function renderPage(page) {
   <meta name="twitter:title" content="${esc(page.title)}" />
   <meta name="twitter:description" content="${esc(page.description)}" />
   <meta name="twitter:image" content="${SITE_ORIGIN}/brand/og-image.png" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("color-scheme");
+      var m = document.querySelector('meta[name="color-scheme"]');
+      if (s === "light" || s === "dark") {
+        document.documentElement.dataset.theme = s;
+        if (m) m.content = s;
+      }
+    } catch (_e) {}
+  </script>
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@500;700&family=Space+Grotesk:wght@600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="/seo.css" />
   ${page.noindex ? "" : buildJsonLd(page)}
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
+    <nav class="header-pill" aria-label="Primary navigation">
       <a class="brand" href="/">
-        <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio logo" width="32" height="32" />
-        <span>Bayan Studio<span class="brand-sub">AI Video Captions</span></span>
+        <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="30" height="30" class="brand-icon brand-icon-dark" />
+        <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="30" height="30" class="brand-icon brand-icon-light" />
+        <span class="brand-wordmark"><strong>Bayan</strong><em>STUDIO</em></span>
       </a>
-      <nav class="nav-links" aria-label="Primary navigation">
-        <a href="/arabic-to-english-subtitles/"${navCurrent("/arabic-to-english-subtitles/")}>Arabic→English</a>
-        <a href="/languages/"${navCurrent("/languages/")}>Languages</a>
-        <a href="/pricing/"${navCurrent("/pricing/")}>Pricing</a>
-        <a href="/privacy/"${navCurrent("/privacy/")}>Privacy</a>
-        <a href="/guides/"${navCurrent("/guides/")}>Guides</a>
-        <a href="/docs/"${navCurrent("/docs/")}>Docs</a>
-        <a class="btn btn-primary" href="/studio/">Open Studio</a>
-      </nav>
-    </div>
+      <ul class="nav-links">
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/languages/"${navCurrent("/languages/")}>Languages</a></li>
+        <li><a href="/pricing/"${navCurrent("/pricing/")}>Pricing</a></li>
+        <li><a href="/privacy/"${navCurrent("/privacy/")}>Privacy</a></li>
+        <li><a href="/guides/"${navCurrent("/guides/")}>Guides</a></li>
+        <li><a href="/docs/"${navCurrent("/docs/")}>Docs &amp; FAQ</a></li>
+      </ul>
+      <div class="header-actions">
+        <button type="button" id="seo-theme-toggle" class="icon-btn" aria-label="Toggle color theme" title="Switch light or dark theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="/studio/">Launch Studio</a>
+        <button type="button" id="seo-menu-open" class="icon-btn mobile-menu-btn" aria-label="Open menu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+          </svg>
+        </button>
+      </div>
+    </nav>
   </header>
+
+  <dialog id="seo-nav-drawer" class="mobile-drawer" closedby="any" aria-label="Mobile navigation">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <span class="brand">
+          <img src="/brand/bayan-icon-dark.svg" alt="" width="28" height="28" class="brand-icon brand-icon-dark" />
+          <img src="/brand/bayan-icon-light.svg" alt="" width="28" height="28" class="brand-icon brand-icon-light" />
+          <span class="brand-wordmark"><strong>Bayan</strong><em>STUDIO</em></span>
+        </span>
+        <button type="button" id="seo-menu-close" class="icon-btn" aria-label="Close menu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <ul class="drawer-nav">
+        <li><a href="/">Home</a></li>
+        <li><a href="/arabic-to-english-subtitles/">Arabic→English Subtitles</a></li>
+        <li><a href="/languages/">Languages &amp; Benchmarks</a></li>
+        <li><a href="/pricing/">Pricing &amp; Quotas</a></li>
+        <li><a href="/privacy/">Privacy &amp; Security</a></li>
+        <li><a href="/guides/">Guides</a></li>
+        <li><a href="/docs/">Docs &amp; FAQ</a></li>
+        <li><a href="/contact/">Contact</a></li>
+      </ul>
+      <a class="btn btn-primary" href="/studio/" style="margin-top:auto;">Launch Studio — Free</a>
+    </div>
+  </dialog>
 
   <main id="main-content">
     <div class="wrap">
@@ -348,7 +600,10 @@ function renderPage(page) {
       </nav>
     </div>
 
-    <section class="hero">
+    ${
+      page.compactHero
+        ? ""
+        : `<section class="hero">
       <div class="wrap">
         <span class="eyebrow">${esc(page.eyebrow)}</span>
         <h1>${esc(page.h1)}</h1>
@@ -358,7 +613,8 @@ function renderPage(page) {
           ${page.secondaryCta ? `<a class="btn btn-secondary" href="${page.secondaryCta.href}">${esc(page.secondaryCta.label)}</a>` : ""}
         </div>
       </div>
-    </section>
+    </section>`
+    }
 
     ${page.bodyHtml}
     ${renderFaqs(page.faqs)}
@@ -419,6 +675,33 @@ function renderPage(page) {
       </div>
     </div>
   </footer>
+  <script>
+  (function(){
+    var key = "color-scheme";
+    var btn = document.getElementById("seo-theme-toggle");
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    function sys(){ return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }
+    function apply(v){
+      if (v === "light" || v === "dark") { document.documentElement.dataset.theme = v; if (meta) meta.content = v; }
+      else { delete document.documentElement.dataset.theme; if (meta) meta.content = "light dark"; }
+      if (btn) btn.setAttribute("aria-pressed", String((v || sys()) === "dark"));
+    }
+    if (btn) {
+      btn.addEventListener("click", function(){
+        var cur = document.documentElement.dataset.theme || sys();
+        var next = cur === "dark" ? "light" : "dark";
+        if (next === sys()) { try { localStorage.removeItem(key); } catch(_e){} apply(null); }
+        else { try { localStorage.setItem(key, next); } catch(_e){} apply(next); }
+      });
+    }
+    var drawer = document.getElementById("seo-nav-drawer");
+    var openBtn = document.getElementById("seo-menu-open");
+    var closeBtn = document.getElementById("seo-menu-close");
+    if (drawer && openBtn) openBtn.addEventListener("click", function(){ drawer.showModal(); });
+    if (drawer && closeBtn) closeBtn.addEventListener("click", function(){ drawer.close(); });
+    if (drawer) drawer.addEventListener("click", function(e){ if (e.target === drawer) drawer.close(); });
+  })();
+  </script>
   ${page.extraScript || ""}
 </body>
 </html>`;
@@ -768,92 +1051,146 @@ const PAGES = [
     slug: "pricing",
     urlPath: "/pricing/",
     crumbTitle: "Pricing & Quotas",
-    eyebrow: "TRANSPARENT FREE TIER & PLANNED PAID PLANS",
+    compactHero: true,
+    eyebrow: "TRANSPARENT QUOTAS · ZERO SURPRISE BILLING",
     title: "Pricing & Fair-Use Cloud AI Quotas | Bayan Studio",
     description:
-      "Start free in Guest Mode (15 chunks/day) or with a free account (30 Cloud AI minutes/month). See transparent planned Creator and Pro tiers, BYOK support, and zero silent paid fallback.",
-    h1: "Start Free Today — Transparent Quotas, Zero Surprise Billing",
+      "Start free in Guest Mode (15 chunks/day) or with a free account (30 Cloud AI minutes/month). Compare Free, planned Creator, Pro Studio, and Team plans with Monthly/Annual views.",
+    h1: "Transparent Plans, Honest Limits",
     lead:
-      "Guest Mode and Free Accounts are live right now with server-enforced fair-use limits. Paid Creator and Pro tiers are planned via Paddle (Merchant of Record) and are NOT yet accepting payments.",
-    secondaryCta: { href: "/privacy/", label: "Read Privacy & BYOK Terms" },
+      "Start immediately in Guest Mode or with an optional Free Account. Paid plans are pre-launch pending Paddle Merchant-of-Record approval—zero charges today.",
     bodyHtml: `
-    <section class="section">
+    <section class="section" style="padding-top:10px;">
       <div class="wrap">
-        <div id="live-plan-banner" class="callout">
-          <strong>Current Billing Status:</strong> Paid checkout is <strong>not active yet</strong> (pending Paddle Merchant of Record verification). Bayan Studio will never charge you silently or switch to a paid API fallback without your explicit action.
+        <div class="pricing-top-bar">
+          <div>
+            <h1>Transparent Plans, Honest Limits</h1>
+            <p class="lead">Guest Mode and Free Accounts are live right now. Paid tiers are planned via Paddle (not yet collecting payment).</p>
+          </div>
+          <div class="billing-toggle" role="group" aria-label="Billing period">
+            <button type="button" class="billing-btn active" data-plan-cycle="monthly" aria-pressed="true">Monthly</button>
+            <button type="button" class="billing-btn" data-plan-cycle="annual" aria-pressed="false">Annual <span class="save-pill">Save 22%</span></button>
+          </div>
         </div>
-        <div class="grid-2" id="pricing-grid">
+
+        <div id="live-plan-banner" class="pricing-status-strip" role="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span><strong>Billing Status (Paddle Sandbox):</strong> Paid checkout is disabled pre-launch. Guest (15 chunks/day) and Free Account (30 min/month) are active now with zero silent paid fallbacks.</span>
+        </div>
+
+        <div class="pricing-grid-4" id="pricing-grid">
           <div class="card">
             <span class="badge badge-live">Live Now</span>
-            <h3>Guest Mode</h3>
-            <div class="price">$0 <span>/ no account needed</span></div>
+            <h3>Free &amp; Guest</h3>
+            <div class="price">$0 <span>/ no card required</span></div>
+            <p>15 Cloud AI chunks/day without an account, or <strong>30 min/month</strong> with an optional Free Account.</p>
             <ul>
-              <li><strong>15 Cloud AI chunks / day</strong> (server-enforced fair-use; up to 11 min/video)</li>
-              <li>Groq Whisper + Cloudflare Workers AI failover</li>
+              <li>Groq Whisper + Cloudflare ZDR failover</li>
               <li>Opt-in Gemini &amp; OpenRouter free routes</li>
-              <li>Local browser projects (IndexedDB) &amp; local MP4/SRT/VTT/ASS export</li>
+              <li>Up to 20 opt-in synced subtitle projects</li>
+              <li>Unlimited local MP4 / SRT / VTT / ASS export</li>
               <li>Bring Your Own Key (BYOK) supported</li>
             </ul>
-            <div style="margin-top:16px;"><a class="btn btn-secondary" href="/studio/">Start as Guest</a></div>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Start Free in Studio</a></div>
           </div>
+
           <div class="card highlight">
-            <span class="badge badge-live">Live Now</span>
-            <h3>Free Account</h3>
-            <div class="price">$0 <span>/ optional account</span></div>
-            <ul>
-              <li><strong>30 Cloud AI minutes / month</strong> (up to 30 chunks/day, resets 1st UTC month)</li>
-              <li>Saved provider preferences &amp; custom scholarly glossary</li>
-              <li>Up to 20 opt-in cloud-synced subtitle projects (&le;256 KB each; never video files)</li>
-              <li>Usage dashboard, JSON data export &amp; self-service account deletion</li>
-              <li>Unlimited local MP4 rendering &amp; BYOK support</li>
-            </ul>
-            <div style="margin-top:16px;"><a class="btn btn-primary" href="/studio/">Create Free Account in Studio</a></div>
-          </div>
-          <div class="card">
             <span class="badge badge-planned">Planned · Pre-Launch</span>
             <h3>Creator</h3>
-            <div class="price">$9 <span>/ month ($84/yr planned)</span></div>
+            <div class="price" data-p-mo="$9" data-p-yr="$7">$9 <span data-t-mo="/ month" data-t-yr="/ mo · billed $84/yr">/ month</span></div>
+            <p>Dedicated Cloud AI allowance for regular YouTube, Reels, Shorts, and educational creators.</p>
             <ul>
-              <li><strong>300 dedicated Cloud AI minutes / month</strong> (up to 30 min/video)</li>
-              <li>Priority Groq Whisper Large-v3 &amp; high-context translation</li>
-              <li>Up to 100 cloud-synced subtitle projects (metadata only)</li>
-              <li>Global tax-compliant checkout via Paddle (once approved)</li>
+              <li><strong>300 Cloud AI minutes / month</strong></li>
+              <li>Up to 30 min per video · 120 daily chunks</li>
+              <li>Priority Groq Whisper Large-v3 &amp; MT</li>
+              <li>Up to 100 cloud-synced subtitle projects</li>
+              <li>Paddle global tax-compliant checkout (pending)</li>
             </ul>
-            <div style="margin-top:16px;"><a class="btn btn-secondary" href="/contact/">Join Creator Waitlist</a></div>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Join Creator Waitlist</a></div>
           </div>
+
           <div class="card">
             <span class="badge badge-planned">Planned · Pre-Launch</span>
             <h3>Pro Studio</h3>
-            <div class="price">$24 <span>/ month ($228/yr planned)</span></div>
+            <div class="price" data-p-mo="$24" data-p-yr="$19">$24 <span data-t-mo="/ month" data-t-yr="/ mo · billed $228/yr">/ month</span></div>
+            <p>High-volume multilingual captioning for documentary channels, lectures, and studios.</p>
             <ul>
-              <li><strong>1,200 dedicated Cloud AI minutes / month</strong> (up to 60 min/video)</li>
-              <li>Batch workflow tools &amp; up to 500 synced subtitle projects</li>
-              <li>Priority support &amp; shared glossaries</li>
-              <li>Global tax-compliant checkout via Paddle (once approved)</li>
+              <li><strong>1,200 Cloud AI minutes / month</strong></li>
+              <li>Up to 60 min per video · 400 daily chunks</li>
+              <li>Up to 500 cloud-synced subtitle projects</li>
+              <li>Custom scholarly glossaries &amp; priority queue</li>
+              <li>Paddle global tax-compliant checkout (pending)</li>
             </ul>
-            <div style="margin-top:16px;"><a class="btn btn-secondary" href="/contact/">Join Pro Waitlist</a></div>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Join Pro Waitlist</a></div>
+          </div>
+
+          <div class="card">
+            <span class="badge badge-soon">Coming Soon</span>
+            <h3>Team / Agency</h3>
+            <div class="price">Custom <span>/ multi-seat</span></div>
+            <p>Planned collaborative workspaces for production houses, academies, and media agencies.</p>
+            <ul>
+              <li>Pooled monthly Cloud AI audio minutes</li>
+              <li>Shared review glossaries &amp; brand presets</li>
+              <li>Multi-seat role management &amp; invoicing</li>
+              <li>Zero commitment — roadmap open now</li>
+            </ul>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Register Team Interest</a></div>
           </div>
         </div>
       </div>
     </section>
+
     <section class="section">
       <div class="wrap">
-        <h2>Bring Your Own Key (BYOK) &amp; Desktop Offline Mode</h2>
-        <p>Need more than the free Cloud AI quota right now? You can enter your own Groq, Gemini, or OpenRouter API key inside Studio Settings (stored locally in your browser and forwarded only to your chosen provider per request), or run our Windows desktop build with local Whisper + NLLB weights completely offline.</p>
+        <h2>Plan &amp; Quota Comparison</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Capability</th><th>Guest (No Account)</th><th>Free Account</th><th>Creator (Planned)</th><th>Pro Studio (Planned)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Status</strong></td><td>Live Now</td><td>Live Now</td><td>Pre-launch (Paddle pending)</td><td>Pre-launch (Paddle pending)</td></tr>
+              <tr><td><strong>Cloud AI Allowance</strong></td><td>15 chunks / day</td><td>30 min / month (30 chunks/day)</td><td>300 min / month</td><td>1,200 min / month</td></tr>
+              <tr><td><strong>Max Single Video</strong></td><td>11 min</td><td>11 min</td><td>30 min</td><td>60 min</td></tr>
+              <tr><td><strong>Local Video &amp; MP4 Export</strong></td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td></tr>
+              <tr><td><strong>Cloud Subtitle Sync (&le;256 KB)</strong></td><td>Local IndexedDB only</td><td>Up to 20 opt-in projects</td><td>Up to 100 opt-in projects</td><td>Up to 500 opt-in projects</td></tr>
+              <tr><td><strong>Bring Your Own Key (BYOK)</strong></td><td>Included</td><td>Included</td><td>Included</td><td>Included</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout" style="margin-top:20px;">
+          <strong>Need more quota today?</strong> Enter your own free Groq, Gemini, or OpenRouter key inside Studio Settings (session-only BYOK), or run our Windows desktop build with local Whisper + NLLB weights completely offline.
+        </div>
       </div>
     </section>`,
     extraScript: `<script>
-(async function(){
-  try {
-    const res = await fetch("${API_ORIGIN}/v1/plans");
-    if (!res.ok) return;
-    const data = await res.json();
-    const el = document.getElementById("live-plan-banner");
+(function(){
+  var btns = Array.prototype.slice.call(document.querySelectorAll("[data-plan-cycle]"));
+  btns.forEach(function(b){
+    b.addEventListener("click", function(){
+      var c = b.getAttribute("data-plan-cycle") === "annual" ? "annual" : "monthly";
+      btns.forEach(function(x){
+        var on = x.getAttribute("data-plan-cycle") === c;
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-pressed", String(on));
+      });
+      document.querySelectorAll("[data-p-mo]").forEach(function(el){
+        var val = c === "annual" ? el.getAttribute("data-p-yr") : el.getAttribute("data-p-mo");
+        var sp = el.querySelector("[data-t-mo]");
+        var lbl = sp ? (c === "annual" ? sp.getAttribute("data-t-yr") : sp.getAttribute("data-t-mo")) : "";
+        if (val && el.firstChild && el.firstChild.nodeType === 3) el.firstChild.textContent = val + " ";
+        if (sp && lbl) sp.textContent = lbl;
+      });
+    });
+  });
+  fetch("${API_ORIGIN}/v1/plans").then(function(r){ return r.ok ? r.json() : null; }).then(function(data){
+    var el = document.getElementById("live-plan-banner");
     if (el && data && data.billing_provider) {
-      el.innerHTML = "<strong>Live API Status (" + data.billing_provider.toUpperCase() + "):</strong> " +
-        (data.checkout_live ? "Paid checkout is active." : "Paid checkout is currently disabled (pre-launch). Guest (15 chunks/day) and Free Account (30 min/month) tiers are active now with zero surprise charges.");
+      el.innerHTML = '<span class="status-dot" aria-hidden="true"></span><span><strong>Live API Status (' + data.billing_provider.toUpperCase() + '):</strong> ' +
+        (data.checkout_live ? "Paid checkout is active." : "Paid checkout is currently disabled (pre-launch). Guest (15 chunks/day) and Free Account (30 min/month) tiers are active now with zero surprise charges.") + '</span>';
     }
-  } catch {}
+  }).catch(function(){});
 })();
 </script>`,
     faqs: [

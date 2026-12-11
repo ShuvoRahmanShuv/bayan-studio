@@ -4,12 +4,32 @@
   :root {
     color-scheme: light dark;
 
+    /* Map explicit <meta name="color-scheme"> back into CSS cascade (Modern Web Guidance) */
+    &:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+    &:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
     /* Typography */
     --font-display: "Instrument Serif", "Newsreader", Georgia, "Times New Roman", serif;
     --font-sans: "Plus Jakarta Sans", "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     --font-rtl: "Noto Naskh Arabic", "Tahoma", "Segoe UI", serif;
     --font-bengali: "Noto Sans Bengali", "Nirmala UI", sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+    /* Spacing Scale (4px base) */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+    --space-16: 4rem;
 
     /* Radii */
     --radius-xs: 6px;
@@ -20,45 +40,47 @@
 
     /* Transitions */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --t-fast: 150ms var(--ease-out);
-    --t-med: 240ms var(--ease-out);
+    --t-fast: 140ms var(--ease-out);
+    --t-med: 220ms var(--ease-out);
 
-    /* Literal palette */
+    /* Literal Palette — Light ("Archival Studio Paper") */
     --ivory-canvas: #faf9f6;
     --ivory-surface: #ffffff;
     --ivory-elevated: #f3f1ec;
-    --ivory-subtle: #eae6dd;
-    --ink-light-1: #14161a;
-    --ink-light-2: #4b5260;
-    --ink-light-3: #6b7280;
-    --border-light-1: rgba(20, 22, 26, 0.09);
-    --border-light-2: rgba(20, 22, 26, 0.18);
-    --gold-light: #9e7418;
-    --gold-light-soft: rgba(158, 116, 24, 0.11);
+    --ivory-subtle: #e9e5dc;
+    --ink-light-1: #11141a;
+    --ink-light-2: #495264;
+    --ink-light-3: #646f82;
+    --border-light-1: rgba(17, 20, 26, 0.09);
+    --border-light-2: rgba(17, 20, 26, 0.17);
+    --gold-light: #986d14;
+    --gold-light-soft: rgba(152, 109, 20, 0.1);
     --ok-light: #137953;
     --ok-light-soft: rgba(19, 121, 83, 0.1);
-    --warn-light: #a16207;
-    --warn-light-soft: rgba(161, 98, 7, 0.11);
+    --warn-light: #9a5b06;
+    --warn-light-soft: rgba(154, 91, 6, 0.1);
     --danger-light: #b91c1c;
     --danger-light-soft: rgba(185, 28, 28, 0.1);
 
-    --obsidian-canvas: #0a0d14;
-    --obsidian-surface: #111622;
-    --obsidian-elevated: #171e2e;
-    --obsidian-subtle: #1f283b;
-    --ink-dark-1: #f5f4f0;
-    --ink-dark-2: #a4adbe;
-    --ink-dark-3: #7d879b;
-    --border-dark-1: rgba(245, 244, 240, 0.09);
-    --border-dark-2: rgba(245, 244, 240, 0.18);
-    --gold-dark: #e2be5b;
-    --gold-dark-soft: rgba(226, 190, 91, 0.14);
+    /* Literal Palette — Dark ("Broadcast Obsidian") */
+    --obsidian-canvas: #080a0f;
+    --obsidian-surface: #10131b;
+    --obsidian-elevated: #161b26;
+    --obsidian-subtle: #1d2433;
+    --stage-matte: #040609;
+    --ink-dark-1: #f5f6f8;
+    --ink-dark-2: #b4bdce;
+    --ink-dark-3: #8590a6;
+    --border-dark-1: rgba(245, 246, 248, 0.085);
+    --border-dark-2: rgba(245, 246, 248, 0.165);
+    --gold-dark: #e3be62;
+    --gold-dark-soft: rgba(227, 190, 98, 0.13);
     --ok-dark: #34d399;
-    --ok-dark-soft: rgba(52, 211, 153, 0.13);
+    --ok-dark-soft: rgba(52, 211, 153, 0.12);
     --warn-dark: #fbbf24;
-    --warn-dark-soft: rgba(251, 191, 36, 0.14);
+    --warn-dark-soft: rgba(251, 191, 36, 0.13);
     --danger-dark: #f87171;
-    --danger-dark-soft: rgba(248, 113, 113, 0.14);
+    --danger-dark-soft: rgba(248, 113, 113, 0.13);
 
     /* Fallback defaults (light) for browsers without light-dark() */
     --bg-canvas: var(--ivory-canvas);
@@ -74,16 +96,17 @@
     --accent-soft: var(--gold-light-soft);
     --cta-bg: var(--ink-light-1);
     --cta-fg: var(--ivory-canvas);
-    --cta-hover: #252932;
+    --cta-hover: #242934;
     --ok: var(--ok-light);
     --ok-soft: var(--ok-light-soft);
     --warn: var(--warn-light);
     --warn-soft: var(--warn-light-soft);
     --danger: var(--danger-light);
     --danger-soft: var(--danger-light-soft);
-    --shadow-sm: 0 1px 2px rgba(10, 13, 20, 0.05), 0 4px 12px rgba(10, 13, 20, 0.04);
-    --shadow-md: 0 8px 28px rgba(10, 13, 20, 0.08), 0 1px 3px rgba(10, 13, 20, 0.05);
-    --shadow-lg: 0 24px 64px rgba(10, 13, 20, 0.14), 0 2px 8px rgba(10, 13, 20, 0.06);
+    --shadow-xs: 0 1px 2px rgba(17, 20, 26, 0.05);
+    --shadow-sm: 0 2px 6px rgba(17, 20, 26, 0.06), 0 1px 2px rgba(17, 20, 26, 0.04);
+    --shadow-md: 0 10px 28px rgba(17, 20, 26, 0.09), 0 2px 6px rgba(17, 20, 26, 0.05);
+    --shadow-lg: 0 24px 60px rgba(17, 20, 26, 0.14), 0 4px 12px rgba(17, 20, 26, 0.06);
 
     @media (prefers-color-scheme: dark) {
       --bg-canvas: var(--obsidian-canvas);
@@ -98,17 +121,18 @@
       --accent: var(--gold-dark);
       --accent-soft: var(--gold-dark-soft);
       --cta-bg: var(--gold-dark);
-      --cta-fg: var(--obsidian-canvas);
-      --cta-hover: #edd078;
+      --cta-fg: #090b10;
+      --cta-hover: #efcf7c;
       --ok: var(--ok-dark);
       --ok-soft: var(--ok-dark-soft);
       --warn: var(--warn-dark);
       --warn-soft: var(--warn-dark-soft);
       --danger: var(--danger-dark);
       --danger-soft: var(--danger-dark-soft);
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.22);
-      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.34);
-      --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.55);
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+      --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.58);
     }
 
     @supports (color: light-dark(white, black)) {
@@ -124,8 +148,8 @@
       --accent: light-dark(var(--gold-light), var(--gold-dark));
       --accent-soft: light-dark(var(--gold-light-soft), var(--gold-dark-soft));
       --cta-bg: light-dark(var(--ink-light-1), var(--gold-dark));
-      --cta-fg: light-dark(var(--ivory-canvas), var(--obsidian-canvas));
-      --cta-hover: light-dark(#262b36, #edd078);
+      --cta-fg: light-dark(var(--ivory-canvas), #090b10);
+      --cta-hover: light-dark(#242934, #efcf7c);
       --ok: light-dark(var(--ok-light), var(--ok-dark));
       --ok-soft: light-dark(var(--ok-light-soft), var(--ok-dark-soft));
       --warn: light-dark(var(--warn-light), var(--warn-dark));
@@ -138,7 +162,7 @@
     scrollbar-color: var(--border-strong) transparent;
   }
 
-  /* Explicit user theme override via color-scheme meta + data-theme */
+  /* Explicit user theme override fallback for older WebViews */
   :root[data-theme="light"] {
     color-scheme: light;
     --bg-canvas: var(--ivory-canvas);
@@ -154,7 +178,7 @@
     --accent-soft: var(--gold-light-soft);
     --cta-bg: var(--ink-light-1);
     --cta-fg: var(--ivory-canvas);
-    --cta-hover: #262b36;
+    --cta-hover: #242934;
     --ok: var(--ok-light);
     --ok-soft: var(--ok-light-soft);
     --warn: var(--warn-light);
@@ -177,8 +201,8 @@
     --accent: var(--gold-dark);
     --accent-soft: var(--gold-dark-soft);
     --cta-bg: var(--gold-dark);
-    --cta-fg: var(--obsidian-canvas);
-    --cta-hover: #edd078;
+    --cta-fg: #090b10;
+    --cta-hover: #efcf7c;
     --ok: var(--ok-dark);
     --ok-soft: var(--ok-dark-soft);
     --warn: var(--warn-dark);
@@ -231,6 +255,55 @@
     display: none !important;
   }
 
+  /* Native top-layer modal scroll containment & smooth @starting-style transitions */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgba(6, 8, 14, 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-out);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog[open]::backdrop {
+    background-color: rgba(6, 8, 14, 0.64);
+    @starting-style {
+      background-color: rgba(6, 8, 14, 0);
+    }
+  }
+
+  dialog.modal-dialog {
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-out);
+    transition-behavior: allow-discrete;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.modal-dialog {
+      transform: translateY(8px) scale(0.985);
+    }
+  }
+
+  dialog.modal-dialog[open] {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(0) scale(1);
+      @starting-style {
+        transform: translateY(8px) scale(0.985);
+      }
+    }
+  }
+
   .visually-hidden {
     position: absolute;
     width: 1px;
@@ -247,6 +320,10 @@
     font-family: var(--font-rtl);
     direction: rtl;
     unicode-bidi: isolate;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   @media (prefers-reduced-motion: reduce) {
