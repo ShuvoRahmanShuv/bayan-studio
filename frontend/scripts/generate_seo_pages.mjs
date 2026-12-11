@@ -70,6 +70,7 @@ a:hover { text-decoration: underline; }
 .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; font-size: 0.9rem; }
 .nav-links a { color: var(--muted); font-weight: 500; }
 .nav-links a:hover, .nav-links a[aria-current="page"] { color: var(--text); text-decoration: none; }
+.nav-links a.btn-primary, .nav-links a.btn-primary:hover { color: #090b10; font-weight: 700; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 0.92rem;
@@ -231,7 +232,7 @@ function buildJsonLd(page) {
         url: `${SITE_ORIGIN}/`,
         logo: { "@type": "ImageObject", url: `${SITE_ORIGIN}/icons/icon-512.png` },
       },
-      image: `${SITE_ORIGIN}/brand/og-card-1200x630.jpg`,
+      image: `${SITE_ORIGIN}/brand/og-image.png`,
     });
   } else {
     items.push({
@@ -300,12 +301,12 @@ function renderPage(page) {
   <meta property="og:title" content="${esc(page.title)}" />
   <meta property="og:description" content="${esc(page.description)}" />
   <meta property="og:url" content="${esc(canonical)}" />
-  <meta property="og:image" content="${SITE_ORIGIN}/brand/og-card-1200x630.jpg" />
+  <meta property="og:image" content="${SITE_ORIGIN}/brand/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${esc(page.title)}" />
   <meta name="twitter:description" content="${esc(page.description)}" />
-  <meta name="twitter:image" content="${SITE_ORIGIN}/brand/og-card-1200x630.jpg" />
-  <link rel="icon" type="image/svg+xml" href="/brand/bayan-mark.svg" />
+  <meta name="twitter:image" content="${SITE_ORIGIN}/brand/og-image.png" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -318,7 +319,7 @@ function renderPage(page) {
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="/">
-        <img src="/brand/bayan-mark.svg" alt="Bayan Studio logo" width="32" height="32" />
+        <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio logo" width="32" height="32" />
         <span>Bayan Studio<span class="brand-sub">AI Video Captions</span></span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
