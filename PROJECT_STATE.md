@@ -1,15 +1,15 @@
 # Bayan Studio — Project State
 
 **Last Updated:** 2026-12-11  
-**Current Web / API Release:** `v7.0.0` (V6.3 Reliability + V7 Public SaaS Growth)  
+**Current Web / API Release:** `v7.1.0` Web UI (`v7.0.0` Worker API — V6.3 Reliability + V7 Public Growth + V7.1 Premium UI/UX Overhaul)  
 **Latest Native Binaries Release:** `v6.2.0` (Windows x64 `.exe` + Android Media3 `.apk` / `.aab` — preserved intact)
 
 ---
 
 ## 1. Verified Live Production State & Architecture (2026-12-11)
 
-- **Public Website & SEO Pages:** `https://bayan-studio.pages.dev/` (16 crawlable static HTML pages, `/404.html`, `/robots.txt` blocking `/studio/`, `/sitemap.xml`, IndexNow verification key).
-- **Web Studio App:** `https://bayan-studio.pages.dev/studio/` (`v7.0 Multi-AI Studio`, `noindex, nofollow`, Guest Mode 15 chunks/day + Optional Free Account 30 min/month, Multi-AI ASR/MT selector, inline `0.01 s` timing & single-segment AI re-translation, project rename/duplicate, opt-in cloud subtitle sync).
+- **Public Website & SEO Pages:** `https://bayan-studio.pages.dev/` (16 crawlable static HTML pages unified onto the V7.1 design system with shared floating pill navbar, `Instrument Serif` + `Plus Jakarta Sans` + `IBM Plex Mono` + `Noto Naskh Arabic`, synced light/dark `color-scheme` toggles, above-the-fold 4-tier `/pricing/` grid with Monthly/Annual switch, `/404.html`, `/robots.txt` blocking `/studio/`, `/sitemap.xml`, IndexNow key).
+- **Web Studio App:** `https://bayan-studio.pages.dev/studio/` (`v7.1 Multi-AI Studio`, `noindex, nofollow`, stage-first composer, purpose-built mobile bottom navigation bar verified at `360px`/`390px`/`430px` with zero horizontal overflow, dark/light theme parity, Guest Mode 15 chunks/day + Optional Free Account 30 min/month, Multi-AI ASR/MT selector, inline `0.01 s` timing & single-segment AI re-translation, project rename/duplicate, opt-in cloud subtitle sync).
 - **Cloudflare Worker API (`v7.0.0`):** `https://bayan-studio-api.bayan-studio.workers.dev/`
   - Live Worker Version ID: `6130154b-32e8-45e3-b5f4-826e96ca40a1`
   - Remote D1 Database: `bayan-studio-db` (`6e1d860e-20ef-4376-81b7-d05528acaadd`) — Migrations `0001_v6_init.sql` + additive `0002_v7_accounts_billing_analytics.sql` applied cleanly (all prior V6 `jobs` and `saved_projects` rows preserved).
