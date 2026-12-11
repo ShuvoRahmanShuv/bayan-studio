@@ -224,13 +224,12 @@
         </h1>
 
         <p class="hero-subtitle">
-          Transcribe Arabic dialects, Bengali, Urdu, and Persian videos, translate into natural English subtitles,
-          customize bilingual RTL captions, and export finished MP4 files. Original video files and MP4 rendering stay
-          on your device, while extracted audio chunks route to your chosen AI provider (or optional offline desktop AI).
+          Transcribe Arabic dialects, Bengali, Urdu &amp; Persian into bilingual RTL subtitles and burned-in MP4s.
+          Videos stay on your device; compact audio routes to your chosen AI.
         </p>
 
         <div class="hero-cta-row">
-          <a href="/studio/" class="btn btn-gold btn-lg">Open Studio — Try Free</a>
+          <a href="/studio/" class="btn btn-gold btn-lg">Open Studio — Free</a>
           <a href="/pricing/" class="btn btn-hero-outline btn-lg">See Free Tier &amp; Plans</a>
         </div>
 
@@ -280,7 +279,7 @@
           aria-pressed="false"
           title="Pause or play background hero video"
         >
-          ❚❚ Background Video
+          Pause Background
         </button>
       </div>
     </section>
@@ -323,14 +322,15 @@
                 <div class="video-hud-bottom">
                   <div class="video-hud-actions">
                     <button type="button" id="featured-play-btn" class="hud-btn" aria-label="Play or pause featured demo">
-                      ❚❚ Pause
+                      Pause
                     </button>
                     <button type="button" id="featured-mute-btn" class="hud-btn" aria-pressed="false">
-                      🔇 Unmute Audio
+                      Unmute Audio
                     </button>
                   </div>
                   <button type="button" id="featured-expand-btn" class="hud-btn hud-btn-gold">
-                    ⤢ Expand Cinema View
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    <span>Expand Cinema</span>
                   </button>
                 </div>
               </div>
@@ -953,17 +953,127 @@
         </div>
       </section>
 
+      <!-- SECTION 8B: PRICING PREVIEW & FAIR-USE TIERS -->
+      <section class="band band-subtle" id="pricing-preview">
+        <div class="container">
+          <div class="pricing-head-row">
+            <div>
+              <p class="section-kicker" style="text-align: start">Transparent Quotas &amp; Planned Tiers</p>
+              <h2 class="section-title" style="text-align: start; margin-bottom: 0.35rem">Start free today. Upgrade only when you need more scale.</h2>
+              <p class="section-desc" style="text-align: start">
+                Guest Mode and Free Accounts are live right now. Paid Creator &amp; Pro tiers are pre-launch pending Paddle verification — zero surprise charges or silent paid fallbacks.
+              </p>
+            </div>
+            <div class="billing-toggle" role="group" aria-label="Billing interval preview">
+              <button type="button" class="billing-toggle-btn active" data-billing-cycle="monthly" aria-pressed="true">Monthly</button>
+              <button type="button" class="billing-toggle-btn" data-billing-cycle="annual" aria-pressed="false">Annual <span class="save-tag">Save 22%</span></button>
+            </div>
+          </div>
+
+          <div class="home-pricing-grid">
+            <article class="plan-card plan-card-live">
+              <div class="plan-card-top">
+                <span class="plan-badge live">Live Now</span>
+                <h3>Free &amp; Guest</h3>
+              </div>
+              <div class="plan-price">$0 <span>/ no card required</span></div>
+              <p class="plan-sub">15 Cloud AI chunks/day as Guest, or 30 min/month with an optional Free Account + BYOK support.</p>
+              <ul class="plan-list">
+                <li>Groq Whisper + Cloudflare ZDR failover</li>
+                <li>Up to 20 opt-in synced subtitle projects</li>
+                <li>Local WebCodecs / Media3 / FFmpeg MP4 export</li>
+              </ul>
+              <a href="/studio/" class="btn btn-primary btn-sm" style="width: 100%; margin-top: auto">Start Free in Studio</a>
+            </article>
+
+            <article class="plan-card plan-card-featured">
+              <div class="plan-card-top">
+                <span class="plan-badge planned">Planned · Pre-Launch</span>
+                <h3>Creator</h3>
+              </div>
+              <div class="plan-price" data-price-monthly="$9" data-price-annual="$7">$9 <span data-period-monthly="/ month" data-period-annual="/ mo · billed $84/yr">/ month</span></div>
+              <p class="plan-sub">300 dedicated Cloud AI minutes/month for regular YouTube, Reels, and lecture publishing.</p>
+              <ul class="plan-list">
+                <li>Priority Groq Whisper Large-v3 &amp; contextual MT</li>
+                <li>Up to 30 min per video · 100 synced projects</li>
+                <li>Global tax-compliant checkout via Paddle</li>
+              </ul>
+              <a href="/pricing/" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: auto">View Full Plan Details</a>
+            </article>
+
+            <article class="plan-card">
+              <div class="plan-card-top">
+                <span class="plan-badge planned">Planned · Pre-Launch</span>
+                <h3>Pro Studio</h3>
+              </div>
+              <div class="plan-price" data-price-monthly="$24" data-price-annual="$19">$24 <span data-period-monthly="/ month" data-period-annual="/ mo · billed $228/yr">/ month</span></div>
+              <p class="plan-sub">1,200 Cloud AI minutes/month for high-volume documentary and multilingual production channels.</p>
+              <ul class="plan-list">
+                <li>Up to 60 min per video · 500 synced projects</li>
+                <li>Shared scholarly glossaries &amp; priority queue</li>
+                <li>No billing until live Paddle approval</li>
+              </ul>
+              <a href="/contact/" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: auto">Join Pro Waitlist</a>
+            </article>
+
+            <article class="plan-card">
+              <div class="plan-card-top">
+                <span class="plan-badge soon">Coming Soon</span>
+                <h3>Team / Agency</h3>
+              </div>
+              <div class="plan-price">Custom <span>/ multi-seat</span></div>
+              <p class="plan-sub">Shared team workspaces, custom glossaries, and pooled studio quotas for media organizations.</p>
+              <ul class="plan-list">
+                <li>Shared team subtitle review workspaces</li>
+                <li>Custom domain &amp; organization glossaries</li>
+                <li>Early roadmap input for founding teams</li>
+              </ul>
+              <a href="/contact/" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: auto">Register Interest</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 8C: CONCISE HOMEPAGE FAQ -->
+      <section class="band" id="faq-home">
+        <div class="container">
+          <div class="section-head">
+            <p class="section-kicker">Common Questions</p>
+            <h2 class="section-title">Clear answers before you drop a video</h2>
+          </div>
+
+          <div class="home-faq-grid">
+            <details class="home-faq-item" open>
+              <summary>Does Bayan Studio upload my raw video files to a server?</summary>
+              <p>No. Video decoding, live preview, and burned-in H.264 MP4 rendering stay local on your device. Only compact extracted audio chunks (&le;60 s) are sent to your chosen Cloud AI provider—or zero network traffic leaves your computer in Desktop Offline Local AI mode.</p>
+            </details>
+            <details class="home-faq-item">
+              <summary>Which Arabic dialects and languages perform best?</summary>
+              <p>In our published V6.3 benchmark, Groq Whisper Large-v3 excelled on MSA (0.0%–8.3% WER) and Levantine (31.2% vs 62.5% on Turbo), Cloudflare Llama 4 Scout led Moroccan Darija translation semantics, manual Urdu selection produced 0 Devanagari drift (7.1% WER), and opt-in Gemini Transcribe led Bengali (0.0% WER).</p>
+            </details>
+            <details class="home-faq-item">
+              <summary>Do I need an account or credit card to use Bayan Studio?</summary>
+              <p>No. Guest Mode works immediately with 15 free Cloud AI chunks/day and zero registration. Creating an optional Free Account unlocks 30 Cloud AI minutes/month, saved preferences, and opt-in subtitle sync (&le;256 KB JSON).</p>
+            </details>
+            <details class="home-faq-item">
+              <summary>Will it crash on my 4 GB RAM Android phone?</summary>
+              <p>No. Mobile browsers and the dedicated Android APK run zero local AI weights in RAM by default—Cloud AI processes compact audio chunks while native Media3 (APK) or WebCodecs handles lightweight local MP4 export.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
       <!-- SECTION 9: FINAL CTA BAND -->
       <section class="band band-subtle">
         <div class="container">
-          <div class="final-cta-card reveal-up">
+          <div class="final-cta-card">
             <p class="section-kicker">Start in Seconds</p>
             <h2 class="section-title" style="max-width: 18ch; margin-inline: auto">
               Your Next Video Deserves Better Captions.
             </h2>
             <p class="section-desc" style="max-width: 52ch; margin: 0 auto 2rem">
-              Launch the dedicated Bayan Studio creative workspace right now — drop a video, generate synchronized
-              translated captions on-device, and export a finished MP4.
+              Launch the dedicated Bayan Studio creative workspace right now — drop a video, choose your AI engine,
+              polish bilingual RTL captions, and export a finished MP4 locally.
             </p>
             <a href="/studio/" class="btn btn-gold btn-lg">Launch Bayan Studio — Free</a>
           </div>
@@ -981,7 +1091,7 @@
               <img src="/brand/bayan-logo-horizontal-light.svg" alt="Bayan Studio" width="176" height="45" class="brand-logo-light" />
             </a>
             <p style="margin: 0.75rem 0 0; font-size: 0.86rem; color: var(--text-secondary); max-width: 34ch; line-height: 1.6">
-              Independent, zero-cost, on-device AI video captioning and multilingual subtitle translation studio.
+              Multi-provider AI video captioning, Arabic dialect transcription, bilingual RTL styling, and local MP4 export.
             </p>
           </div>
 
