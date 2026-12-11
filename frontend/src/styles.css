@@ -85,9 +85,16 @@
   .sidebar-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(10, 13, 20, 0.55);
-    backdrop-filter: blur(3px);
+    background: rgba(8, 10, 15, 0.56);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms var(--ease-out);
     z-index: 44;
+  }
+
+  .sidebar-backdrop[data-visible="true"] {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   /* LEFT CREATIVE SIDEBAR */
@@ -424,7 +431,8 @@
   }
 
   .btn:active:not(:disabled) {
-    transform: translateY(1px);
+    transform: scale(0.97);
+    transition-duration: 120ms;
   }
 
   .btn:disabled {
@@ -1715,6 +1723,16 @@
     font-weight: 500;
     box-shadow: var(--shadow-lg);
     z-index: 60;
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+    pointer-events: none;
+    transition: opacity 220ms var(--ease-out), transform 240ms var(--ease-out);
+  }
+
+  .toast[data-visible="true"] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
   }
 
   /* RESPONSIVE LAYOUTS */
@@ -2590,13 +2608,139 @@
     }
   }
 
+  @media (max-width: 420px) {
+    /* Stack selects cleanly on 360px-390px phones so preset & dialect labels never clip */
+    .options-2col {
+      grid-template-columns: 1fr;
+      gap: 0.65rem;
+    }
+
+    .field label {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
+  }
+
   @media (pointer: coarse) {
     .btn-sm,
     .btn-xs,
     .icon-btn,
     .ai-pill,
     .inspector-tab {
-      min-block-size: 40px;
+      min-block-size: 44px;
     }
+  }
+
+  /* =====================================================================
+     V7.2 APPLE HIG + EMIL KOWALSKI CRAFT, GESTURE, ANTI-CLS & BREAK-UI LAYER
+     ===================================================================== */
+  .studio-body {
+    overscroll-behavior: none;
+  }
+
+  .studio-sidebar,
+  .segments-list,
+  .acc-cloud-projects-list,
+  .inspector-col,
+  .sidebar-recent-list {
+    overscroll-behavior: contain;
+  }
+
+  /* Physical instant press feedback across all interactive controls */
+  .ai-pill,
+  .nav-tab,
+  .inspector-tab,
+  .mobile-nav-btn,
+  .icon-btn {
+    transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-press);
+  }
+
+  .ai-pill:active,
+  .nav-tab:active,
+  .inspector-tab:active,
+  .mobile-nav-btn:active,
+  .icon-btn:active {
+    transform: scale(0.97);
+  }
+
+  /* iOS drawer timing + zero lag during 1:1 pointer swipe + instant interruptible reopen */
+  @media (max-width: 980px) {
+    .studio-sidebar {
+      transition: transform var(--t-drawer);
+      touch-action: pan-y;
+      padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+      pointer-events: none;
+    }
+    .studio-sidebar.open {
+      pointer-events: auto;
+    }
+    .studio-sidebar[data-swiping] {
+      transition: none;
+    }
+    .toast {
+      right: 0.85rem;
+      left: 0.85rem;
+      max-width: none;
+      bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  /* Anti-CLS reserved heights & tabular numbers */
+  #health-pill {
+    min-block-size: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mono-badge,
+  .count-badge,
+  .count-label,
+  .sidebar-count,
+  .account-usage-head {
+    font-variant-numeric: tabular-nums;
+  }
+
+  #copy-english-btn {
+    min-inline-size: 88px;
+  }
+
+  /* Break-UI resilience: extreme filenames, long emails, mixed RTL/LTR titles */
+  .editor-title-block,
+  .project-card-top > :first-child,
+  .acc-cloud-project-row > :first-child {
+    min-width: 0;
+  }
+
+  #active-job-title,
+  #dropzone-filename,
+  #account-modal-email,
+  .project-name,
+  .acc-cloud-project-row strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+  }
+
+  .job-badge,
+  .sidebar-count,
+  .count-badge,
+  .provider-status-badge,
+  .status-dot,
+  .brand-icon-sm {
+    flex-shrink: 0;
+  }
+
+  /* Apple HIG Generative AI transparency cue inside Captions inspector */
+  .ai-review-hint {
+    margin: 0;
+    padding: 0.42rem 0.62rem;
+    border-radius: var(--radius-xs);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    line-height: 1.4;
   }
 }

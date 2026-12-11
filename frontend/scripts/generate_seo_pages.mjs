@@ -29,20 +29,20 @@ const SEO_CSS = `:root {
   --radius-md: 14px;
   --radius-lg: 20px;
   --radius-pill: 999px;
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --max-w: 1160px;
 
-  /* Light defaults ("Archival Studio Paper") */
+  /* Light defaults ("Archival Studio Paper") — WCAG AA verified via contrast.mjs */
   --bg: #faf9f6;
   --surface: #ffffff;
   --surface-2: #f3f1ec;
-  --border: rgba(17, 20, 26, 0.09);
-  --border-strong: rgba(17, 20, 26, 0.17);
+  --border: rgba(17, 20, 26, 0.1);
+  --border-strong: rgba(17, 20, 26, 0.18);
   --text: #11141a;
   --muted: #495264;
-  --muted-2: #646f82;
-  --accent: #986d14;
-  --accent-soft: rgba(152, 109, 20, 0.1);
+  --muted-2: #556072;
+  --accent: #8a610d;
+  --accent-soft: rgba(138, 97, 13, 0.1);
   --cta-bg: #11141a;
   --cta-fg: #faf9f6;
   --cta-hover: #242934;
@@ -109,7 +109,19 @@ const SEO_CSS = `:root {
 :root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; overflow-x: clip; -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; overflow-x: clip; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button, a, [role="button"] { touch-action: manipulation; }
+button, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .header-pill { background: var(--surface); backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --border: rgba(17, 20, 26, 0.28); --border-strong: rgba(17, 20, 26, 0.45); }
+  :root[data-theme="dark"] { --border: rgba(245, 246, 248, 0.28); --border-strong: rgba(245, 246, 248, 0.48); }
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -193,7 +205,7 @@ a:hover { text-decoration: underline; }
   transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .btn:hover { text-decoration: none; }
-.btn:active { transform: translateY(1px); }
+.btn:active { transform: scale(0.97); }
 .btn-sm { padding: 8px 15px; font-size: 0.82rem; }
 .btn-primary, a.btn-primary, a.btn-primary:hover {
   background: var(--cta-bg); color: var(--cta-fg); font-weight: 600;
@@ -296,6 +308,7 @@ h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; l
 .pricing-top-bar .lead { margin-bottom: 0; font-size: 0.9rem; max-width: 60ch; }
 .pricing-status-strip {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  min-height: 40px;
   margin-top: 8px; padding: 7px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface-2);
   font-size: 0.8rem; color: var(--muted);
@@ -500,7 +513,8 @@ function renderPage(page) {
   <title>${esc(page.title)}</title>
   <meta name="description" content="${esc(page.description)}" />
   <meta name="robots" content="${robotsMeta}" />
-  <meta name="theme-color" content="#07090d" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF9F6" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080A0F" />
   ${page.noindex ? "" : `<link rel="canonical" href="${esc(canonical)}" />`}
   <meta property="og:type" content="${page.schemaType === "Article" ? "article" : "website"}" />
   <meta property="og:site_name" content="Bayan Studio" />
@@ -528,7 +542,7 @@ function renderPage(page) {
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="/seo.css?v=71" />
+  <link rel="stylesheet" href="/seo.css?v=72" />
   ${page.noindex ? "" : buildJsonLd(page)}
 </head>
 <body>

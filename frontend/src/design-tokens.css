@@ -4,7 +4,7 @@
   :root {
     color-scheme: light dark;
 
-    /* Map explicit <meta name="color-scheme"> back into CSS cascade (Modern Web Guidance) */
+    /* Map explicit <meta name="color-scheme"> back into CSS cascade */
     &:has(> head > meta[name="color-scheme"][content="dark"]) {
       color-scheme: dark;
     }
@@ -38,23 +38,27 @@
     --radius-lg: 20px;
     --radius-pill: 999px;
 
-    /* Transitions */
-    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --t-fast: 140ms var(--ease-out);
-    --t-med: 220ms var(--ease-out);
+    /* Calibrated Motion Tokens (Emil Kowalski / Apple Fluid Interfaces) */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --t-press: 130ms var(--ease-out);
+    --t-fast: 160ms var(--ease-out);
+    --t-med: 240ms var(--ease-out);
+    --t-drawer: 420ms var(--ease-drawer);
 
-    /* Literal Palette — Light ("Archival Studio Paper") */
+    /* Literal Palette — Light ("Archival Studio Paper") — WCAG AA verified via contrast.mjs */
     --ivory-canvas: #faf9f6;
     --ivory-surface: #ffffff;
     --ivory-elevated: #f3f1ec;
     --ivory-subtle: #e9e5dc;
     --ink-light-1: #11141a;
     --ink-light-2: #495264;
-    --ink-light-3: #646f82;
-    --border-light-1: rgba(17, 20, 26, 0.09);
-    --border-light-2: rgba(17, 20, 26, 0.17);
-    --gold-light: #986d14;
-    --gold-light-soft: rgba(152, 109, 20, 0.1);
+    --ink-light-3: #556072; /* Upgraded from #646f82 -> 5.63:1 on #f3f1ec, 6.04:1 on #faf9f6, 6.36:1 on #ffffff */
+    --border-light-1: rgba(17, 20, 26, 0.1);
+    --border-light-2: rgba(17, 20, 26, 0.18);
+    --gold-light: #8a610d; /* Upgraded from #986d14 -> 4.90:1 on #f3f1ec, 5.25:1 on #faf9f6, 5.53:1 on #ffffff */
+    --gold-light-soft: rgba(138, 97, 13, 0.1);
     --ok-light: #137953;
     --ok-light-soft: rgba(19, 121, 83, 0.1);
     --warn-light: #9a5b06;
@@ -62,7 +66,7 @@
     --danger-light: #b91c1c;
     --danger-light-soft: rgba(185, 28, 28, 0.1);
 
-    /* Literal Palette — Dark ("Broadcast Obsidian") */
+    /* Literal Palette — Dark ("Broadcast Obsidian") — WCAG AA verified via contrast.mjs */
     --obsidian-canvas: #080a0f;
     --obsidian-surface: #10131b;
     --obsidian-elevated: #161b26;
@@ -71,8 +75,8 @@
     --ink-dark-1: #f5f6f8;
     --ink-dark-2: #b4bdce;
     --ink-dark-3: #8590a6;
-    --border-dark-1: rgba(245, 246, 248, 0.085);
-    --border-dark-2: rgba(245, 246, 248, 0.165);
+    --border-dark-1: rgba(245, 246, 248, 0.09);
+    --border-dark-2: rgba(245, 246, 248, 0.17);
     --gold-dark: #e3be62;
     --gold-dark-soft: rgba(227, 190, 98, 0.13);
     --ok-dark: #34d399;
@@ -210,6 +214,20 @@
     --danger: var(--danger-dark);
     --danger-soft: var(--danger-dark-soft);
   }
+
+  /* Apple HIG Increase Contrast accessibility support */
+  @media (prefers-contrast: more) {
+    :root {
+      --border-light-1: rgba(17, 20, 26, 0.28);
+      --border-light-2: rgba(17, 20, 26, 0.45);
+      --border-dark-1: rgba(245, 246, 248, 0.28);
+      --border-dark-2: rgba(245, 246, 248, 0.48);
+      --ink-light-2: #242a35;
+      --ink-light-3: #363e4d;
+      --ink-dark-2: #dce2ee;
+      --ink-dark-3: #c1cade;
+    }
+  }
 }
 
 @layer base {
@@ -222,6 +240,7 @@
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
     overflow-x: clip;
   }
 
@@ -246,6 +265,33 @@
     color: inherit;
   }
 
+  /* Mobile-Native Touch Baseline (kill 300ms tap delay & accidental label selection) */
+  button,
+  a,
+  [role="button"],
+  [role="tab"],
+  [role="radio"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="radio"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Prevent mobile Safari/Chrome input focus auto-zoom without disabling pinch-zoom */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -255,9 +301,13 @@
     display: none !important;
   }
 
-  /* Native top-layer modal scroll containment & smooth @starting-style transitions */
+  /* Native top-layer modal scroll containment & interruptible @starting-style transitions */
   dialog:modal {
     overscroll-behavior: contain;
+  }
+
+  dialog:not([open]) {
+    pointer-events: none;
   }
 
   dialog::backdrop {
@@ -280,14 +330,14 @@
   dialog.modal-dialog {
     opacity: 0;
     transition-property: opacity, transform, display, overlay;
-    transition-duration: 200ms;
+    transition-duration: 210ms;
     transition-timing-function: var(--ease-out);
     transition-behavior: allow-discrete;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     dialog.modal-dialog {
-      transform: translateY(8px) scale(0.985);
+      transform: translateY(8px) scale(0.97);
     }
   }
 
@@ -299,8 +349,22 @@
     @media (prefers-reduced-motion: no-preference) {
       transform: translateY(0) scale(1);
       @starting-style {
-        transform: translateY(8px) scale(0.985);
+        transform: translateY(8px) scale(0.97);
       }
+    }
+  }
+
+  /* Apple HIG Reduce Transparency support */
+  @media (prefers-reduced-transparency: reduce) {
+    .header-pill,
+    .sidebar-backdrop,
+    .mobile-drawer::backdrop,
+    dialog::backdrop {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    .header-pill {
+      background: var(--bg-surface) !important;
     }
   }
 
@@ -316,16 +380,20 @@
     border: 0;
   }
 
+  /* Apple HIG RTL optical balance (+~2pt visual match beside Latin capitals) */
   .rtl-text {
     font-family: var(--font-rtl);
     direction: rtl;
     unicode-bidi: isolate;
+    font-size: 1.08em;
+    line-height: 1.65;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 
+  /* Reduced motion: gentler opacity-only transitions instead of zero feedback (Apple HIG & Emil) */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
@@ -335,7 +403,11 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      transition-duration: 120ms !important;
+    }
+    dialog.modal-dialog,
+    dialog.modal-dialog[open] {
+      transform: none !important;
     }
   }
 }

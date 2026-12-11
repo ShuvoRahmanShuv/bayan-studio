@@ -1,15 +1,16 @@
 # Bayan Studio — Project State
 
 **Last Updated:** 2026-12-11  
-**Current Web / API Release:** `v7.1.0` Web UI (`v7.0.0` Worker API — V6.3 Reliability + V7 Public Growth + V7.1 Premium UI/UX Overhaul)  
-**Latest Native Binaries Release:** `v6.2.0` (Windows x64 `.exe` + Android Media3 `.apk` / `.aab` — preserved intact)
+**Current Web / API Release:** `v7.2.0` Web UI (`v7.0.0` Worker API — V6.3 Reliability + V7 Public Growth + V7.1 Premium UI/UX + V7.2 Apple HIG & Signature Motion Upgrade)  
+**Latest Native Binaries Release:** `v6.2.0` (Windows x64 `.exe` + Android Media3 `.apk` / `.aab` — preserved intact)  
+**Canonical Design System & Taste Guide:** See `DESIGN.md` at repository root before modifying any UI, color token, motion curve, or mobile layout.
 
 ---
 
 ## 1. Verified Live Production State & Architecture (2026-12-11)
 
-- **Public Website & SEO Pages:** `https://bayan-studio.pages.dev/` (16 crawlable static HTML pages unified onto the V7.1 design system with shared floating pill navbar, `Instrument Serif` + `Plus Jakarta Sans` + `IBM Plex Mono` + `Noto Naskh Arabic`, synced light/dark `color-scheme` toggles, above-the-fold 4-tier `/pricing/` grid with Monthly/Annual switch, `/404.html`, `/robots.txt` blocking `/studio/`, `/sitemap.xml`, IndexNow key).
-- **Web Studio App:** `https://bayan-studio.pages.dev/studio/` (`v7.1 Multi-AI Studio`, `noindex, nofollow`, stage-first composer, purpose-built mobile bottom navigation bar verified at `360px`/`390px`/`430px` with zero horizontal overflow, dark/light theme parity, Guest Mode 15 chunks/day + Optional Free Account 30 min/month, Multi-AI ASR/MT selector, inline `0.01 s` timing & single-segment AI re-translation, project rename/duplicate, opt-in cloud subtitle sync).
+- **Public Website & SEO Pages:** `https://bayan-studio.pages.dev/` (16 crawlable static HTML pages unified onto the V7.2 design system — `seo.css?v=72`, WCAG AA verified Light & Dark palettes via `contrast.mjs`, `prefers-contrast: more` & `prefers-reduced-transparency: reduce`, calibrated compositor-only motion curves, `svh` hero sizing, synced `theme-color` meta tags, above-the-fold 4-tier `/pricing/` grid, `/404.html`, `/robots.txt` blocking `/studio/`, `/sitemap.xml`, IndexNow key).
+- **Web Studio App:** `https://bayan-studio.pages.dev/studio/` (`v7.2 Multi-AI Studio`, `noindex, nofollow`, PWA shell `bayan-studio-shell-v7.3`, 1:1 PointerEvent swipe-to-dismiss mobile drawer with Apple rubber-band resistance & instant interruptible reopen, interruptible `data-visible` toasts/backdrops, narrow-phone `<=420px` single-column upload selects, `44px` coarse touch targets, HIG Generative AI review cue, optical RTL sizing + `unicode-bidi: plaintext`, anti-CLS reservations, Guest Mode 15 chunks/day + Optional Free Account 30 min/month, Multi-AI ASR/MT selector, inline `0.01 s` timing & single-segment AI re-translation, opt-in cloud subtitle sync).
 - **Cloudflare Worker API (`v7.0.0`):** `https://bayan-studio-api.bayan-studio.workers.dev/`
   - Live Worker Version ID: `6130154b-32e8-45e3-b5f4-826e96ca40a1`
   - Remote D1 Database: `bayan-studio-db` (`6e1d860e-20ef-4376-81b7-d05528acaadd`) — Migrations `0001_v6_init.sql` + additive `0002_v7_accounts_billing_analytics.sql` applied cleanly (all prior V6 `jobs` and `saved_projects` rows preserved).
@@ -22,6 +23,7 @@
 - **Optional Accounts, Opt-In Cloud Sync & Fair-Use Quotas:** PBKDF2-SHA256 (100k iterations) + opaque hashed sessions, DB-driven `plan_configs` + `account_usage`, strict `user_id`-scoped cloud subtitle sync (`<=256 KB`, opt-in only, zero video upload), self-service JSON data export, and cascading permanent account deletion.
 - **Monetization & Analytics Readiness:** Paddle Billing HMAC-SHA256 webhook verification + idempotency (`docs/V7_MONETIZATION_AND_COST_MODEL.md`, `checkout_live: false`), privacy-safe funnel analytics (`POST /v1/events`), live feedback queue (`POST /v1/feedback`), and secret-gated aggregate owner metrics (`GET /v1/admin/overview`).
 - **SEO, AEO & GEO Foundation:** 15 generated static public pages (`frontend/scripts/generate_seo_pages.mjs`), honest capability/privacy copy, structured JSON-LD with zero fabricated ratings/reviews, `docs/V7_SEO_AEO_GEO_VALIDATION.md`, and `docs/V7_LAUNCH_PLAYBOOK.md`.
+- **V7.2 Apple Design Skills & Signature Motion Upgrade:** Installed 14 project-level skills under `.agents/skills/` (`apple-design-hig` from `dickwu/apple-design-skill` + 13 requested `emilkowalski/skills`), encoded canonical design/taste guardrails in `DESIGN.md`, resolved 2 Light Mode WCAG AA contrast misses (`contrast.mjs`), upgraded motion/gesture/interruptibility/mobile-native/anti-CLS/break-UI craft across `/`, 15 SEO pages, and `/studio/`, and documented full audits in `docs/V7_2_APPLE_DESIGN_REVIEW.md`, `docs/V7_2_ANIMATION_REVIEW.md`, and `docs/V7_2_FINAL_VISUAL_QA.md`.
 
 ### Remaining Owner Action Items / External Blockers
 1. **Git Push Approval:** Local `main` contains V6.3/V7 commits under repo-local `ShuvoRahmanShuv` awaiting explicit authorization before `git push`.
