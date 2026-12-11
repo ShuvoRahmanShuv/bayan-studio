@@ -21,6 +21,15 @@ function applyScheme(scheme: ExplicitScheme | null): void {
   if (meta) {
     meta.content = scheme ?? "light dark";
   }
+  const themeColor = effective === "dark" ? "#080A0F" : "#FAF9F6";
+  const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeMetas.length > 0) {
+    themeMetas.forEach((m) => {
+      if (!m.media || (scheme !== null)) {
+        m.content = themeColor;
+      }
+    });
+  }
   if (scheme) {
     document.documentElement.dataset.theme = scheme;
   } else {

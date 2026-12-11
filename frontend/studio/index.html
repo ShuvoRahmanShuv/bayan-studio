@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Bayan Studio — Creative Video Caption &amp; Translation Workspace</title>
     <meta name="robots" content="noindex, nofollow" />
     <meta
@@ -10,7 +10,8 @@
       content="AI video captioning and multilingual subtitle translation — original video files and MP4 rendering stay local on your device, lightweight Zero-Data-Retention Cloud AI handles audio on phones, and optional offline Local AI runs on desktop."
     />
     <meta property="og:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
-    <meta name="theme-color" content="#0A0D14" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF9F6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080A0F" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -77,7 +78,7 @@
         </div>
       </header>
 
-      <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+      <div id="sidebar-backdrop" class="sidebar-backdrop" data-visible="false" aria-hidden="true"></div>
 
       <!-- DEDICATED CREATIVE APPLICATION SIDEBAR -->
       <aside id="studio-sidebar" class="studio-sidebar" aria-label="Bayan Studio workspace navigation">
@@ -87,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v7.1 Multi-AI Studio</span>
+              <span class="brand-subtitle">v7.2 Multi-AI Studio</span>
             </div>
           </a>
           <button
@@ -652,6 +653,8 @@
                     <span id="segment-count-label" class="count-label"></span>
                   </div>
 
+                  <p class="ai-review-hint">AI-generated captions — review names, numbers &amp; dialects before export.</p>
+
                   <details class="find-replace-box">
                     <summary>Search &amp; Replace across captions</summary>
                     <form id="find-replace-form" class="fr-grid">
@@ -1199,7 +1202,7 @@
       </form>
     </dialog>
 
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" data-visible="false"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -49,7 +49,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
     ) {
       const hadController = Boolean(navigator.serviceWorker.controller);
       const bootTs = Date.now();
-      const swReloadKey = "bayan_sw_upgraded_v7_2";
+      const swReloadKey = "bayan_sw_upgraded_v7_3";
 
       navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!hadController) return;
@@ -102,7 +102,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
               allKeys
                 .filter((k) => k.startsWith("bayan-studio-shell-"))
                 .sort()
-                .pop() || "bayan-studio-shell-v7.2";
+                .pop() || "bayan-studio-shell-v7.3";
             const c = await caches.open(shellName);
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };

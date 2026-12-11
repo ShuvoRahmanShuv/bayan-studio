@@ -526,9 +526,115 @@ class BayanVideoStudio {
   }
 
   private setMobileSidebarOpen(open: boolean): void {
+    this.sidebarEl.removeAttribute("data-swiping");
+    this.sidebarEl.style.transform = "";
+    this.sidebarBackdrop.style.opacity = "";
     this.sidebarEl.classList.toggle("open", open);
-    this.sidebarBackdrop.hidden = !open;
+    this.sidebarBackdrop.dataset.visible = String(open);
+    this.sidebarBackdrop.setAttribute("aria-hidden", String(!open));
     this.sidebarOpenBtn.setAttribute("aria-expanded", String(open));
+  }
+
+  /**
+   * 1:1 direct-manipulation swipe-to-dismiss gesture for the mobile Studio sidebar drawer
+   * (Apple Fluid Interfaces / Emil Kowalski gestures skill: pointer capture, 10px axis lock,
+   * rubber-band resistance past 0px, linked backdrop opacity, velocity or distance dismiss).
+   */
+  private initMobileDrawerGesture(): void {
+    let activePointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastTime = 0;
+    let velocityX = 0;
+    let axisLock: "none" | "x" | "y" = "none";
+    let drawerWidth = 280;
+
+    const resetInline = () => {
+      this.sidebarEl.removeAttribute("data-swiping");
+      this.sidebarEl.style.transform = "";
+      this.sidebarBackdrop.style.opacity = "";
+      activePointerId = null;
+      axisLock = "none";
+    };
+
+    this.sidebarEl.addEventListener("pointerdown", (e) => {
+      if (activePointerId !== null) return; // multi-touch guard
+      if (window.innerWidth > 980 || !this.sidebarEl.classList.contains("open")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      activePointerId = e.pointerId;
+      startX = lastX = e.clientX;
+      startY = e.clientY;
+      lastTime = performance.now();
+      velocityX = 0;
+      axisLock = "none";
+      drawerWidth = Math.max(220, this.sidebarEl.getBoundingClientRect().width || 280);
+    });
+
+    this.sidebarEl.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== activePointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (axisLock === "none") {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          axisLock = "y";
+          activePointerId = null;
+          return;
+        }
+        axisLock = "x";
+        this.sidebarEl.setAttribute("data-swiping", "");
+        try {
+          this.sidebarEl.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (axisLock !== "x") return;
+
+      const now = performance.now();
+      const dt = Math.max(1, now - lastTime);
+      velocityX = (e.clientX - lastX) / dt; // px/ms
+      lastX = e.clientX;
+      lastTime = now;
+
+      // Rubber-band gently if dragged right past resting open edge (0px); 1:1 tracking when dragging left
+      let translateX = dx;
+      if (dx > 0) {
+        translateX = (dx * drawerWidth * 0.22) / (drawerWidth + 0.22 * dx);
+      } else {
+        translateX = Math.max(-drawerWidth, dx);
+      }
+      // Write transform directly on dragged element (never an inherited CSS variable)
+      this.sidebarEl.style.transform = `translateX(${translateX.toFixed(1)}px)`;
+      const progress = Math.max(0, Math.min(1, 1 + Math.min(0, translateX) / drawerWidth));
+      this.sidebarBackdrop.style.opacity = progress.toFixed(3);
+    });
+
+    const endDrag = (e: PointerEvent, cancelled: boolean) => {
+      if (e.pointerId !== activePointerId) return;
+      if (axisLock !== "x") {
+        activePointerId = null;
+        return;
+      }
+      const dx = e.clientX - startX;
+      const shouldDismiss = !cancelled && (dx < -drawerWidth * 0.38 || velocityX < -0.22);
+      resetInline();
+      if (shouldDismiss) {
+        this.setMobileSidebarOpen(false);
+        this.sidebarOpenBtn.focus();
+      }
+    };
+
+    this.sidebarEl.addEventListener("pointerup", (e) => endDrag(e, false));
+    this.sidebarEl.addEventListener("pointercancel", (e) => endDrag(e, true));
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && window.innerWidth <= 980 && this.sidebarEl.classList.contains("open")) {
+        this.setMobileSidebarOpen(false);
+        this.sidebarOpenBtn.focus();
+      }
+    });
   }
 
   private switchView(view: ViewName): void {
@@ -569,10 +675,11 @@ class BayanVideoStudio {
   }
 
   private bindEvents(): void {
-    // Sidebar & Mobile Drawer Navigation
+    // Sidebar & Mobile Drawer Navigation (+ 1:1 swipe-to-dismiss gesture)
     this.sidebarOpenBtn.addEventListener("click", () => this.setMobileSidebarOpen(true));
     this.sidebarCloseBtn.addEventListener("click", () => this.setMobileSidebarOpen(false));
     this.sidebarBackdrop.addEventListener("click", () => this.setMobileSidebarOpen(false));
+    this.initMobileDrawerGesture();
     this.sidebarNewVideoBtn.addEventListener("click", () => {
       this.switchView("home");
       this.dropzone.focus();
@@ -3591,10 +3698,10 @@ class BayanVideoStudio {
 
   private showToast(message: string): void {
     this.toastEl.textContent = message;
-    this.toastEl.hidden = false;
+    this.toastEl.dataset.visible = "true";
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
-      this.toastEl.hidden = true;
+      this.toastEl.dataset.visible = "false";
     }, 3400);
   }
 }

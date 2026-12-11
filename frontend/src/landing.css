@@ -146,11 +146,11 @@
     text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
-    transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-fast), box-shadow var(--t-fast);
+    transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-press);
   }
 
   .btn:active:not(:disabled) {
-    transform: translateY(1px);
+    transform: scale(0.97);
   }
 
   .btn-primary {
@@ -158,20 +158,10 @@
     color: var(--cta-fg);
   }
 
-  .btn-primary:hover:not(:disabled) {
-    background: var(--cta-hover);
-  }
-
   .btn-gold {
     background: linear-gradient(135deg, #f0d176 0%, #d4aa3c 100%);
     color: #090c14;
-    box-shadow: 0 8px 26px rgba(226, 190, 91, 0.28);
-  }
-
-  .btn-gold:hover:not(:disabled) {
-    background: linear-gradient(135deg, #f7df94 0%, #e2be5b 100%);
-    box-shadow: 0 10px 32px rgba(226, 190, 91, 0.38);
-    transform: translateY(-1px);
+    box-shadow: 0 8px 26px rgba(226, 190, 91, 0.26);
   }
 
   .btn-hero-outline {
@@ -180,19 +170,27 @@
     border-color: rgba(250, 249, 246, 0.28);
   }
 
-  .btn-hero-outline:hover:not(:disabled) {
-    background: rgba(250, 249, 246, 0.14);
-    border-color: rgba(250, 249, 246, 0.46);
-  }
-
   .btn-secondary {
     background: var(--bg-surface);
     color: var(--text-primary);
     border-color: var(--border-strong);
   }
 
-  .btn-secondary:hover:not(:disabled) {
-    background: var(--bg-elevated);
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) {
+      background: var(--cta-hover);
+    }
+    .btn-gold:hover:not(:disabled) {
+      background: linear-gradient(135deg, #f7df94 0%, #e2be5b 100%);
+      transform: translateY(-1px);
+    }
+    .btn-hero-outline:hover:not(:disabled) {
+      background: rgba(250, 249, 246, 0.14);
+      border-color: rgba(250, 249, 246, 0.46);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--bg-elevated);
+    }
   }
 
   .btn-sm {
@@ -290,15 +288,59 @@
   /* =====================================================================
      SECTION 1: IMMERSIVE FULL-WIDTH CINEMATIC VIDEO HERO
      ===================================================================== */
+  /* Stable hero height via svh so mobile URL bar collapse causes zero layout shift */
   .cinema-hero {
     position: relative;
-    min-height: min(92dvh, 760px);
+    min-height: min(92svh, 760px);
     display: flex;
     align-items: center;
     padding-block: clamp(5.25rem, 7.2vw, 6.2rem) clamp(1.6rem, 2.8vw, 2.4rem);
     background: #07090e;
     color: #faf9f6;
     overflow: hidden;
+  }
+
+  /* Choreographed, non-blocking one-shot marketing hero wave (Emil choreograph skill) */
+  @keyframes heroRise {
+    from {
+      opacity: 0;
+      transform: translateY(var(--rise, 10px));
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes heroFade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-eyebrow {
+      animation: heroFade 360ms var(--ease-out) both;
+    }
+    .hero-title {
+      --rise: 10px;
+      animation: heroRise 460ms var(--ease-out) both;
+    }
+    .hero-subtitle {
+      --rise: 7px;
+      animation: heroRise 400ms var(--ease-out) 65ms both;
+    }
+    .hero-cta-row {
+      --rise: 6px;
+      animation: heroRise 400ms var(--ease-out) 115ms both;
+    }
+    .hero-reel-dock {
+      --rise: 6px;
+      animation: heroRise 420ms var(--ease-out) 155ms both;
+    }
   }
 
   .hero-video-layer {
@@ -419,9 +461,15 @@
     transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
   }
 
-  .hero-reel-chip:hover {
-    background: rgba(255, 255, 255, 0.09);
-    transform: translateY(-2px);
+  @media (hover: hover) and (pointer: fine) {
+    .hero-reel-chip:hover {
+      background: rgba(255, 255, 255, 0.09);
+      transform: translateY(-2px);
+    }
+  }
+
+  .hero-reel-chip:active {
+    transform: scale(0.97);
   }
 
   .hero-reel-chip.active {
@@ -732,7 +780,7 @@
     overflow: hidden;
     cursor: pointer;
     position: relative;
-    transition: border-color var(--t-fast), box-shadow var(--t-med);
+    transition: border-color var(--t-fast), transform var(--t-fast);
   }
 
   .reel-card:hover {
@@ -783,6 +831,10 @@
     top: 0.65rem;
     left: 0.65rem;
     z-index: 2;
+    max-width: calc(100% - 120px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-mono);
     font-size: 0.64rem;
     font-weight: 600;
@@ -808,13 +860,16 @@
   }
 
   .reel-ctrl-btn {
-    width: 30px;
+    min-width: 30px;
     height: 30px;
-    border-radius: 50%;
+    padding: 0 0.52rem;
+    border-radius: var(--radius-pill);
     border: 1px solid rgba(255, 255, 255, 0.22);
     background: rgba(7, 10, 17, 0.86);
     color: #faf9f6;
-    font-size: 0.78rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1084,12 +1139,16 @@
   }
 
   .stage-play-btn {
-    width: 32px;
+    min-width: 64px;
     height: 32px;
-    border-radius: 50%;
+    padding: 0 0.72rem;
+    border-radius: var(--radius-pill);
     border: 1px solid rgba(255, 255, 255, 0.25);
     background: rgba(255, 255, 255, 0.1);
     color: #fff;
+    font-size: 0.74rem;
+    font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     flex-shrink: 0;
   }
