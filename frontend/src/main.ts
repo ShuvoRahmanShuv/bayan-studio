@@ -15,6 +15,7 @@ import {
   deletePreset,
   deleteSegment,
   downloadSubtitleTrack,
+  duplicateJob,
   fetchExportEstimate,
   fetchGlossary,
   fetchHealth,
@@ -33,7 +34,9 @@ import {
   mergeSegments,
   openExportedFile,
   openExportedFolder,
+  renameJob,
   restoreSegmentsSnapshot,
+  retranslateSegment,
   retryExport,
   retryJob,
   saveJobStyle,
@@ -50,6 +53,23 @@ import {
   type DeviceTier,
   type NativePickedMedia,
 } from "./api";
+import {
+  deleteAccountCloudProject,
+  duplicateAccountCloudProject,
+  exportAccountDataJson,
+  fetchAuthSession,
+  listAccountCloudProjects,
+  loginAccount,
+  logoutAccount,
+  permanentlyDeleteAccount,
+  previewUpgradePlan,
+  registerAccount,
+  renameAccountCloudProject,
+  requestPasswordReset,
+  trackProductEvent,
+  updateAccountProfile,
+  type V7AuthSessionState,
+} from "./engine/accountClient";
 import {
   applyCloudProviderPreset,
   clearSessionByokKeys,
@@ -155,6 +175,7 @@ class BayanVideoStudio {
   private glossary: GlossaryEntry[] = [];
   private jobs: JobSummary[] = [];
   private allExports: ExportRecord[] = [];
+  private authSession: V7AuthSessionState = { authenticated: false, user: null, plan: null, usage: null };
   private activeJob: JobDetail | null = null;
   private selectedSegmentId: number | null = null;
   private editingSegmentId: number | null = null;
@@ -192,6 +213,40 @@ class BayanVideoStudio {
   private focusModeBtn = byId<HTMLButtonElement>("focus-mode-btn");
 
   // Topbar / Sidebar Controls
+  private accountSidebarName = byId<HTMLElement>("account-sidebar-name");
+  private accountSidebarPlan = byId<HTMLSpanElement>("account-sidebar-plan");
+  private accountSidebarBtn = byId<HTMLButtonElement>("account-sidebar-btn");
+  private accountUsageBarWrap = byId<HTMLDivElement>("account-usage-bar-wrap");
+  private accountUsageLabel = byId<HTMLSpanElement>("account-usage-label");
+  private accountUsageReset = byId<HTMLSpanElement>("account-usage-reset");
+  private accountUsageProgress = byId<HTMLProgressElement>("account-usage-progress");
+  private authModal = byId<HTMLDialogElement>("auth-modal");
+  private authModalCloseBtn = byId<HTMLButtonElement>("auth-modal-close-btn");
+  private authAlert = byId<HTMLDivElement>("auth-alert");
+  private authLoginForm = byId<HTMLFormElement>("auth-login-form");
+  private authLoginEmail = byId<HTMLInputElement>("auth-login-email");
+  private authLoginPassword = byId<HTMLInputElement>("auth-login-password");
+  private authRegisterForm = byId<HTMLFormElement>("auth-register-form");
+  private authRegName = byId<HTMLInputElement>("auth-reg-name");
+  private authRegEmail = byId<HTMLInputElement>("auth-reg-email");
+  private authRegPassword = byId<HTMLInputElement>("auth-reg-password");
+  private authResetForm = byId<HTMLFormElement>("auth-reset-form");
+  private authResetEmail = byId<HTMLInputElement>("auth-reset-email");
+  private accountModal = byId<HTMLDialogElement>("account-modal");
+  private accountModalCloseBtn = byId<HTMLButtonElement>("account-modal-close-btn");
+  private accountModalEmail = byId<HTMLParagraphElement>("account-modal-email");
+  private accPlanBadge = byId<HTMLSpanElement>("acc-plan-badge");
+  private accUsageSummary = byId<HTMLParagraphElement>("acc-usage-summary");
+  private accUsageResetNote = byId<HTMLParagraphElement>("acc-usage-reset-note");
+  private accPreviewCreatorBtn = byId<HTMLButtonElement>("acc-preview-creator-btn");
+  private accProfileForm = byId<HTMLFormElement>("acc-profile-form");
+  private accDisplayNameInput = byId<HTMLInputElement>("acc-display-name-input");
+  private accCloudSyncToggle = byId<HTMLInputElement>("acc-cloud-sync-toggle");
+  private accRefreshProjectsBtn = byId<HTMLButtonElement>("acc-refresh-projects-btn");
+  private accCloudProjectsList = byId<HTMLDivElement>("acc-cloud-projects-list");
+  private accExportDataBtn = byId<HTMLButtonElement>("acc-export-data-btn");
+  private accDeleteBtn = byId<HTMLButtonElement>("acc-delete-btn");
+  private accLogoutBtn = byId<HTMLButtonElement>("acc-logout-btn");
   private healthPill = byId<HTMLDivElement>("health-pill");
   private runtimeSwitchBtn = byId<HTMLButtonElement>("runtime-switch-btn");
   private pwaInstallBtn = byId<HTMLButtonElement>("pwa-install-btn");
@@ -910,6 +965,256 @@ class BayanVideoStudio {
     });
 
     this.initByokSettingsUi();
+    this.initAccountUi();
+    trackProductEvent("studio_launch");
+  }
+
+  private initAccountUi(): void {
+    const switchAuthTab = (tab: "login" | "register" | "reset") => {
+      this.authAlert.hidden = true;
+      this.authModal.querySelectorAll<HTMLButtonElement>("[data-auth-tab]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.authTab === tab);
+      });
+      this.authLoginForm.hidden = tab !== "login";
+      this.authRegisterForm.hidden = tab !== "register";
+      this.authResetForm.hidden = tab !== "reset";
+    };
+
+    this.authModal.querySelectorAll<HTMLButtonElement>("[data-auth-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = btn.dataset.authTab as "login" | "register" | "reset" | undefined;
+        if (t) switchAuthTab(t);
+      });
+    });
+
+    this.accountSidebarBtn.addEventListener("click", () => {
+      if (this.authSession.authenticated) {
+        this.renderAccountModal();
+        void this.refreshAccountCloudProjects();
+        if (!this.accountModal.open) this.accountModal.showModal();
+      } else {
+        switchAuthTab("login");
+        if (!this.authModal.open) this.authModal.showModal();
+      }
+    });
+    this.authModalCloseBtn.addEventListener("click", () => this.authModal.close());
+    this.accountModalCloseBtn.addEventListener("click", () => this.accountModal.close());
+
+    this.authLoginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      this.authAlert.hidden = true;
+      try {
+        this.authSession = await loginAccount(this.authLoginEmail.value, this.authLoginPassword.value);
+        this.authLoginPassword.value = "";
+        this.authModal.close();
+        this.renderAccountSidebar();
+        this.showToast(`Signed in as ${this.authSession.user?.display_name || this.authSession.user?.email}`);
+      } catch (err) {
+        this.authAlert.textContent = err instanceof Error ? err.message : "Sign in failed.";
+        this.authAlert.hidden = false;
+      }
+    });
+
+    this.authRegisterForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      this.authAlert.hidden = true;
+      try {
+        this.authSession = await registerAccount(
+          this.authRegEmail.value,
+          this.authRegPassword.value,
+          this.authRegName.value,
+        );
+        this.authRegPassword.value = "";
+        this.authModal.close();
+        this.renderAccountSidebar();
+        this.showToast("Free account created! Cloud project sync is optional and can be enabled anytime in Account.");
+      } catch (err) {
+        this.authAlert.textContent = err instanceof Error ? err.message : "Registration failed.";
+        this.authAlert.hidden = false;
+      }
+    });
+
+    this.authResetForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      this.authAlert.hidden = true;
+      try {
+        const res = await requestPasswordReset(this.authResetEmail.value);
+        this.showToast(res.message);
+      } catch (err) {
+        this.authAlert.textContent = err instanceof Error ? err.message : "Reset request failed.";
+        this.authAlert.hidden = false;
+      }
+    });
+
+    this.accProfileForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await updateAccountProfile({
+          display_name: this.accDisplayNameInput.value,
+          cloud_sync_enabled: this.accCloudSyncToggle.checked,
+        });
+        this.authSession = { ...this.authSession, authenticated: true, user: res.user, usage: res.usage };
+        this.renderAccountSidebar();
+        this.renderAccountModal();
+        this.showToast(
+          res.user.cloud_sync_enabled
+            ? "Account updated — Opt-in Cloud Subtitle Sync enabled (videos stay strictly local)."
+            : "Account updated — Cloud Subtitle Sync is OFF (local device storage only).",
+        );
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Could not save account settings.");
+      }
+    });
+
+    this.accRefreshProjectsBtn.addEventListener("click", () => void this.refreshAccountCloudProjects());
+
+    this.accPreviewCreatorBtn.addEventListener("click", async () => {
+      try {
+        const res = await previewUpgradePlan("creator");
+        this.showToast(res.message);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Could not preview plan.");
+      }
+    });
+
+    this.accExportDataBtn.addEventListener("click", async () => {
+      try {
+        await exportAccountDataJson();
+        this.showToast("Downloaded your full account & synced projects JSON export.");
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Data export failed.");
+      }
+    });
+
+    this.accDeleteBtn.addEventListener("click", async () => {
+      if (!window.confirm("Permanently delete your Bayan Studio account and all cloud-synced subtitle records? Local projects on your device are not deleted.")) {
+        return;
+      }
+      try {
+        await permanentlyDeleteAccount();
+        this.authSession = { authenticated: false, user: null, plan: null, usage: null };
+        this.accountModal.close();
+        this.renderAccountSidebar();
+        this.showToast("Account and cloud-synced records permanently deleted. Returned to Guest Mode.");
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Account deletion failed.");
+      }
+    });
+
+    this.accLogoutBtn.addEventListener("click", async () => {
+      await logoutAccount();
+      this.authSession = { authenticated: false, user: null, plan: null, usage: null };
+      this.accountModal.close();
+      this.renderAccountSidebar();
+      this.showToast("Signed out. Guest Mode remains ready locally.");
+    });
+
+    void this.refreshAuthSession();
+  }
+
+  private async refreshAuthSession(): Promise<void> {
+    this.authSession = await fetchAuthSession();
+    this.renderAccountSidebar();
+  }
+
+  private renderAccountSidebar(): void {
+    if (this.authSession.authenticated && this.authSession.user) {
+      const u = this.authSession.user;
+      const usage = this.authSession.usage;
+      this.accountSidebarName.textContent = u.display_name || u.email;
+      this.accountSidebarPlan.textContent = `${usage?.plan_name || u.plan_id.toUpperCase()} · ${u.cloud_sync_enabled ? "Sync ON" : "Local-Only"}`;
+      this.accountSidebarBtn.textContent = "Account";
+      if (usage) {
+        const pct = Math.min(100, Math.round((usage.audio_minutes / Math.max(1, usage.monthly_audio_limit_minutes)) * 100));
+        this.accountUsageLabel.textContent = `${usage.audio_minutes} / ${usage.monthly_audio_limit_minutes} min`;
+        this.accountUsageReset.textContent = `Resets ${usage.month_resets_at_utc.slice(0, 10)}`;
+        this.accountUsageProgress.value = pct;
+        this.accountUsageBarWrap.hidden = false;
+      } else {
+        this.accountUsageBarWrap.hidden = true;
+      }
+    } else {
+      this.accountSidebarName.textContent = "Guest Mode";
+      this.accountSidebarPlan.textContent = "Local Storage · Optional Account";
+      this.accountSidebarBtn.textContent = "Sign In";
+      this.accountUsageBarWrap.hidden = true;
+    }
+  }
+
+  private renderAccountModal(): void {
+    const u = this.authSession.user;
+    const usage = this.authSession.usage;
+    if (!u) return;
+    this.accountModalEmail.textContent = `${u.email} · Joined ${u.created_at.slice(0, 10)}`;
+    this.accPlanBadge.textContent = usage?.plan_name || u.plan_id;
+    this.accDisplayNameInput.value = u.display_name || "";
+    this.accCloudSyncToggle.checked = Boolean(u.cloud_sync_enabled);
+    if (usage) {
+      this.accUsageSummary.textContent = `Audio: ${usage.audio_minutes} / ${usage.monthly_audio_limit_minutes} min · Chunks: ${usage.chunk_count} · Exports: ${usage.exports_count}`;
+      this.accUsageResetNote.textContent = `Max job: ${Math.round(usage.max_job_duration_sec / 60)} min · Cloud projects cap: ${usage.max_saved_projects} · Resets ${usage.month_resets_at_utc.slice(0, 10)} UTC`;
+    }
+  }
+
+  private async refreshAccountCloudProjects(): Promise<void> {
+    this.accCloudProjectsList.textContent = "Loading your private synced projects…";
+    try {
+      const res = await listAccountCloudProjects();
+      this.accCloudProjectsList.replaceChildren();
+      if (!res.projects.length) {
+        const p = document.createElement("p");
+        p.className = "provider-card-meta";
+        p.textContent = res.cloud_sync_enabled
+          ? "No cloud-synced projects yet. Completed projects will sync subtitle metadata here automatically."
+          : "Cloud Project Sync is currently OFF. Enable the toggle above to sync subtitle projects across devices (videos stay local).";
+        this.accCloudProjectsList.appendChild(p);
+        return;
+      }
+      for (const proj of res.projects) {
+        const row = document.createElement("div");
+        row.className = "acc-cloud-project-row";
+        const info = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = proj.title;
+        const meta = document.createElement("div");
+        meta.className = "provider-card-quota";
+        meta.textContent = `${proj.source_language.toUpperCase()}→${proj.target_language.toUpperCase()} · ${proj.caption_count} captions · Updated ${proj.updated_at.slice(0, 10)}`;
+        info.append(title, meta);
+
+        const acts = document.createElement("div");
+        acts.className = "dist-links-row";
+        const renBtn = document.createElement("button");
+        renBtn.type = "button";
+        renBtn.className = "btn btn-ghost btn-xs";
+        renBtn.textContent = "Rename";
+        renBtn.addEventListener("click", async () => {
+          const next = window.prompt("Rename synced project:", proj.title);
+          if (!next || !next.trim()) return;
+          await renameAccountCloudProject(proj.project_id, next.trim());
+          await this.refreshAccountCloudProjects();
+        });
+        const dupBtn = document.createElement("button");
+        dupBtn.type = "button";
+        dupBtn.className = "btn btn-ghost btn-xs";
+        dupBtn.textContent = "Duplicate";
+        dupBtn.addEventListener("click", async () => {
+          await duplicateAccountCloudProject(proj.project_id);
+          await this.refreshAccountCloudProjects();
+        });
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-ghost btn-xs";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          await deleteAccountCloudProject(proj.project_id);
+          await this.refreshAccountCloudProjects();
+        });
+        acts.append(renBtn, dupBtn, delBtn);
+        row.append(info, acts);
+        this.accCloudProjectsList.appendChild(row);
+      }
+    } catch (err) {
+      this.accCloudProjectsList.textContent = err instanceof Error ? err.message : "Could not load synced projects.";
+    }
   }
 
   private initMultiProviderSelectorUi(): void {
@@ -1911,13 +2216,43 @@ class BayanVideoStudio {
       openBtn.textContent = "Open Caption Editor";
       openBtn.addEventListener("click", () => void this.openProjectInEditor(job.id));
 
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "btn btn-ghost btn-sm";
+      renameBtn.textContent = "Rename";
+      renameBtn.addEventListener("click", async () => {
+        const nextTitle = window.prompt("Rename project:", job.filename);
+        if (!nextTitle || !nextTitle.trim()) return;
+        try {
+          await renameJob(job.id, nextTitle.trim());
+          await this.refreshProjects();
+          this.showToast("Project renamed.");
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : "Rename failed.");
+        }
+      });
+
+      const dupBtn = document.createElement("button");
+      dupBtn.type = "button";
+      dupBtn.className = "btn btn-ghost btn-sm";
+      dupBtn.textContent = "Duplicate";
+      dupBtn.addEventListener("click", async () => {
+        try {
+          const copy = await duplicateJob(job.id);
+          await this.refreshProjects();
+          this.showToast(`Duplicated as ${copy.filename}`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : "Duplicate failed.");
+        }
+      });
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-ghost btn-sm";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", () => this.promptDeleteJob(job.id));
 
-      actions.append(openBtn, delBtn);
+      actions.append(openBtn, renameBtn, dupBtn, delBtn);
       card.append(top, meta, actions);
       this.projectsGrid.appendChild(card);
     }
@@ -2000,6 +2335,8 @@ class BayanVideoStudio {
 
       await this.refreshProjects();
       await this.openProjectInEditor(created.id);
+      trackProductEvent("project_created", { mode: isCloudMode ? "cloud" : "local" });
+      if (this.authSession.authenticated) void this.refreshAuthSession();
       this.showToast(
         isCloudMode
           ? `Transcribing with ${plannedRoute.asrLabel} → Translating with ${plannedRoute.mtLabel}`
@@ -2545,7 +2882,7 @@ class BayanVideoStudio {
     startLbl.textContent = "Start (sec)";
     const startIn = document.createElement("input");
     startIn.type = "number";
-    startIn.step = "0.05";
+    startIn.step = "0.01";
     startIn.min = "0";
     startIn.className = "text-input";
     startIn.value = String(seg.start_sec);
@@ -2557,7 +2894,7 @@ class BayanVideoStudio {
     endLbl.textContent = "End (sec)";
     const endIn = document.createElement("input");
     endIn.type = "number";
-    endIn.step = "0.05";
+    endIn.step = "0.01";
     endIn.min = "0.1";
     endIn.className = "text-input";
     endIn.value = String(seg.end_sec);
@@ -2612,12 +2949,39 @@ class BayanVideoStudio {
     delBtn.textContent = "Delete";
     delBtn.addEventListener("click", () => void this.handleDeleteSelected(seg.id));
 
+    const retranslateBtn = document.createElement("button");
+    retranslateBtn.type = "button";
+    retranslateBtn.className = "btn btn-secondary btn-sm";
+    retranslateBtn.textContent = "Re-translate (AI)";
+    retranslateBtn.title = "Re-translate only this segment using your selected AI translation provider (preserves word timings & other edits)";
+    retranslateBtn.addEventListener("click", async () => {
+      retranslateBtn.disabled = true;
+      retranslateBtn.textContent = "Translating…";
+      try {
+        // Save any edits to original text first so AI translates the latest Arabic/source text
+        if (origInput.value.trim() !== seg.original_text.trim()) {
+          await updateSegment(job.id, seg.id, { original_text: origInput.value.trim() });
+        }
+        const res = await retranslateSegment(job.id, seg.id);
+        trInput.value = res.segment.english_text;
+        const fresh = await fetchJob(job.id);
+        this.activeJob = fresh;
+        this.renderActiveJob(fresh);
+        this.showToast(`Re-translated segment #${seg.seq} via ${formatModelDisplayName(res.provider, res.model)}`);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Segment re-translation failed.");
+      } finally {
+        retranslateBtn.disabled = false;
+        retranslateBtn.textContent = "Re-translate (AI)";
+      }
+    });
+
     const saveBtn = document.createElement("button");
     saveBtn.type = "submit";
     saveBtn.className = "btn btn-primary btn-sm";
     saveBtn.textContent = "Save";
 
-    actions.append(splitBtn, mergeBtn, delBtn, saveBtn);
+    actions.append(splitBtn, mergeBtn, delBtn, retranslateBtn, saveBtn);
     form.append(timeRow, trLbl, trInput, origLbl, origInput, actions);
 
     form.addEventListener("submit", async (e) => {
@@ -2743,6 +3107,7 @@ class BayanVideoStudio {
         style: this.activeJob.style,
       });
       this.showToast(`Started MP4 render (${exp.resolution})...`);
+      void trackProductEvent("mp4_exported", { resolution: exp.resolution, burn_in: this.expBurnIn.checked });
       const fresh = await fetchJob(this.activeJob.id);
       this.activeJob = fresh;
       this.renderActiveJob(fresh);

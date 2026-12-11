@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Bayan Studio — Creative Video Caption &amp; Translation Workspace</title>
+    <meta name="robots" content="noindex, nofollow" />
     <meta
       name="description"
       content="AI video captioning and multilingual subtitle translation — original video files and MP4 rendering stay local on your device, lightweight Zero-Data-Retention Cloud AI handles audio on phones, and optional offline Local AI runs on desktop."
@@ -73,7 +74,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v6.3 Multi-AI Studio</span>
+              <span class="brand-subtitle">v7.0 Multi-AI Studio</span>
             </div>
           </a>
           <button
@@ -127,6 +128,24 @@
         </div>
 
         <div class="sidebar-footer">
+          <!-- V7 Optional Account & Usage Pill (Guest mode remains 100% usable without signing in) -->
+          <div id="account-sidebar-card" class="account-sidebar-card">
+            <div class="account-sidebar-row">
+              <div class="account-sidebar-meta">
+                <strong id="account-sidebar-name">Guest Mode</strong>
+                <span id="account-sidebar-plan">Local Storage · Optional Account</span>
+              </div>
+              <button type="button" id="account-sidebar-btn" class="btn btn-secondary btn-xs">Sign In</button>
+            </div>
+            <div id="account-usage-bar-wrap" class="account-usage-wrap" hidden>
+              <div class="account-usage-head">
+                <span id="account-usage-label">0 / 30 min</span>
+                <span id="account-usage-reset">Resets monthly</span>
+              </div>
+              <progress id="account-usage-progress" max="100" value="0">0%</progress>
+            </div>
+          </div>
+
           <div id="health-pill" class="status-pill" aria-live="polite">Checking engine…</div>
 
           <div class="sidebar-controls-row">
@@ -216,8 +235,8 @@
                     Drop your video here (MP4, MOV, MKV, WebM), or click to browse
                   </p>
                   <p class="dropzone-hint" id="dropzone-hint">
-                    Original video stays local on your device (0 bytes of video uploaded) · Cloud AI sends only compact
-                    audio chunks (&le;60 s) with Zero Data Retention
+                    Original video stays local on your device (never uploaded) · Cloud AI sends only compact
+                    audio chunks (&le;60 s) to your selected provider (Cloudflare ZDR / Groq no-training; Gemini opt-in)
                   </p>
                 </div>
 
@@ -961,8 +980,8 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v6.3.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">MIT · User-Controlled Multi-AI Routing + Optional BYOK · $0 Forever</span>
+                    <h3 style="margin: 0">About Bayan Studio v7.0.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">Multi-AI Studio · Optional Accounts &amp; Opt-In Sync · Free Tier</span>
                   </div>
                 </div>
                 <p>
@@ -977,6 +996,113 @@
         </section>
       </main>
     </div>
+
+    <!-- V7 OPTIONAL SIGN IN / REGISTER / RESET PASSWORD MODAL -->
+    <dialog id="auth-modal" class="modal-dialog auth-modal" closedby="any" aria-labelledby="auth-modal-title">
+      <div class="provider-modal-head">
+        <div>
+          <h1 id="auth-modal-title" class="dialog-title">Bayan Studio Account (Optional)</h1>
+          <p class="dialog-body" style="margin: 0">
+            Guest mode works without an account. Sign in or create a free account to unlock 30 min/month fair-use
+            allowance, opt-in subtitle project sync across devices, and usage history.
+          </p>
+        </div>
+        <button type="button" id="auth-modal-close-btn" class="icon-btn" aria-label="Close sign in dialog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="inspector-tab active" data-auth-tab="login" role="tab">Sign In</button>
+        <button type="button" class="inspector-tab" data-auth-tab="register" role="tab">Create Free Account</button>
+        <button type="button" class="inspector-tab" data-auth-tab="reset" role="tab">Reset Password</button>
+      </div>
+
+      <div id="auth-alert" class="inline-alert" role="alert" hidden style="margin: 0.65rem 0"></div>
+
+      <form id="auth-login-form" class="glossary-form" style="margin-top: 0.75rem">
+        <input type="email" id="auth-login-email" class="text-input" placeholder="Email address" autocomplete="email" required />
+        <input type="password" id="auth-login-password" class="text-input" placeholder="Password" autocomplete="current-password" required />
+        <button type="submit" id="auth-login-submit" class="btn btn-primary">Sign In</button>
+      </form>
+
+      <form id="auth-register-form" class="glossary-form" style="margin-top: 0.75rem" hidden>
+        <input type="text" id="auth-reg-name" class="text-input" placeholder="Display name (e.g. Tariq)" autocomplete="name" maxlength="64" />
+        <input type="email" id="auth-reg-email" class="text-input" placeholder="Email address" autocomplete="email" required />
+        <input type="password" id="auth-reg-password" class="text-input" placeholder="Password (8+ characters)" autocomplete="new-password" minlength="8" required />
+        <button type="submit" id="auth-reg-submit" class="btn btn-primary">Create Free Account</button>
+      </form>
+
+      <form id="auth-reset-form" class="glossary-form" style="margin-top: 0.75rem" hidden>
+        <input type="email" id="auth-reset-email" class="text-input" placeholder="Account email address" autocomplete="email" required />
+        <button type="submit" id="auth-reset-submit" class="btn btn-secondary">Request Password Reset</button>
+      </form>
+    </dialog>
+
+    <!-- V7 ACCOUNT SETTINGS, USAGE DASHBOARD & OPT-IN CLOUD PROJECTS MODAL -->
+    <dialog id="account-modal" class="modal-dialog provider-modal" closedby="any" aria-labelledby="account-modal-title">
+      <div class="provider-modal-head">
+        <div>
+          <h1 id="account-modal-title" class="dialog-title">Account, Usage &amp; Cloud Sync</h1>
+          <p id="account-modal-email" class="dialog-body" style="margin: 0"></p>
+        </div>
+        <button type="button" id="account-modal-close-btn" class="icon-btn" aria-label="Close account modal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="account-grid">
+        <div class="provider-card">
+          <div class="provider-card-head">
+            <h3 class="provider-card-title">Monthly Plan &amp; Fair-Use Quota</h3>
+            <span id="acc-plan-badge" class="provider-status-badge active">Free Account</span>
+          </div>
+          <p id="acc-usage-summary" class="provider-card-models"></p>
+          <p id="acc-usage-reset-note" class="provider-card-quota"></p>
+          <div class="dist-links-row" style="margin-top: 0.4rem">
+            <a href="/pricing/" class="btn btn-secondary btn-xs" style="text-decoration: none">View Plans &amp; Pricing</a>
+            <button type="button" id="acc-preview-creator-btn" class="btn btn-ghost btn-xs">Preview Creator Plan</button>
+          </div>
+        </div>
+
+        <div class="provider-card">
+          <h3 class="provider-card-title">Profile &amp; Opt-In Cloud Sync</h3>
+          <form id="acc-profile-form" class="glossary-form" style="margin-top: 0.35rem">
+            <input type="text" id="acc-display-name-input" class="text-input" placeholder="Display name" maxlength="64" />
+            <label class="consent-label" style="font-size: 0.78rem">
+              <input type="checkbox" id="acc-cloud-sync-toggle" />
+              <span>
+                <strong>Enable Opt-In Cloud Subtitle Sync:</strong> Syncs subtitle text &amp; style JSON (&le;256 KB)
+                to your isolated account in Cloudflare D1. Original videos &amp; audio stay strictly on your device.
+              </span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-xs">Save Account Settings</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="provider-card" style="margin-top: 0.75rem">
+        <div class="provider-card-head">
+          <h3 class="provider-card-title">Cloud-Synced Projects (Strictly Private to Your Account)</h3>
+          <button type="button" id="acc-refresh-projects-btn" class="btn btn-ghost btn-xs">Refresh</button>
+        </div>
+        <div id="acc-cloud-projects-list" class="acc-cloud-projects-list"></div>
+      </div>
+
+      <div class="provider-modal-foot">
+        <div class="dist-links-row">
+          <button type="button" id="acc-export-data-btn" class="btn btn-secondary btn-xs">Export My Data (JSON)</button>
+          <button type="button" id="acc-delete-btn" class="btn btn-danger btn-xs">Delete Account</button>
+        </div>
+        <button type="button" id="acc-logout-btn" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </dialog>
 
     <dialog id="ai-provider-modal" class="modal-dialog provider-modal" closedby="any" aria-labelledby="provider-modal-title">
       <div class="provider-modal-head">

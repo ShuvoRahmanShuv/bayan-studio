@@ -11,6 +11,7 @@ import type {
   StylePresetItem,
 } from "../types";
 import type { CreateJobPayload } from "../api";
+import { syncProjectToAccountCloud } from "./accountClient";
 import {
   CloudQuotaError,
   describeEffectiveCloudRouting,
@@ -19,8 +20,8 @@ import {
   formatModelDisplayName,
   getCachedCloudProvidersCatalog,
   getCloudAiRoutingPrefs,
+  retranslateSegmentsCloud,
   runCloudAiPipeline,
-  syncProjectMetadataToCloudD1,
 } from "./cloudAiClient";
 import { applyScholarlyGlossary } from "./glossary";
 import {
@@ -75,7 +76,13 @@ import {
   SOURCE_LANGUAGES,
   TARGET_LANGUAGES,
 } from "./stylePresets";
-import { buildSubtitleFileContent, computeCps, projectWordTimings } from "./subtitleSync";
+import {
+  buildSubtitleFileContent,
+  computeCps,
+  mergePreservingManualEdits,
+  preserveOrRescaleWordTimings,
+  projectWordTimings,
+} from "./subtitleSync";
 
 let workerInstance: Worker | null = null;
 const mediaObjectUrls = new Map<string, string>();
@@ -605,7 +612,9 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       };
     });
 
-    const savedSegs = await idbReplaceSegments(job.id, segInputs);
+    const existingSegs = await idbGetSegments(job.id);
+    const mergedSegInputs = mergePreservingManualEdits(existingSegs, segInputs);
+    const savedSegs = await idbReplaceSegments(job.id, mergedSegInputs);
     const actualAsrLabel = formatModelDisplayName(result.provider, result.asrModel);
     const actualMtLabel =
       result.translationProvider && result.translationProvider !== "passthrough"
@@ -635,13 +644,15 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
         : `Completed via ${providerSummary} · ${savedSegs.length} timed captions`,
       error_message: null,
     });
-    // Best-effort lightweight subtitle metadata sync to Cloudflare D1 Free (never uploads video)
-    void syncProjectMetadataToCloudD1({
+    // Opt-in account subtitle-metadata sync ONLY when signed in & Cloud Sync explicitly enabled by user (server-enforced; videos stay 100% local)
+    void syncProjectToAccountCloud({
       projectId: job.id,
       title: job.filename,
       sourceLanguage: detected,
       targetLanguage: job.target_language,
       durationSec: job.duration_sec ?? (result.durationSec || 0),
+      asrProvider: result.provider,
+      translationProvider: result.translationProvider || "passthrough",
       style: job.style,
       segments: savedSegs,
     });
@@ -769,7 +780,9 @@ async function runOnDevicePipeline(job: StoredJob, file: Blob): Promise<void> {
               };
             });
 
-            const savedSegs = await idbReplaceSegments(job.id, segInputs);
+            const existingSegs = await idbGetSegments(job.id);
+    const mergedSegInputs = mergePreservingManualEdits(existingSegs, segInputs);
+    const savedSegs = await idbReplaceSegments(job.id, mergedSegInputs);
             await updateJob({
               status: "completed",
               progress: 100,
@@ -939,11 +952,96 @@ export async function browserUpdateSegment(
     uncertain: false,
     uncertainty_reason: null,
   };
-  updated.cps = computeCps(updated.english_text || updated.original_text, updated.start_sec, updated.end_sec);
-  updated.words = projectWordTimings(updated.start_sec, updated.end_sec, updated.original_text);
-  await idbPutSegment(updated);
-  return updated;
-}
+    updated.cps = computeCps(updated.english_text || updated.original_text, updated.start_sec, updated.end_sec);
+    updated.words = preserveOrRescaleWordTimings(
+      seg.words || [],
+      seg.original_text,
+      updated.original_text,
+      seg.start_sec,
+      seg.end_sec,
+      updated.start_sec,
+      updated.end_sec,
+    );
+    await idbPutSegment(updated);
+    return updated;
+  }
+
+  export async function browserRetranslateSegment(jobId: string, segmentId: number): Promise<{
+    segment: SegmentItem;
+    provider: string;
+    model: string;
+  }> {
+    const job = await idbGetJob(jobId);
+    if (!job) throw new Error("Project not found");
+    const segs = await idbGetSegments(jobId);
+    const seg = segs.find((s) => s.id === segmentId);
+    if (!seg) throw new Error("Caption segment not found");
+    const customGlossary = await idbEnsureGlossarySeeded();
+    const res = await retranslateSegmentsCloud({
+      sourceLanguage: job.detected_language || job.source_language || "ar",
+      targetLanguage: job.target_language || "en",
+      segments: [{ id: seg.id, text: seg.original_text }],
+      glossary: customGlossary,
+    });
+    const rawEn = res.translations.get(seg.id) || seg.english_text;
+    const polished = applyScholarlyGlossary(
+      seg.original_text,
+      rawEn,
+      job.detected_language || job.source_language || "ar",
+      job.target_language || "en",
+      customGlossary,
+    );
+    const updated: SegmentItem = {
+      ...seg,
+      english_text: polished,
+      cps: computeCps(polished || seg.original_text, seg.start_sec, seg.end_sec),
+      edited: true,
+      uncertain: false,
+      uncertainty_reason: null,
+      // Strictly preserve existing word-level timing metadata untouched!
+      words: (seg.words || []).map((w) => ({ ...w })),
+    };
+    await idbPutSegment(updated);
+    return { segment: updated, provider: res.provider, model: res.translationModel };
+  }
+
+  export async function browserRenameJob(jobId: string, newTitle: string): Promise<JobSummary> {
+    const job = await idbGetJob(jobId);
+    if (!job) throw new Error("Project not found");
+    const clean = newTitle.trim().slice(0, 120);
+    if (!clean) throw new Error("Project title cannot be empty.");
+    job.filename = clean;
+    job.updated_at = nowIso();
+    await idbSaveJob(job);
+    return job;
+  }
+
+  export async function browserDuplicateJob(jobId: string): Promise<JobSummary> {
+    const job = await idbGetJob(jobId);
+    if (!job) throw new Error("Project not found");
+    const segs = await idbGetSegments(jobId);
+    const mediaRec = job.native_uri ? null : await idbGetMediaBlob(jobId);
+    const newId = makeId("job");
+    const now = nowIso();
+    const copy: StoredJob = {
+      ...job,
+      id: newId,
+      filename: `${job.filename.replace(/\s*\(Copy\)$/i, "")} (Copy)`,
+      export_count: 0,
+      created_at: now,
+      updated_at: now,
+      style: { ...job.style },
+    };
+    if (mediaRec?.blob) {
+      await idbSaveMediaBlob(newId, mediaRec.blob, copy.filename);
+    }
+    await idbSaveJob(copy);
+    await idbReplaceSegments(
+      newId,
+      segs.map(({ id: _id, ...rest }) => ({ ...rest, job_id: newId })),
+    );
+    return copy;
+  }
 
 export async function browserInsertSegment(
   jobId: string,

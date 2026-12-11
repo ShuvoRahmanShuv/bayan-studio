@@ -2090,4 +2090,109 @@
       grid-template-columns: 1fr;
     }
   }
+
+  /* V7 ACCOUNT SIDEBAR CARD & MODALS */
+  .account-sidebar-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.58rem 0.65rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+  }
+
+  .account-sidebar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+
+  .account-sidebar-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .account-sidebar-meta strong {
+    font-size: 0.78rem;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-sidebar-meta span {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-usage-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+
+  .account-usage-head {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    color: var(--text-secondary);
+  }
+
+  .account-usage-wrap progress {
+    width: 100%;
+    height: 6px;
+    border-radius: 99px;
+  }
+
+  .auth-modal {
+    width: min(460px, calc(100vw - 1.5rem));
+  }
+
+  .auth-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+    margin-top: 0.75rem;
+  }
+
+  .account-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .acc-cloud-projects-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: 220px;
+    overflow-y: auto;
+    margin-top: 0.4rem;
+  }
+
+  .acc-cloud-project-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.48rem 0.6rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    font-size: 0.8rem;
+  }
+
+  @media (max-width: 680px) {
+    .account-grid {
+      grid-template-columns: 1fr;
+    }
+  }
 }

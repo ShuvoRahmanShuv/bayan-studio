@@ -29,6 +29,134 @@ export function projectWordTimings(startSec: number, endSec: number, text: strin
   return out;
 }
 
+/**
+ * Preserve original ASR word-level timestamps when editing translation text or adjusting
+ * segment start/end boundaries; only re-project when spoken tokens actually change.
+ */
+export function preserveOrRescaleWordTimings(
+  prevWords: WordTiming[],
+  prevOriginalText: string,
+  nextOriginalText: string,
+  prevStart: number,
+  prevEnd: number,
+  nextStart: number,
+  nextEnd: number,
+): WordTiming[] {
+  const cleanPrev = (prevOriginalText || "").replace(/\s+/g, " ").trim();
+  const cleanNext = (nextOriginalText || "").replace(/\s+/g, " ").trim();
+  if (cleanPrev === cleanNext && Array.isArray(prevWords) && prevWords.length > 0) {
+    if (Math.abs(prevStart - nextStart) < 0.001 && Math.abs(prevEnd - nextEnd) < 0.001) {
+      return prevWords.map((w) => ({ ...w }));
+    }
+    const oldDur = Math.max(0.1, prevEnd - prevStart);
+    const newDur = Math.max(0.2, nextEnd - nextStart);
+    const scale = newDur / oldDur;
+    let cursor = nextStart;
+    return prevWords.map((w, idx) => {
+      const relStart = Math.max(0, w.start - prevStart);
+      const relEnd = Math.max(relStart + 0.03, w.end - prevStart);
+      const mappedStart = Math.max(cursor, Math.round((nextStart + relStart * scale) * 1000) / 1000);
+      const mappedEnd =
+        idx === prevWords.length - 1
+          ? Math.max(mappedStart + 0.03, Math.round(nextEnd * 1000) / 1000)
+          : Math.min(nextEnd, Math.max(mappedStart + 0.03, Math.round((nextStart + relEnd * scale) * 1000) / 1000));
+      cursor = mappedEnd;
+      return { ...w, start: mappedStart, end: mappedEnd };
+    });
+  }
+  return projectWordTimings(nextStart, nextEnd, nextOriginalText);
+}
+
+/**
+ * Preserve manually edited segments when other regions of a project are re-processed.
+ */
+export function mergePreservingManualEdits(
+  existing: SegmentItem[],
+  regenerated: Array<Omit<SegmentItem, "id">>,
+): Array<Omit<SegmentItem, "id">> {
+  const manual = existing.filter((s) => s.edited);
+  if (!manual.length) return regenerated;
+
+  const overlapsManual = (cand: Omit<SegmentItem, "id">): boolean => {
+    const cDur = Math.max(0.1, cand.end_sec - cand.start_sec);
+    for (const m of manual) {
+      const ov = Math.min(cand.end_sec, m.end_sec) - Math.max(cand.start_sec, m.start_sec);
+      if (ov > 0 && (ov / cDur >= 0.4 || ov / Math.max(0.1, m.end_sec - m.start_sec) >= 0.4)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const keptFresh = regenerated.filter((cand) => !overlapsManual(cand));
+  const keptManual: Array<Omit<SegmentItem, "id">> = manual.map(({ id: _id, ...rest }) => ({ ...rest }));
+  const merged = [...keptFresh, ...keptManual].sort((a, b) => a.start_sec - b.start_sec);
+
+  // Enforce non-overlapping order while leaving manually edited boundaries intact
+  for (let i = 1; i < merged.length; i++) {
+    if (merged[i].start_sec < merged[i - 1].end_sec) {
+      if (!merged[i].edited) {
+        merged[i].start_sec = merged[i - 1].end_sec;
+        if (merged[i].end_sec <= merged[i].start_sec + 0.25) {
+          merged[i].end_sec = Math.round((merged[i].start_sec + 0.4) * 1000) / 1000;
+        }
+      } else if (!merged[i - 1].edited) {
+        merged[i - 1].end_sec = Math.max(merged[i - 1].start_sec + 0.25, merged[i].start_sec);
+      }
+    }
+  }
+  return merged.map((seg, idx) => ({ ...seg, seq: idx + 1 }));
+}
+
+export interface TimingAuditReport {
+  segmentCount: number;
+  invalidTimestamps: number;
+  overlaps: number;
+  highCpsCount: number;
+  maxCps: number;
+  nonMonotonicWords: number;
+  passed: boolean;
+}
+
+export function auditSubtitleTiming(segments: Array<Pick<SegmentItem, "start_sec" | "end_sec" | "original_text" | "english_text" | "words">>): TimingAuditReport {
+  let invalidTimestamps = 0;
+  let overlaps = 0;
+  let highCpsCount = 0;
+  let maxCps = 0;
+  let nonMonotonicWords = 0;
+
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (!Number.isFinite(s.start_sec) || !Number.isFinite(s.end_sec) || s.start_sec < 0 || s.end_sec <= s.start_sec) {
+      invalidTimestamps++;
+    }
+    if (i > 0 && s.start_sec < segments[i - 1].end_sec - 0.005) {
+      overlaps++;
+    }
+    const cps = computeCps(s.english_text || s.original_text, s.start_sec, s.end_sec);
+    if (cps > maxCps) maxCps = cps;
+    if (cps > 24) highCpsCount++;
+
+    let prevW = s.start_sec - 0.5;
+    for (const w of s.words || []) {
+      if (w.end < w.start || w.start < prevW - 0.25) {
+        nonMonotonicWords++;
+      }
+      prevW = w.start;
+    }
+  }
+
+  return {
+    segmentCount: segments.length,
+    invalidTimestamps,
+    overlaps,
+    highCpsCount,
+    maxCps,
+    nonMonotonicWords,
+    passed: invalidTimestamps === 0 && overlaps === 0 && nonMonotonicWords === 0,
+  };
+}
+
 export function wrapBalancedLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
   const words = (text || "").trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
