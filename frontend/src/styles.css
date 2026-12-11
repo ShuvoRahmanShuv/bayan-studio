@@ -2347,6 +2347,10 @@
     font-size: 0.75rem;
   }
 
+  .auth-modal .glossary-form {
+    grid-template-columns: 1fr;
+  }
+
   .auth-modal form button[type="submit"] {
     width: 100%;
     margin-top: 0.25rem;
