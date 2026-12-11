@@ -225,7 +225,7 @@ a:hover { text-decoration: underline; }
 .drawer-nav a:hover { background: var(--surface-2); text-decoration: none; }
 
 .breadcrumbs {
-  font-size: 0.8rem; color: var(--muted-2); padding: 18px 0 6px;
+  font-size: 0.78rem; color: var(--muted-2); padding: 10px 0 4px;
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
 .breadcrumbs a { color: var(--muted-2); }
@@ -257,7 +257,13 @@ h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; l
 .section p { color: var(--muted); max-width: 74ch; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 18px; }
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 18px; }
-.pricing-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.pricing-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-top: 12px; }
+.pricing-grid-4 .card { padding: 15px 16px; }
+.pricing-grid-4 .card p { font-size: 0.82rem; margin: 0 0 6px; line-height: 1.45; }
+.pricing-grid-4 .card ul { font-size: 0.82rem; gap: 3px; margin-top: 4px; }
+.pricing-grid-4 .card li { font-size: 0.82rem; line-height: 1.4; }
+.pricing-grid-4 .price { font-size: 1.65rem; margin: 4px 0 6px; }
+.pricing-grid-4 .badge { margin-bottom: 6px; }
 .card {
   display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -284,15 +290,15 @@ h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; l
 /* Above-the-fold Pricing Header & Toggle */
 .pricing-top-bar {
   display: flex; align-items: flex-end; justify-content: space-between;
-  gap: 18px; flex-wrap: wrap; padding: 14px 0 6px;
+  gap: 14px; flex-wrap: wrap; padding: 2px 0 2px;
 }
-.pricing-top-bar h1 { margin-bottom: 6px; max-width: 26ch; }
-.pricing-top-bar .lead { margin-bottom: 0; font-size: 0.96rem; max-width: 60ch; }
+.pricing-top-bar h1 { font-size: clamp(1.75rem, 3.2vw, 2.45rem); margin-bottom: 4px; max-width: 26ch; }
+.pricing-top-bar .lead { margin-bottom: 0; font-size: 0.9rem; max-width: 60ch; }
 .pricing-status-strip {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin-top: 12px; padding: 9px 14px; border-radius: var(--radius-sm);
+  margin-top: 8px; padding: 7px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--surface-2);
-  font-size: 0.84rem; color: var(--muted);
+  font-size: 0.8rem; color: var(--muted);
 }
 .pricing-status-strip strong { color: var(--text); }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); flex-shrink: 0; }
@@ -522,7 +528,7 @@ function renderPage(page) {
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="/seo.css" />
+  <link rel="stylesheet" href="/seo.css?v=71" />
   ${page.noindex ? "" : buildJsonLd(page)}
 </head>
 <body>

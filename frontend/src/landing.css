@@ -490,6 +490,7 @@
   .band {
     padding-block: clamp(4.25rem, 7.5vw, 6.75rem);
     border-top: 1px solid var(--border-subtle);
+    scroll-margin-top: 84px;
   }
 
   .band-subtle {
