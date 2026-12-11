@@ -15,12 +15,30 @@
 
 /studio
   Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
 
 /studio/
   Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
 
 /studio/index.html
   Cache-Control: no-cache, no-store, must-revalidate
+  X-Robots-Tag: noindex, nofollow
+
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/bayanstudio7v0indexnowkey20261211.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/seo.css
+  Cache-Control: public, max-age=3600, must-revalidate
 
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate

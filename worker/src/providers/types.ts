@@ -14,6 +14,9 @@ export interface Env {
   AZURE_SPEECH_REGION?: string;
   OPENROUTER_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  PADDLE_WEBHOOK_SECRET?: string;
+  PADDLE_ENVIRONMENT?: string;
+  ADMIN_DASHBOARD_KEY?: string;
   API_VERSION?: string;
   DAILY_NEURON_BUDGET?: string;
   GROQ_DAILY_AUDIO_SEC_BUDGET?: string;
@@ -222,10 +225,16 @@ export interface TranscribeChunkResponse {
 
 export const DIALECT_NAMES: Record<string, string> = {
   ar: "Arabic (Modern Standard Arabic)",
+  "ar-msa": "Arabic (Modern Standard Arabic)",
   "ar-sa": "Gulf Arabic",
+  "ar-gulf": "Gulf Arabic",
   "ar-eg": "Egyptian Arabic",
+  "ar-egyptian": "Egyptian Arabic",
   "ar-lb": "Levantine Arabic",
+  "ar-lev": "Levantine Arabic",
+  "ar-levantine": "Levantine Arabic",
   "ar-ma": "Moroccan / Maghrebi Arabic",
+  "ar-moroccan": "Moroccan / Maghrebi Arabic",
   ur: "Urdu",
   fa: "Persian (Farsi)",
   bn: "Bengali",
@@ -255,10 +264,16 @@ export const TARGET_LANG_NAMES: Record<string, string> = {
 
 export const WHISPER_LANG_CODE: Record<string, string> = {
   ar: "ar",
+  "ar-msa": "ar",
   "ar-sa": "ar",
+  "ar-gulf": "ar",
   "ar-eg": "ar",
+  "ar-egyptian": "ar",
   "ar-lb": "ar",
+  "ar-lev": "ar",
+  "ar-levantine": "ar",
   "ar-ma": "ar",
+  "ar-moroccan": "ar",
   ur: "ur",
   fa: "fa",
   bn: "bn",

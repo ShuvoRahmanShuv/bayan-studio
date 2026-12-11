@@ -1,6 +1,10 @@
 import "./landing.css";
+import { trackProductEvent } from "./engine/accountClient";
 import { initPwaSupport } from "./pwa";
 import { initThemeToggle } from "./theme";
+
+// Privacy-safe first-party funnel ping (event name only; zero PII)
+trackProductEvent("homepage_visit");
 
 // When launched inside the native Capacitor Android APK, enter the dedicated Studio directly
 const isCapacitorNative = Boolean(
@@ -161,17 +165,17 @@ const PIPELINE_STAGES: PipelineStage[] = [
     id: "speech",
     title: "1. On-Device Audio Extraction",
     summary:
-      "Bayan Studio decodes your video locally using Web Audio API (or native FFmpeg on desktop) into a clean 16 kHz mono PCM stream. Original video frames remain untouched in local memory.",
-    outputLabel: "Local Audio Stream (0 bytes uploaded)",
+      "Bayan Studio decodes your video locally using Web Audio API (or native Media3/FFmpeg on Android and desktop) into a clean 16 kHz mono audio stream. Your original video file never leaves your device.",
+    outputLabel: "Local Video Kept On-Device · Compact Audio Extracted",
     outputHtml:
-      "<code>Input: lecture_clip_720p.mp4 (1280×720 · 11.88 s) → Extracted 16,000 Hz mono Float32Array PCM in 0.18 s on-device.</code>",
+      "<code>Input: lecture_clip_720p.mp4 (1280×720 · 11.88 s) → Extracted 16,000 Hz mono audio locally; video frames stay on-device.</code>",
   },
   {
     id: "asr",
-    title: "2. Multilingual Whisper Recognition",
+    title: "2. Multi-AI Speech Recognition",
     summary:
-      "Quantized ONNX Whisper runs inside an isolated Web Worker using WebGPU when available (with automatic WASM CPU fallback), generating timed Arabic or multilingual segments without freezing the interface.",
-    outputLabel: "Detected: Arabic MSA (ar) · 2 timed cues",
+      "Auto mode routes compact audio chunks (<=60 s) to Groq Whisper Large-v3 / Turbo with Cloudflare Workers AI fallback, or you can manually pick opt-in Gemini Transcribe or desktop Local AI for fully offline recognition.",
+    outputLabel: "Detected: Arabic MSA (ar) · Word & Segment Timestamps",
     outputHtml:
       '<p class="rtl-text" style="margin:0;font-size:1.12rem;">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة ثم انتقل مع أسرته إلى دمشق حيث طلب العلم وحفظ القرآن الكريم</p>',
   },
@@ -179,7 +183,7 @@ const PIPELINE_STAGES: PipelineStage[] = [
     id: "translate",
     title: "3. Contextual Translation + Scholarly Glossary",
     summary:
-      "Opus-MT (fast Arabic → English) or NLLB-200 (200 languages & 5 Arabic dialects) translates cue-by-cue locally, then Bayan's glossary preserves proper names, Hijri dates (AH), and religious terminology.",
+      "Independent translation models (Groq Qwen 3.8, Cloudflare Llama 4 Scout, opt-in Gemini Flash-Lite or OpenRouter Free, or local Opus-MT / NLLB) translate with dialect awareness while your custom glossary locks proper names and Hijri dates.",
     outputLabel: "Glossary Applied: ابن تيمية → Ibn Taymiyyah · 661 للهجرة → 661 AH",
     outputHtml:
       '<p style="margin:0;">Imam Ibn Taymiyyah was born in the city of Harran, 661 AH. Then he moved with his family to Damascus where he sought knowledge and preserved the Noble Qur\'an.</p>',

@@ -13,6 +13,40 @@
  */
 
 import {
+  ALLOWED_PRODUCT_EVENTS,
+  getAdminOverview,
+  recordFeedbackSubmission,
+  recordProductEvent,
+} from "./analytics";
+import {
+  authenticateRequest,
+  buildSessionCookie,
+  constantTimeEqualHex,
+  createPasswordResetRequest,
+  deleteUserAccount,
+  deleteUserProject,
+  duplicateUserProject,
+  exportFullUserData,
+  getAccountUsage,
+  getPlanConfig,
+  getUserProjectById,
+  listAllPlanConfigs,
+  listUserProjects,
+  loginUser,
+  logoutSession,
+  recordAccountUsage,
+  registerUser,
+  renameUserProject,
+  sha256Hex,
+  updateAccountSettings,
+  upsertUserProject,
+} from "./auth";
+import {
+  type PaddleWebhookPayload,
+  processPaddleWebhookEvent,
+  verifyPaddleWebhookSignature,
+} from "./billing";
+import {
   deleteSavedProject,
   getDailyQuotaState,
   getIdempotentChunk,
@@ -93,13 +127,14 @@ function corsHeaders(origin: string | null): Record<string, string> {
   const allowed = origin && isOriginAllowed(origin) ? origin : "https://bayan-studio.pages.dev";
   return {
     "Access-Control-Allow-Origin": allowed,
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
-      "Content-Type, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Preferred-Asr, X-Bayan-Asr-Model, X-Bayan-Preferred-Mt, X-Bayan-Mt-Model, X-Bayan-Allow-Fallback, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, CF-Turnstile-Token",
+      "Content-Type, Authorization, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Preferred-Asr, X-Bayan-Asr-Model, X-Bayan-Preferred-Mt, X-Bayan-Mt-Model, X-Bayan-Allow-Fallback, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, X-Bayan-Admin-Key, Paddle-Signature, CF-Turnstile-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "6.3.0",
+    "X-Bayan-Api-Version": "7.0.0",
   };
 }
 
@@ -152,7 +187,7 @@ export default {
       return jsonResponse({ code: "FORBIDDEN_ORIGIN", message: "Origin not permitted." }, 403, origin);
     }
 
-    const apiVersion = env.API_VERSION || "6.3.0";
+    const apiVersion = env.API_VERSION || "7.0.0";
     const dailyBudget = Number(env.DAILY_NEURON_BUDGET || "9200");
     const groqDailySecBudget = Number(env.GROQ_DAILY_AUDIO_SEC_BUDGET || "26000");
     const azureMonthlySecBudget = Number(env.AZURE_MONTHLY_AUDIO_SEC_BUDGET || "16500");
@@ -324,6 +359,341 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/stats") {
       const stats = await getPublicStats(env);
       return jsonResponse(stats, 200, origin);
+    }
+
+    // ----------------------------------------------------------------
+    // V7 PUBLIC PLANS & MONETIZATION CONFIGURATION (Zero Live Billing Until Owner Approval)
+    // ----------------------------------------------------------------
+    if (request.method === "GET" && url.pathname === "/v1/plans") {
+      const plans = await listAllPlanConfigs(env);
+      const paddleLive = Boolean(
+        env.PADDLE_WEBHOOK_SECRET?.trim() && (env.PADDLE_ENVIRONMENT || "").toLowerCase() === "production",
+      );
+      return jsonResponse(
+        {
+          version: apiVersion,
+          billing_provider: "paddle",
+          billing_status: paddleLive ? "live" : "sandbox_pending_owner_approval",
+          checkout_live: paddleLive,
+          zero_paid_fallback_guarantee: true,
+          plans,
+        },
+        200,
+        origin,
+      );
+    }
+
+    // ----------------------------------------------------------------
+    // V7 OPTIONAL USER ACCOUNTS & AUTHENTICATION
+    // ----------------------------------------------------------------
+    if (request.method === "POST" && url.pathname === "/v1/auth/register") {
+      let body: { email?: string; password?: string; display_name?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const res = await registerUser(
+        env,
+        String(body.email || ""),
+        String(body.password || ""),
+        String(body.display_name || ""),
+        request.headers.get("User-Agent") || "",
+      );
+      if (!res.ok) {
+        return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
+      }
+      await recordProductEvent(env, "account_registered", res.user.user_id, res.user.plan_id);
+      const usage = await getAccountUsage(env, res.user);
+      return jsonResponse(
+        { authenticated: true, user: res.user, token: res.token, usage },
+        201,
+        origin,
+        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400) },
+      );
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/auth/login") {
+      let body: { email?: string; password?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const res = await loginUser(
+        env,
+        String(body.email || ""),
+        String(body.password || ""),
+        request.headers.get("User-Agent") || "",
+      );
+      if (!res.ok) {
+        return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
+      }
+      await recordProductEvent(env, "return_visit", res.user.user_id, res.user.plan_id);
+      const usage = await getAccountUsage(env, res.user);
+      return jsonResponse(
+        { authenticated: true, user: res.user, token: res.token, usage },
+        200,
+        origin,
+        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400) },
+      );
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/auth/logout") {
+      await logoutSession(env, request);
+      return jsonResponse({ ok: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/auth/password-reset-request") {
+      let body: { email?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const res = await createPasswordResetRequest(env, String(body.email || ""));
+      return jsonResponse(
+        {
+          ok: true,
+          message:
+            "If an account exists for that email, a time-limited reset token has been generated. Outbound transactional email delivery will activate once a custom domain email sender is configured.",
+          ...res,
+        },
+        200,
+        origin,
+      );
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/auth/me") {
+      const user = await authenticateRequest(env, request);
+      if (!user) {
+        const guestPlan = await getPlanConfig(env, "guest");
+        return jsonResponse({ authenticated: false, user: null, plan: guestPlan, usage: null }, 200, origin);
+      }
+      const [usage, plan] = await Promise.all([getAccountUsage(env, user), getPlanConfig(env, user.plan_id)]);
+      return jsonResponse({ authenticated: true, user, plan, usage }, 200, origin);
+    }
+
+    if (request.method === "PATCH" && url.pathname === "/v1/account") {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
+      let body: { display_name?: string; cloud_sync_enabled?: boolean; current_password?: string; new_password?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const res = await updateAccountSettings(env, user.user_id, body);
+      if (!res.ok) return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
+      const usage = await getAccountUsage(env, res.user);
+      return jsonResponse({ user: res.user, usage }, 200, origin);
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/account/export") {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
+      const exported = await exportFullUserData(env, user);
+      return jsonResponse(exported, 200, origin, {
+        "Content-Disposition": `attachment; filename="bayan-studio-account-export.json"`,
+      });
+    }
+
+    if (request.method === "DELETE" && url.pathname === "/v1/account") {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
+      await deleteUserAccount(env, user.user_id);
+      return jsonResponse({ deleted: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0) });
+    }
+
+    // ----------------------------------------------------------------
+    // V7 STRICTLY ISOLATED ACCOUNT PROJECTS (Opt-In Cloud Sync; Zero Video Storage)
+    // ----------------------------------------------------------------
+    if (url.pathname === "/v1/account/projects" || url.pathname.startsWith("/v1/account/projects/")) {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required to access account projects." }, 401, origin);
+
+      if (request.method === "GET" && url.pathname === "/v1/account/projects") {
+        const projects = await listUserProjects(env, user.user_id);
+        return jsonResponse({ cloud_sync_enabled: user.cloud_sync_enabled, projects }, 200, origin);
+      }
+
+      const rest = url.pathname.slice("/v1/account/projects/".length);
+      const isDuplicate = rest.endsWith("/duplicate");
+      const rawId = isDuplicate ? rest.slice(0, -"/duplicate".length) : rest;
+      const projectId = rawId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      if (!projectId) return jsonResponse({ code: "INVALID_PROJECT_ID", message: "Missing project ID." }, 400, origin);
+
+      if (request.method === "POST" && isDuplicate) {
+        const dup = await duplicateUserProject(env, user, projectId);
+        if (!dup.ok) return jsonResponse({ code: dup.code, message: dup.message }, dup.status, origin);
+        return jsonResponse(dup, 201, origin);
+      }
+
+      if (request.method === "GET") {
+        const proj = await getUserProjectById(env, user.user_id, projectId);
+        if (!proj) return jsonResponse({ code: "NOT_FOUND", message: "Project not found." }, 404, origin);
+        return jsonResponse({ project: proj }, 200, origin);
+      }
+
+      if (request.method === "PUT") {
+        let body: {
+          title?: string;
+          source_language?: string;
+          target_language?: string;
+          duration_sec?: number;
+          caption_count?: number;
+          asr_provider?: string;
+          translation_provider?: string;
+          style?: unknown;
+          segments?: unknown;
+        };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+        }
+        const res = await upsertUserProject(env, user, {
+          projectId,
+          title: String(body.title || "Untitled Project"),
+          sourceLanguage: String(body.source_language || "auto"),
+          targetLanguage: String(body.target_language || "en"),
+          durationSec: Number(body.duration_sec || 0) || 0,
+          captionCount: Number(body.caption_count || 0) || 0,
+          asrProvider: body.asr_provider ? String(body.asr_provider).slice(0, 64) : null,
+          translationProvider: body.translation_provider ? String(body.translation_provider).slice(0, 64) : null,
+          styleJson: JSON.stringify(body.style || {}),
+          segmentsJson: JSON.stringify(Array.isArray(body.segments) ? body.segments.slice(0, 500) : []),
+        });
+        if (!res.ok) return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
+        return jsonResponse({ saved: true, project_id: projectId }, 200, origin);
+      }
+
+      if (request.method === "PATCH") {
+        let body: { title?: string };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+        }
+        const ok = await renameUserProject(env, user.user_id, projectId, String(body.title || ""));
+        if (!ok) return jsonResponse({ code: "NOT_FOUND", message: "Project not found or invalid title." }, 404, origin);
+        return jsonResponse({ updated: true, project_id: projectId }, 200, origin);
+      }
+
+      if (request.method === "DELETE") {
+        const deleted = await deleteUserProject(env, user.user_id, projectId);
+        if (!deleted) return jsonResponse({ code: "NOT_FOUND", message: "Project not found." }, 404, origin);
+        return jsonResponse({ deleted: true, project_id: projectId }, 200, origin);
+      }
+    }
+
+    // ----------------------------------------------------------------
+    // V7 PADDLE BILLING SANDBOX CHECKOUT PREVIEW & VERIFIED WEBHOOK
+    // ----------------------------------------------------------------
+    if (request.method === "POST" && url.pathname === "/v1/billing/checkout-preview") {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in to preview upgrade plans." }, 401, origin);
+      let body: { plan_id?: string; interval?: "monthly" | "annual" };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        body = {};
+      }
+      const planId = body.plan_id === "pro" ? "pro" : "creator";
+      const plan = await getPlanConfig(env, planId);
+      await recordProductEvent(env, "upgrade_interest", user.user_id, user.plan_id, { target_plan: planId });
+      return jsonResponse(
+        {
+          checkout_live: plan.active_for_checkout,
+          billing_provider: "paddle",
+          environment: (env.PADDLE_ENVIRONMENT || "sandbox").toLowerCase(),
+          plan,
+          message: plan.active_for_checkout
+            ? "Paddle checkout ready."
+            : "Paid plans are in pre-launch preview while Merchant-of-Record approval is pending. No payment is collected today.",
+        },
+        200,
+        origin,
+      );
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/billing/webhooks/paddle") {
+      const secret = (env.PADDLE_WEBHOOK_SECRET || "").trim();
+      if (!secret) {
+        return jsonResponse(
+          { code: "WEBHOOK_NOT_CONFIGURED", message: "Paddle webhook secret is not configured (sandbox pending owner approval)." },
+          503,
+          origin,
+        );
+      }
+      const rawBody = await request.text();
+      const sigCheck = await verifyPaddleWebhookSignature(rawBody, request.headers.get("Paddle-Signature"), secret);
+      if (!sigCheck.valid) {
+        return jsonResponse({ code: "INVALID_SIGNATURE", message: sigCheck.reason || "Invalid signature." }, 401, origin);
+      }
+      let payload: PaddleWebhookPayload;
+      try {
+        payload = JSON.parse(rawBody) as PaddleWebhookPayload;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid webhook JSON." }, 400, origin);
+      }
+      const result = await processPaddleWebhookEvent(env, payload);
+      return jsonResponse({ ok: true, ...result }, 200, origin);
+    }
+
+    // ----------------------------------------------------------------
+    // V7 PRIVACY-SAFE PRODUCT ANALYTICS, FEEDBACK & OWNER OVERVIEW
+    // ----------------------------------------------------------------
+    if (request.method === "POST" && url.pathname === "/v1/events") {
+      let body: { event?: string; meta?: Record<string, string | number | boolean> };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const evName = String(body.event || "").trim();
+      if (!ALLOWED_PRODUCT_EVENTS.has(evName)) {
+        return jsonResponse({ code: "INVALID_EVENT", message: "Event name not allowlisted." }, 400, origin);
+      }
+      const user = await authenticateRequest(env, request);
+      const sess = (request.headers.get("X-Bayan-Session") || "").slice(0, 48);
+      await recordProductEvent(env, evName, user ? user.user_id : sess || null, user ? user.plan_id : "guest", body.meta);
+      if (evName === "mp4_exported" && user) {
+        await recordAccountUsage(env, user.user_id, { exports: 1 });
+      }
+      return jsonResponse({ recorded: true }, 200, origin);
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/feedback") {
+      let body: { category?: string; message?: string; contact_email?: string; page_path?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }
+      const res = await recordFeedbackSubmission(
+        env,
+        String(body.category || "general"),
+        String(body.message || ""),
+        body.contact_email ? String(body.contact_email) : undefined,
+        body.page_path ? String(body.page_path) : "/",
+      );
+      if (!res.ok) return jsonResponse({ code: "INVALID_FEEDBACK", message: res.error }, 400, origin);
+      return jsonResponse({ submitted: true, message: "Thank you — your feedback was recorded." }, 201, origin);
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/admin/overview") {
+      const adminSecret = (env.ADMIN_DASHBOARD_KEY || "").trim();
+      if (!adminSecret) {
+        return jsonResponse({ code: "ADMIN_KEY_NOT_CONFIGURED", message: "Admin dashboard key is not configured." }, 503, origin);
+      }
+      const provided = (request.headers.get("X-Bayan-Admin-Key") || "").trim();
+      const [hA, hB] = await Promise.all([sha256Hex(provided), sha256Hex(adminSecret)]);
+      if (!provided || !constantTimeEqualHex(hA, hB)) {
+        return jsonResponse({ code: "UNAUTHORIZED", message: "Invalid admin credentials." }, 401, origin);
+      }
+      const overview = await getAdminOverview(env);
+      return jsonResponse(overview, 200, origin);
     }
 
     // ----------------------------------------------------------------
@@ -608,11 +978,15 @@ export default {
           origin,
         );
       }
-      if (offsetSec + declaredDurationSec > maxJobDuration) {
+      const authUser = await authenticateRequest(env, request);
+      const effectivePlan = await getPlanConfig(env, authUser ? authUser.plan_id : "guest");
+      const planMaxJobDur = Math.max(maxJobDuration, effectivePlan.max_job_duration_sec);
+
+      if (offsetSec + declaredDurationSec > planMaxJobDur) {
         return jsonResponse(
           {
             code: "JOB_DURATION_EXCEEDED",
-            message: `Free Cloud AI supports videos up to ${Math.floor(maxJobDuration / 60)} minutes per job to protect shared daily capacity. Longer videos can run locally on desktop.`,
+            message: `Your ${effectivePlan.display_name} plan supports videos up to ${Math.floor(planMaxJobDur / 60)} minutes per job. Longer videos can run locally on desktop.`,
           },
           400,
           origin,
@@ -629,15 +1003,33 @@ export default {
         }
       }
 
-      // Enforce per-session daily fairness (skipped for personal BYOK keys since user's own quota applies)
+      // Enforce per-account monthly minutes AND per-session daily fairness (skipped for personal BYOK keys since user's own quota applies)
       if (!userSuppliedByok) {
+        if (authUser) {
+          const accUsage = await getAccountUsage(env, authUser);
+          if (accUsage.audio_minutes >= effectivePlan.monthly_audio_minutes) {
+            return jsonResponse(
+              {
+                code: "ACCOUNT_QUOTA_EXHAUSTED",
+                user_status: "daily_free_capacity_exhausted",
+                message: `Monthly ${effectivePlan.display_name} allowance (${effectivePlan.monthly_audio_minutes} min) reached. Resets on ${accUsage.month_resets_at_utc.slice(0, 10)} UTC (Personal BYOK or Local Desktop mode remains available).`,
+                resets_at_utc: accUsage.month_resets_at_utc,
+                retry_after_sec: secondsUntilUtcMidnight(),
+              },
+              429,
+              origin,
+              { "Retry-After": String(secondsUntilUtcMidnight()) },
+            );
+          }
+        }
+        const sessLimit = Math.min(maxSessionPerDay, effectivePlan.daily_chunks || maxSessionPerDay);
         const sessCount = await getSessionChunkCount(env, sessionHash);
-        if (sessCount >= maxSessionPerDay) {
+        if (sessCount >= sessLimit) {
           return jsonResponse(
             {
               code: "SESSION_QUOTA_EXHAUSTED",
               user_status: "daily_free_capacity_exhausted",
-              message: `Daily free session limit (${maxSessionPerDay} audio chunks) reached to keep Bayan Studio free for everyone. Resets at 00:00 UTC.`,
+              message: `Daily ${effectivePlan.display_name} limit (${sessLimit} audio chunks) reached to keep Bayan Studio reliable for everyone. Resets at 00:00 UTC.`,
               resets_at_utc: nextUtcMidnightIso(),
               retry_after_sec: secondsUntilUtcMidnight(),
             },
@@ -859,8 +1251,22 @@ export default {
       }
       if (!asr.byokUsed && !mtByokUsed) {
         await incrementSessionUsage(env, sessionHash, actualDur);
+        if (authUser) {
+          await recordAccountUsage(env, authUser.user_id, {
+            audioSeconds: actualDur,
+            chunks: 1,
+            translationReqs: needsTranslation ? 1 : 0,
+          });
+        }
       }
       await incrementIpHourlyCount(env, ipHash);
+      await recordProductEvent(
+        env,
+        "transcription_completed",
+        authUser ? authUser.user_id : sessionHash,
+        effectivePlan.plan_id,
+        { asr_provider: asr.provider, mt_provider: mtProvider || "passthrough" },
+      );
 
       const anyFallback = routedAsr.fallbackUsed || mtFallback;
       const anyByokUsed = Boolean(asr.byokUsed || mtByokUsed);

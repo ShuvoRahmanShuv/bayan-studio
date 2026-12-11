@@ -25,6 +25,7 @@ import {
   browserDeletePreset,
   browserDeleteSegment,
   browserDownloadSubtitleTrack,
+  browserDuplicateJob,
   browserFetchExportEstimate,
   browserFetchGlossary,
   browserFetchHealth,
@@ -36,7 +37,9 @@ import {
   browserListExports,
   browserListJobs,
   browserMergeSegments,
+  browserRenameJob,
   browserRestoreSegments,
+  browserRetranslateSegment,
   browserRetryJob,
   browserSaveJobStyle,
   browserSaveOrShareExport,
@@ -378,6 +381,23 @@ export async function updateSegment(
   );
   if (!resp.ok) throw new Error(await parseError(resp));
   return (await resp.json()) as SegmentItem;
+}
+
+export async function retranslateSegment(
+  jobId: string,
+  segmentId: number,
+): Promise<{ segment: SegmentItem; provider: string; model: string }> {
+  return browserRetranslateSegment(jobId, segmentId);
+}
+
+export async function renameJob(jobId: string, newTitle: string): Promise<JobSummary> {
+  if (activeRuntime === "browser") return browserRenameJob(jobId, newTitle);
+  throw new Error("Project rename is available in Standalone Browser Studio mode.");
+}
+
+export async function duplicateJob(jobId: string): Promise<JobSummary> {
+  if (activeRuntime === "browser") return browserDuplicateJob(jobId);
+  throw new Error("Project duplication is available in Standalone Browser Studio mode.");
 }
 
 export async function insertSegment(

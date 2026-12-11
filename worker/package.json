@@ -1,8 +1,8 @@
 {
   "name": "bayan-studio-api",
-  "version": "6.3.0",
+  "version": "7.0.0",
   "private": true,
-  "description": "Bayan Studio v6.3 Cloudflare Worker Multi-Provider Cloud AI Gateway (User-Controlled Routing, Zero Data Retention, $0 Free Tier)",
+  "description": "Bayan Studio V7 Public SaaS API Gateway (Multi-AI Router, Optional Accounts, D1 Sync, Fair-Use Quotas, Paddle Sandbox, Analytics)",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

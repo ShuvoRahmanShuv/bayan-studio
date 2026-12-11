@@ -849,11 +849,20 @@ export async function runCloudAiPipeline(opts: {
     (opts.sourceLanguage === "auto" || opts.sourceLanguage.slice(0, 2) !== opts.targetLanguage.slice(0, 2));
 
   const byokHeaders = buildByokRequestHeaders();
+  const authToken = (() => {
+    try {
+      const t = localStorage.getItem("bayan_v7_auth_token");
+      return t && t.length >= 32 ? t : null;
+    } catch {
+      return null;
+    }
+  })();
   const geminiConsentActive = prefs.geminiConsentGranted || byokHeaders["X-Bayan-Gemini-Consent"] === "true";
   const openRouterConsentActive = prefs.openRouterConsentGranted || byokHeaders["X-Bayan-OpenRouter-Consent"] === "true";
 
   const routingHeaders: Record<string, string> = {
     ...byokHeaders,
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     "X-Bayan-Preferred-Asr": prefs.asrProvider,
     "X-Bayan-Preferred-Mt": prefs.mtProvider,
     "X-Bayan-Allow-Fallback": prefs.allowFallback ? "true" : "false",
@@ -1148,5 +1157,82 @@ export async function runCloudAiPipeline(opts: {
     chunkCount,
     cues: allCues,
     quota: lastQuota,
+  };
+}
+
+/**
+ * Re-translate selected caption segments via `/v1/translate-segments` without re-uploading audio
+ * and without altering any other segments or word-level timestamps.
+ */
+export async function retranslateSegmentsCloud(opts: {
+  sourceLanguage: string;
+  targetLanguage: string;
+  segments: Array<{ id: number; text: string }>;
+  glossary: GlossaryEntry[];
+  routingPrefs?: CloudAiRoutingPrefs;
+}): Promise<{
+  provider: string;
+  translationModel: string;
+  routeReason: string;
+  translations: Map<number, string>;
+}> {
+  const prefs = opts.routingPrefs ?? getCloudAiRoutingPrefs();
+  const byokHeaders = buildByokRequestHeaders();
+  const geminiConsentActive = prefs.geminiConsentGranted || byokHeaders["X-Bayan-Gemini-Consent"] === "true";
+  const openRouterConsentActive = prefs.openRouterConsentGranted || byokHeaders["X-Bayan-OpenRouter-Consent"] === "true";
+  const compactGlossary = opts.glossary.slice(0, 25).map((g) => ({
+    source_term: g.source_term,
+    target_term: g.target_term,
+  }));
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Bayan-Session": getCloudSessionId(),
+    ...byokHeaders,
+  };
+  try {
+    const t = localStorage.getItem("bayan_v7_auth_token");
+    if (t && t.length >= 32) headers.Authorization = `Bearer ${t}`;
+  } catch {
+    /* ignore */
+  }
+  if (geminiConsentActive) headers["X-Bayan-Gemini-Consent"] = "true";
+  if (openRouterConsentActive) headers["X-Bayan-OpenRouter-Consent"] = "true";
+
+  const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/translate-segments`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      source_language: opts.sourceLanguage || "ar",
+      target_language: opts.targetLanguage || "en",
+      segments: opts.segments,
+      glossary: compactGlossary,
+      preferred_provider: prefs.mtProvider,
+      translation_model: prefs.mtModel !== "auto" ? prefs.mtModel : undefined,
+      allow_fallback: prefs.allowFallback,
+      allow_gemini_free_tier_consent: geminiConsentActive,
+      allow_openrouter_free_consent: openRouterConsentActive,
+    }),
+  });
+  const text = await resp.text();
+  if (!resp.ok) throw parseWorkerError(resp.status, text);
+
+  const data = JSON.parse(text) as {
+    provider?: string;
+    translation_model?: string;
+    route_reason?: string;
+    translations?: Array<{ id: number; translated_text: string }>;
+  };
+  const map = new Map<number, string>();
+  for (const item of data.translations || []) {
+    if (typeof item.id === "number" && typeof item.translated_text === "string") {
+      map.set(item.id, item.translated_text);
+    }
+  }
+  return {
+    provider: data.provider || "cloudflare_workers_ai",
+    translationModel: data.translation_model || "",
+    routeReason: data.route_reason || "",
+    translations: map,
   };
 }
