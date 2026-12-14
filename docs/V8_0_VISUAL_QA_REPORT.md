@@ -55,12 +55,12 @@ Executed in headless Google Chrome (`playwright-core`) across 5 viewports and bo
 
 All three platforms carry unified version **`8.0.0`** (`scripts/build-release-candidates.ps1` created to enforce parity on all future releases):
 
-| Platform | Candidate File Path | Size | Verification | SHA-256 |
+| Platform | Final Release File Path | Size | Verification | SHA-256 |
 |---|---|---:|---|---|
-| **Web Preview** | `https://v8-preview.bayan-studio.pages.dev` (`59facccf`) | 68 assets | `0` console errors, `0` HTTP >= 400, 15 SEO pages on `seo.css?v=80`, SW `bayan-studio-shell-v8.0` | — |
-| **Android APK** | `releases/v8.0.0-candidate/BayanStudio-Android.apk` | `21,439,855 B` (`20.45 MB`) | Signed with preserved `bayan-release.jks`; `apksigner verify` exit `0`; `aapt2` confirms `versionCode='800' versionName='8.0.0'` | `654f68a93fbd5b9b48fd12e9b46bd6743027ffaef2fa5b3c7814759d25fe893d` |
-| **Android AAB** | `releases/v8.0.0-candidate/BayanStudio-Android.aab` | `20,955,530 B` (`19.98 MB`) | Signed Play Store bundle (`versionCode='800' versionName='8.0.0'`) | `9c83406c3da0c33a7bac234f427cb8443c35ef42305995ce394c7424de7ecfa3` |
-| **Windows x64** | `releases/v8.0.0-candidate/BayanStudio-Setup.exe` | `92,775,744 B` (`88.48 MB`) | Electron `35.7.5` + NSIS (`bayan-studio-desktop@8.0.0`) bundling V8.0 `frontend/dist` | `67ae9152b5b89f02392fbdc0ec01d688c02c271930e0c084d48022a33b784aa0` |
+| **Web Production** | `https://bayan-studio.pages.dev/` (promoted from `v8-preview`) | 68 assets | `0` console errors, `0` HTTP >= 400, 15 SEO pages on `seo.css?v=80`, SW `bayan-studio-shell-v8.0` | — |
+| **Android APK (Lean)** | `releases/v8.0.0/BayanStudio-Android.apk` | `8,723,899 B` (`8.32 MB`) | Marketing `media/` stripped; signed with preserved `bayan-release.jks`; `apksigner verify` exit `0`; `aapt2` confirms `versionCode='800' versionName='8.0.0'` | `06a052a376a90bc8c690e8195bfb943efc3b9372bc7d290a609a5f3f0056a361` |
+| **Android AAB (Lean)** | `releases/v8.0.0/BayanStudio-Android.aab` | `8,491,706 B` (`8.10 MB`) | Signed Play Store bundle (`versionCode='800' versionName='8.0.0'`) | `18f548cdf00cd6be8889a5f66956b5dc68e849b0e974641c58c26e1f11a69d9c` |
+| **Windows x64** | `releases/v8.0.0/BayanStudio-Setup.exe` | `92,775,744 B` (`88.48 MB`) | Electron `35.7.5` + NSIS (`bayan-studio-desktop@8.0.0`) bundling V8.0 `frontend/dist` | `67ae9152b5b89f02392fbdc0ec01d688c02c271930e0c084d48022a33b784aa0` |
 
 ---
 

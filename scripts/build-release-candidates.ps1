@@ -92,6 +92,13 @@ if (-not $SkipAndroid) {
     if ($LASTEXITCODE -ne 0) { throw "Capacitor sync failed with exit $LASTEXITCODE" }
   } finally { Pop-Location }
 
+  # Strip marketing homepage /media/ demo videos from APK assets so Android APK stays lean (~8 MB)
+  $androidMediaDir = Join-Path $RepoRoot "mobile\android\app\src\main\assets\public\media"
+  if (Test-Path $androidMediaDir) {
+    Remove-Item $androidMediaDir -Recurse -Force
+    Write-Host "[OK] Stripped marketing media/ from Android APK assets for lean footprint"
+  }
+
   Push-Location (Join-Path $RepoRoot "mobile\android")
   try {
     .\gradlew.bat assembleRelease bundleRelease
