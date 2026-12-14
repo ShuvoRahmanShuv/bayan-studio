@@ -189,9 +189,12 @@ export function formatModelDisplayName(providerId: string | null | undefined, mo
   if (m === "@cf/openai/whisper-large-v3-turbo") return "Cloudflare Whisper Large-v3 Turbo";
   if (m === "@cf/openai/whisper") return "Cloudflare Whisper";
   if (m === "@cf/meta/llama-4-scout-17b-16e-instruct") return "Cloudflare Llama 4 Scout";
+  if (m === "@cf/meta/llama-3.3-70b-instruct-fp8-fast") return "Cloudflare Llama 3.3 70B";
+  if (m === "@cf/mistralai/mistral-small-3.1-24b-instruct") return "Cloudflare Mistral Small 3.1";
   if (m === "@cf/meta/m2m100-1.2b") return "Cloudflare M2M100";
   if (m === "openai/gpt-oss-120b") return "Groq GPT-OSS-120B";
   if (m === "qwen/qwen3.8-27b") return "Groq Qwen 3.8 27B";
+  if (m === "llama-3.3-70b-versatile") return "Groq Llama 3.3 70B";
   if (m === "gemini-3.5-transcribe") return "Gemini 3.5 Transcribe";
   if (m === "gemini-3.5-flash-lite") return "Gemini 3.5 Flash-Lite";
   if (m === "gemini-2.5-flash-lite") return "Gemini 2.5 Flash-Lite";
@@ -219,9 +222,16 @@ export interface EffectiveCloudRouteSummary {
 export function describeEffectiveCloudRouting(
   prefs: CloudAiRoutingPrefs,
   catalog: CloudProvidersCatalog | null | undefined,
+  targetLanguage = "en",
 ): EffectiveCloudRouteSummary {
+  const normTgt = (targetLanguage || "en").trim().toLowerCase().split("-")[0];
+  const isBanglaTarget = normTgt === "bn";
+  const groqConfigured = Boolean(catalog?.providers?.find((p) => p.id === "groq_speech_api")?.live_active ?? true);
   const autoAsrId = catalog?.auto_active_asr_provider || "groq_speech_api";
-  const autoMtId = catalog?.auto_active_mt_provider || "cloudflare_workers_ai";
+  const autoMtId =
+    isBanglaTarget && groqConfigured
+      ? "groq_speech_api"
+      : catalog?.auto_active_mt_provider || "cloudflare_workers_ai";
 
   const asrProviderId =
     prefs.asrProvider === "auto"
@@ -263,14 +273,14 @@ export function describeEffectiveCloudRouting(
   const mtModel =
     prefs.mtProvider === "auto"
       ? autoMtId === "groq_speech_api"
-        ? "openai/gpt-oss-120b"
-        : "@cf/meta/llama-4-scout-17b-16e-instruct"
+        ? (isBanglaTarget ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b")
+        : (isBanglaTarget ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : "@cf/meta/llama-4-scout-17b-16e-instruct")
       : prefs.mtModel !== "auto"
         ? prefs.mtModel
         : prefs.mtProvider === "groq"
-          ? "openai/gpt-oss-120b"
+          ? (isBanglaTarget ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b")
           : prefs.mtProvider === "cloudflare"
-            ? "@cf/meta/llama-4-scout-17b-16e-instruct"
+            ? (isBanglaTarget ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : "@cf/meta/llama-4-scout-17b-16e-instruct")
             : prefs.mtProvider === "gemini"
               ? "gemini-3.5-flash-lite"
               : "openrouter/free";
@@ -835,15 +845,20 @@ export async function runCloudAiPipeline(opts: {
 }): Promise<CloudJobResult> {
   const sessionId = getCloudSessionId();
   const endpointUrl = `${DEFAULT_CLOUD_API_BASE}/v1/transcribe-chunk`;
-  const compactGlossary = opts.glossary.slice(0, 25).map((g) => ({
-    source_term: g.source_term,
-    target_term: g.target_term,
-  }));
+  const targetBase = (opts.targetLanguage || "en").trim().toLowerCase().split("-")[0];
+  // Strictly send only glossary entries matching the requested target language so English rules never pollute Bangla
+  const compactGlossary = opts.glossary
+    .filter((g) => (g.target_lang || "en").trim().toLowerCase().split("-")[0] === targetBase)
+    .slice(0, 25)
+    .map((g) => ({
+      source_term: g.source_term,
+      target_term: g.target_term,
+    }));
   const glossaryJson = compactGlossary.length ? JSON.stringify(compactGlossary) : "";
 
   const prefs = opts.routingPrefs ?? getCloudAiRoutingPrefs();
   const catalog = opts.providersCatalog ?? getCachedCloudProvidersCatalog();
-  const planned = describeEffectiveCloudRouting(prefs, catalog);
+  const planned = describeEffectiveCloudRouting(prefs, catalog, targetBase);
   const needsTranslation =
     opts.targetLanguage !== "none" &&
     (opts.sourceLanguage === "auto" || opts.sourceLanguage.slice(0, 2) !== opts.targetLanguage.slice(0, 2));
@@ -1180,10 +1195,14 @@ export async function retranslateSegmentsCloud(opts: {
   const byokHeaders = buildByokRequestHeaders();
   const geminiConsentActive = prefs.geminiConsentGranted || byokHeaders["X-Bayan-Gemini-Consent"] === "true";
   const openRouterConsentActive = prefs.openRouterConsentGranted || byokHeaders["X-Bayan-OpenRouter-Consent"] === "true";
-  const compactGlossary = opts.glossary.slice(0, 25).map((g) => ({
-    source_term: g.source_term,
-    target_term: g.target_term,
-  }));
+  const targetBase = (opts.targetLanguage || "en").trim().toLowerCase().split("-")[0];
+  const compactGlossary = opts.glossary
+    .filter((g) => (g.target_lang || "en").trim().toLowerCase().split("-")[0] === targetBase)
+    .slice(0, 25)
+    .map((g) => ({
+      source_term: g.source_term,
+      target_term: g.target_term,
+    }));
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

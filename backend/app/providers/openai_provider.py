@@ -17,16 +17,44 @@ from app.providers.base import (
     TranslationProvider,
 )
 
-TRANSLATION_SYSTEM_PROMPT = (
-    "You are an expert multilingual translator specializing in Arabic (Modern Standard Arabic and "
-    "regional dialects), Urdu, Persian, Bengali, Turkish, and scholarly/historical speech. "
-    "Translate each transcript segment into clear, natural, meaning-preserving English. "
-    "Preserve proper names, dates, numbers, and Islamic or historical terminology accurately "
-    "(e.g., Ibn Taymiyyah, Imam Ahmad, Sahih al-Bukhari, Hadith, Sunnah). "
-    "Preserve unclear markers as [inaudible]. Never invent facts or skip segments. "
-    "Return ONLY valid JSON of the exact shape: "
-    '{"translations": [{"id": 1, "english": "..."}]}.'
-)
+_TARGET_LANG_NAMES: dict[str, str] = {
+    "en": "English",
+    "bn": "natural, readable Bangladeshi standard Bangla (বাংলা, bn-BD)",
+    "ar": "Modern Standard Arabic (العربية الفصحى)",
+    "ur": "natural Urdu (اردو)",
+    "tr": "natural Turkish (Türkçe)",
+    "fr": "natural French (Français)",
+    "es": "natural Spanish (Español)",
+    "id": "natural Indonesian (Bahasa Indonesia)",
+    "hi": "natural Hindi (हिन्दी)",
+    "fa": "natural Persian (فارسی)",
+}
+
+
+def build_translation_system_prompt(target_language: str = "en") -> str:
+    norm = (target_language or "en").strip().lower().split("-")[0]
+    target_desc = _TARGET_LANG_NAMES.get(norm, norm)
+    extra = ""
+    if norm == "bn":
+        extra = (
+            " Write STRICTLY in Bengali Unicode script (বাংলা). NEVER output English sentences or "
+            "Hindi/Devanagari script. Use natural Bangladeshi standard Bangla suitable for video subtitles, "
+            "preserving speaker tone, proper names, dates, numbers, and Islamic/scholarly terminology "
+            "(e.g. ইমাম ইবনে তাইমিয়া (রহ.), সহীহ বুখারী, হাদিস, সুন্নাহ, হিজরি)."
+        )
+    return (
+        "You are an expert multilingual subtitle translator specializing in Arabic (Modern Standard Arabic and "
+        "regional dialects), Urdu, Persian, Bengali, Hindi, English, Turkish, and scholarly/historical speech. "
+        f"Translate EVERY transcript segment strictly into {target_desc}.{extra} "
+        "Preserve meaning, context, proper names, dates, numbers, and terminology accurately. "
+        "Preserve unclear markers as [inaudible]. Never invent facts, never skip segments, and NEVER "
+        "fall back to English when a non-English target language is requested. "
+        "Return ONLY valid JSON of the exact shape: "
+        '{"translations": [{"id": 1, "text": "..."}]}.'
+    )
+
+
+TRANSLATION_SYSTEM_PROMPT = build_translation_system_prompt("en")
 
 
 class OpenAIASRProvider(ASRProvider):
@@ -123,6 +151,7 @@ class OpenAITranslationProvider(TranslationProvider):
         *,
         source_language: str | None,
         cancel_check: CancelCheck,
+        target_language: str = "en",
     ) -> list[str]:
         if not segments:
             return []
@@ -130,6 +159,8 @@ class OpenAITranslationProvider(TranslationProvider):
         if not api_key:
             raise ProviderError("OPENAI_API_KEY is not configured in .env.")
 
+        norm_target = (target_language or "en").strip().lower().split("-")[0]
+        sys_prompt = build_translation_system_prompt(norm_target)
         translated = ["" for _ in segments]
         batch_size = 30
         headers = {
@@ -149,7 +180,8 @@ class OpenAITranslationProvider(TranslationProvider):
                 user_msg = json.dumps(
                     {
                         "source_language": source_language or "auto",
-                        "target_language": "en",
+                        "target_language": norm_target,
+                        "target_locale": "bn-BD" if norm_target == "bn" else norm_target,
                         "segments": payload_items,
                     },
                     ensure_ascii=False,
@@ -162,7 +194,7 @@ class OpenAITranslationProvider(TranslationProvider):
                         "temperature": 0.1,
                         "response_format": {"type": "json_object"},
                         "messages": [
-                            {"role": "system", "content": TRANSLATION_SYSTEM_PROMPT},
+                            {"role": "system", "content": sys_prompt},
                             {"role": "user", "content": user_msg},
                         ],
                     },
@@ -198,7 +230,7 @@ def _parse_translation_json(raw_text: str) -> dict[int, str]:
         if not isinstance(item, dict):
             continue
         seg_id = item.get("id")
-        english = item.get("english")
-        if isinstance(seg_id, int) and isinstance(english, str):
-            result[seg_id] = strip_bidi_controls(english)
+        translated_text = item.get("text") or item.get("translation") or item.get("english")
+        if isinstance(seg_id, int) and isinstance(translated_text, str):
+            result[seg_id] = strip_bidi_controls(translated_text)
     return result

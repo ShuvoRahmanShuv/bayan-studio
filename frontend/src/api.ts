@@ -1,4 +1,5 @@
 import type {
+  CaptionBackgroundStyle,
   CaptionStyle,
   ExportRecord,
   GlossaryEntry,
@@ -12,6 +13,7 @@ import type {
 } from "./types";
 import {
   browserAddGlossaryEntry,
+  browserApplyBgToAllSegments,
   browserCancelExport,
   browserCancelJob,
   browserCancelModelDownload,
@@ -39,6 +41,7 @@ import {
   browserMergeSegments,
   browserRenameJob,
   browserRestoreSegments,
+  browserRetranslateProjectTarget,
   browserRetranslateSegment,
   browserRetryJob,
   browserSaveJobStyle,
@@ -359,6 +362,29 @@ export async function saveJobStyle(jobId: string, style: CaptionStyle): Promise<
   return (await resp.json()) as CaptionStyle;
 }
 
+export async function applyBgToAllSegments(
+  jobId: string,
+  bg: CaptionBackgroundStyle,
+): Promise<{ style: CaptionStyle; segments: SegmentItem[] }> {
+  if (activeRuntime === "browser") return browserApplyBgToAllSegments(jobId, bg);
+  const job = await fetchJob(jobId);
+  const nextStyle = await saveJobStyle(jobId, { ...job.style, ...bg });
+  return { style: nextStyle, segments: job.segments };
+}
+
+export async function retranslateProjectTarget(
+  jobId: string,
+  targetLanguage: string,
+): Promise<{ segments: SegmentItem[]; provider: string; model: string }> {
+  if (activeRuntime === "browser") {
+    const res = await browserRetranslateProjectTarget(jobId, targetLanguage);
+    return { segments: res.segments, provider: res.provider, model: res.model };
+  }
+  await retryJob(jobId, { target_language: targetLanguage });
+  const fresh = await fetchJob(jobId);
+  return { segments: fresh.segments, provider: fresh.translation_provider, model: fresh.translation_model };
+}
+
 export async function updateSegment(
   jobId: string,
   segmentId: number,
@@ -368,6 +394,7 @@ export async function updateSegment(
     speaker?: string | null;
     start_sec?: number;
     end_sec?: number;
+    bg_override?: CaptionBackgroundStyle | null;
   },
 ): Promise<SegmentItem> {
   if (activeRuntime === "browser") return browserUpdateSegment(jobId, segmentId, body);

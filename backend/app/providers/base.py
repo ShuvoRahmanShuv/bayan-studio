@@ -51,5 +51,6 @@ class TranslationProvider(ABC):
         *,
         source_language: str | None,
         cancel_check: CancelCheck,
+        target_language: str = "en",
     ) -> list[str]:
         raise NotImplementedError

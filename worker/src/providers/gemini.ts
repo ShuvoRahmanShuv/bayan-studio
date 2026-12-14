@@ -21,8 +21,10 @@ import {
   buildTranslationSystemPrompt,
   extractJsonArray,
   normalizeLangShort,
+  normalizeTargetLang,
   parseNumberedLines,
   uint8ToBase64,
+  validateTranslatedOutput,
 } from "./types";
 
 let geminiCooldownUntilMs = 0;
@@ -195,20 +197,23 @@ export async function runGeminiConsentedTextTranslation(
     throw new Error("GEMINI_CONSENT_REQUIRED_OR_UNCONFIGURED");
   }
   const apiKey = (byokKey || env.GEMINI_API_KEY || "").trim();
+  const normTgt = normalizeTargetLang(req.targetLanguage).code;
   const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
   const t0 = Date.now();
   const resultMap = new Map<number, string>();
-  const batchSize = 20;
+  const batchSize = 18;
   let usedModel = models[0];
 
   for (let i = 0; i < req.cues.length; i += batchSize) {
     const batch = req.cues.slice(i, i + batchSize);
-    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, req.targetLanguage, req.glossary);
+    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
 
-    let content = "";
+    let batchResolved = false;
     let lastErr: Error | null = null;
     for (const m of models) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25_000);
       try {
         const resp = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
@@ -223,9 +228,11 @@ export async function runGeminiConsentedTextTranslation(
               contents: [{ role: "user", parts: [{ text: userPayload }] }],
               generationConfig: {
                 temperature: 0.1,
+                maxOutputTokens: Math.min(4096, Math.max(512, batch.length * (normTgt === "bn" ? 200 : 110))),
                 responseMimeType: "application/json",
               },
             }),
+            signal: ctrl.signal,
           },
         );
         if (!resp.ok) {
@@ -239,32 +246,46 @@ export async function runGeminiConsentedTextTranslation(
         const data = (await resp.json()) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         };
-        content = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
-        usedModel = m;
-        if (content) {
+        const content = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        if (!content) {
+          lastErr = new Error(`GEMINI_EMPTY:${m}`);
+          continue;
+        }
+
+        const batchMap = new Map<number, string>();
+        const parsed = extractJsonArray(content);
+        if (parsed) {
+          for (const item of parsed) {
+            if (batch.some((b) => b.id === item.id) && item.translation) {
+              batchMap.set(item.id, item.translation);
+            }
+          }
+        }
+        if (batchMap.size < batch.length) {
+          const lines = parseNumberedLines(content, batch.map((b) => b.id));
+          for (const [k, v] of lines.entries()) {
+            if (!batchMap.has(k)) batchMap.set(k, v);
+          }
+        }
+
+        const validation = validateTranslatedOutput(batch, batchMap, normTgt, req.sourceLanguage);
+        if (validation.valid) {
+          for (const [k, v] of batchMap.entries()) resultMap.set(k, v);
+          usedModel = m;
           lastErr = null;
+          batchResolved = true;
           break;
         }
+        lastErr = new Error(`TARGET_LANGUAGE_MISMATCH: Gemini ${m} (${validation.reason})`);
       } catch (e) {
         lastErr = e instanceof Error ? e : new Error(String(e));
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    if (lastErr && !content) throw lastErr;
-
-    const parsed = extractJsonArray(content);
-    if (parsed) {
-      for (const item of parsed) {
-        if (batch.some((b) => b.id === item.id) && item.translation) {
-          resultMap.set(item.id, item.translation);
-        }
-      }
-    }
-    if (resultMap.size < batch.length) {
-      const lines = parseNumberedLines(content, batch.map((b) => b.id));
-      for (const [k, v] of lines.entries()) {
-        if (!resultMap.has(k)) resultMap.set(k, v);
-      }
+    if (!batchResolved) {
+      throw lastErr || new Error(`TARGET_LANGUAGE_MISMATCH: Gemini could not produce valid ${normTgt} translation.`);
     }
   }
 

@@ -197,10 +197,23 @@ export interface TranscribeChunkResponse {
   route_reason: string;
   translation_route_reason?: string;
   detected_language: string;
+  target_language: string;
+  target_locale: string;
   duration_sec: number;
   latency_ms: number;
   rate_limit_headers?: RateLimitSnapshot;
   segments: OutputSegment[];
+  diagnostics?: {
+    source_language: string;
+    target_language: string;
+    target_locale: string;
+    asr_provider: ProviderId;
+    asr_model: string;
+    translation_provider: ProviderId | "passthrough" | null;
+    translation_model: string | null;
+    status: string;
+    error_code: string | null;
+  };
   privacy_applied: {
     audio_provider: ProviderId;
     translation_provider?: ProviderId | "passthrough" | null;
@@ -250,9 +263,11 @@ export const DIALECT_NAMES: Record<string, string> = {
 
 export const TARGET_LANG_NAMES: Record<string, string> = {
   en: "English",
-  ar: "Arabic",
+  "en-us": "English",
+  ar: "Arabic (Modern Standard Arabic)",
   ur: "Urdu",
-  bn: "Bengali",
+  bn: "Bangla (বাংলা — Bangladeshi standard Bengali)",
+  "bn-bd": "Bangla (বাংলা — Bangladeshi standard Bengali)",
   fa: "Persian (Farsi)",
   tr: "Turkish",
   fr: "French",
@@ -261,6 +276,44 @@ export const TARGET_LANG_NAMES: Record<string, string> = {
   de: "German",
   hi: "Hindi",
 };
+
+export function normalizeTargetLang(raw: string | null | undefined): { code: string; locale: string } {
+  const s = (raw || "en").trim().toLowerCase();
+  if (!s || s === "en" || s === "en-us" || s === "en-gb" || s === "english") {
+    return { code: "en", locale: "en-US" };
+  }
+  if (s === "bn" || s === "bn-bd" || s === "bn-in" || s === "bangla" || s === "bengali" || s === "বাংলা") {
+    return { code: "bn", locale: "bn-BD" };
+  }
+  if (s === "none" || s === "off") {
+    return { code: "none", locale: "none" };
+  }
+  const alias: Record<string, { code: string; locale: string }> = {
+    arabic: { code: "ar", locale: "ar" },
+    ar: { code: "ar", locale: "ar" },
+    urdu: { code: "ur", locale: "ur-PK" },
+    ur: { code: "ur", locale: "ur-PK" },
+    persian: { code: "fa", locale: "fa-IR" },
+    farsi: { code: "fa", locale: "fa-IR" },
+    fa: { code: "fa", locale: "fa-IR" },
+    turkish: { code: "tr", locale: "tr-TR" },
+    tr: { code: "tr", locale: "tr-TR" },
+    hindi: { code: "hi", locale: "hi-IN" },
+    hi: { code: "hi", locale: "hi-IN" },
+    french: { code: "fr", locale: "fr-FR" },
+    fr: { code: "fr", locale: "fr-FR" },
+    spanish: { code: "es", locale: "es-ES" },
+    es: { code: "es", locale: "es-ES" },
+    indonesian: { code: "id", locale: "id-ID" },
+    id: { code: "id", locale: "id-ID" },
+    german: { code: "de", locale: "de-DE" },
+    de: { code: "de", locale: "de-DE" },
+  };
+  if (alias[s]) return alias[s];
+  const base = s.split("-")[0].slice(0, 2);
+  if (alias[base]) return alias[base];
+  return { code: base || "en", locale: base || "en-US" };
+}
 
 export const WHISPER_LANG_CODE: Record<string, string> = {
   ar: "ar",
@@ -335,6 +388,9 @@ export function normalizeLangShort(raw: string): string {
     persian: "fa",
     farsi: "fa",
     bengali: "bn",
+    bangla: "bn",
+    "bn-bd": "bn",
+    "bn-in": "bn",
     turkish: "tr",
     hindi: "hi",
     french: "fr",
@@ -429,11 +485,15 @@ export function extractJsonArray(rawText: string): Array<{ id: number; translati
         const txt =
           typeof item?.translation === "string"
             ? item.translation.trim()
-            : typeof item?.text === "string"
-              ? item.text.trim()
-              : typeof item?.en === "string"
-                ? item.en.trim()
-                : "";
+            : typeof item?.translated_text === "string"
+              ? item.translated_text.trim()
+              : typeof item?.text === "string"
+                ? item.text.trim()
+                : typeof item?.bn === "string"
+                  ? item.bn.trim()
+                  : typeof item?.en === "string"
+                    ? item.en.trim()
+                    : "";
         return { id: parsedId, translation: txt };
       })
       .filter((x) => x.translation.length > 0);
@@ -457,25 +517,167 @@ export function parseNumberedLines(rawText: string, expectedIds: number[]): Map<
   return out;
 }
 
+export interface TranslationValidationResult {
+  valid: boolean;
+  reason?: string;
+  matchedCount: number;
+  targetScriptRatio: number;
+}
+
+/**
+ * Strictly verifies that translated cues actually conform to the requested target language script
+ * so a model that silently outputs English (e.g. Llama 4 Scout on target_language="bn") or
+ * contaminates Bangla with Devanagari is rejected immediately rather than silently accepted.
+ */
+export function validateTranslatedOutput(
+  cues: Array<{ id: number; text: string }>,
+  translations: Map<number, string>,
+  targetLangRaw: string,
+  sourceLangRaw: string,
+): TranslationValidationResult {
+  const tgt = normalizeTargetLang(targetLangRaw).code;
+  const srcBase = normalizeLangShort(sourceLangRaw || "auto").slice(0, 2);
+
+  let matchedCount = 0;
+  const translatedTexts: string[] = [];
+  for (const cue of cues) {
+    const tr = (translations.get(cue.id) || "").trim();
+    if (tr.length > 0) {
+      matchedCount++;
+      translatedTexts.push(tr);
+    }
+  }
+
+  const requiredMatches = cues.length <= 3 ? cues.length : Math.ceil(cues.length * 0.75);
+  if (matchedCount < requiredMatches) {
+    return {
+      valid: false,
+      reason: `INSUFFICIENT_CUE_COVERAGE (${matchedCount}/${cues.length})`,
+      matchedCount,
+      targetScriptRatio: 0,
+    };
+  }
+
+  const joined = translatedTexts.join(" ");
+  const bengaliChars = (joined.match(/[\u0980-\u09FF]/g) || []).length;
+  // Exclude U+0964 (।) and U+0965 (॥) because Bengali uses dari/double-dari as standard punctuation
+  const devanagariChars = (joined.match(/[\u0900-\u0963\u0966-\u097F]/g) || []).length;
+  const arabicChars = (joined.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (joined.match(/[A-Za-z]/g) || []).length;
+  const totalScriptLetters = bengaliChars + devanagariChars + arabicChars + latinChars;
+
+  // If the cues contain only numbers/symbols, accept as valid
+  if (totalScriptLetters < 4) {
+    return { valid: true, matchedCount, targetScriptRatio: 1 };
+  }
+
+  if (tgt === "bn") {
+    const bnRatio = bengaliChars / totalScriptLetters;
+    if (devanagariChars >= 2 && devanagariChars >= bengaliChars * 0.15) {
+      return {
+        valid: false,
+        reason: `BANGLA_DEVANAGARI_CONTAMINATION (bn=${bengaliChars}, deva=${devanagariChars})`,
+        matchedCount,
+        targetScriptRatio: bnRatio,
+      };
+    }
+    if (bengaliChars === 0 || bnRatio < 0.45) {
+      return {
+        valid: false,
+        reason: `TARGET_LANGUAGE_MISMATCH_EXPECTED_BN (bnRatio=${bnRatio.toFixed(2)}, latin=${latinChars}, ar=${arabicChars})`,
+        matchedCount,
+        targetScriptRatio: bnRatio,
+      };
+    }
+    return { valid: true, matchedCount, targetScriptRatio: bnRatio };
+  }
+
+  if (tgt === "en") {
+    const enRatio = latinChars / totalScriptLetters;
+    if (srcBase !== "en" && enRatio < 0.5) {
+      return {
+        valid: false,
+        reason: `TARGET_LANGUAGE_MISMATCH_EXPECTED_EN (enRatio=${enRatio.toFixed(2)})`,
+        matchedCount,
+        targetScriptRatio: enRatio,
+      };
+    }
+    return { valid: true, matchedCount, targetScriptRatio: enRatio };
+  }
+
+  if (tgt === "ar" || tgt === "ur" || tgt === "fa") {
+    const arRatio = arabicChars / totalScriptLetters;
+    if (arRatio < 0.45) {
+      return {
+        valid: false,
+        reason: `TARGET_LANGUAGE_MISMATCH_EXPECTED_${tgt.toUpperCase()} (arRatio=${arRatio.toFixed(2)})`,
+        matchedCount,
+        targetScriptRatio: arRatio,
+      };
+    }
+    return { valid: true, matchedCount, targetScriptRatio: arRatio };
+  }
+
+  if (tgt === "hi") {
+    const hiRatio = devanagariChars / totalScriptLetters;
+    if (hiRatio < 0.45) {
+      return {
+        valid: false,
+        reason: `TARGET_LANGUAGE_MISMATCH_EXPECTED_HI (hiRatio=${hiRatio.toFixed(2)})`,
+        matchedCount,
+        targetScriptRatio: hiRatio,
+      };
+    }
+    return { valid: true, matchedCount, targetScriptRatio: hiRatio };
+  }
+
+  return { valid: true, matchedCount, targetScriptRatio: 1 };
+}
+
 export function buildTranslationSystemPrompt(
   sourceLangHint: string,
   targetLang: string,
   glossaryTerms: GlossaryEntry[],
 ): string {
+  const normTgt = normalizeTargetLang(targetLang);
   const srcName = DIALECT_NAMES[sourceLangHint] || DIALECT_NAMES[sourceLangHint.slice(0, 2)] || sourceLangHint;
-  const tgtName = TARGET_LANG_NAMES[targetLang] || targetLang;
+  const tgtName = TARGET_LANG_NAMES[normTgt.code] || TARGET_LANG_NAMES[targetLang] || targetLang;
   const glossaryBlock = glossaryTerms.length
-    ? `\nMandatory terminology glossary (preserve exact spellings):\n${glossaryTerms
+    ? `\nMandatory terminology glossary (preserve exact spellings in ${tgtName}):\n${glossaryTerms
         .slice(0, 25)
         .map((g) => `- "${g.source_term}" -> "${g.target_term}"`)
         .join("\n")}`
     : "";
 
+  if (normTgt.code === "bn") {
+    return (
+      `You are an expert video subtitle translator converting spoken ${srcName} into natural, readable Bangladeshi standard Bangla (বাংলা, locale bn-BD).\n` +
+      `STRICT RULES:\n` +
+      `1. EVERY SINGLE translation value MUST be written strictly in Bengali Unicode script (বাংলা লিপি). NEVER output English, NEVER output Hindi/Devanagari script, and NEVER output Romanized Banglish.\n` +
+      `2. Write natural, smooth Bangladeshi standard Bangla suitable for video subtitles — avoid awkward literal word-for-word phrasing while preserving the speaker's exact meaning and tone.\n` +
+      `3. Understand spoken dialects accurately (Arabic MSA, Egyptian, Gulf, Levantine, Maghrebi, Urdu, Persian, Hindi, English, Turkish) and translate idioms naturally into Bangla.\n` +
+      `4. Preserve proper names, dates, numbers, and any Islamic or scholarly terminology faithfully in natural Bangladeshi Bangla usage ONLY when actually spoken in the source (e.g. হিজরি, ইমাম ইবনে তাইমিয়া, কুরআন, হাদিস, সুন্নাহ, (সা.), (রহ.), (রা.)). Never replace neutral or non-Islamic greetings with religious greetings or add terms the speaker did not say.\n` +
+      `5. Do NOT invent information, drop cues, or merge/split cue IDs. Keep lines concise for subtitles.\n` +
+      `6. Return ONLY a valid JSON array matching the exact input IDs with no extra text: [{"id":0,"translation":"বাংলা অনুবাদ"}].${glossaryBlock}`
+    );
+  }
+
+  if (normTgt.code === "en") {
+    return (
+      `You are an expert subtitle translator converting spoken ${srcName} into natural, idiomatic English.\n` +
+      `Rules:\n` +
+      `1. Translate each cue accurately in context of neighboring cues, understanding spoken dialects (Egyptian, Gulf, Levantine, Maghrebi, Urdu, Bengali, Persian, Turkish, Hindi).\n` +
+      `2. Preserve proper names, Hijri dates (e.g. "661 AH"), numbers, and Islamic/scholarly terminology faithfully.\n` +
+      `3. Do NOT fabricate missing speech or drop cues. Keep translations concise and subtitle-ready.\n` +
+      `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}`
+    );
+  }
+
   return (
     `You are an expert subtitle translator converting spoken ${srcName} into natural, idiomatic ${tgtName}.\n` +
     `Rules:\n` +
-    `1. Translate each cue accurately in context of neighboring cues, understanding spoken dialects (Egyptian, Gulf, Levantine, Maghrebi, Urdu, Bengali, Persian, Turkish).\n` +
-    `2. Preserve proper names, Hijri dates (e.g. "661 AH"), numbers, and Islamic/scholarly terminology faithfully.\n` +
+    `1. EVERY translation value MUST be written in ${tgtName} in its native script — NEVER fall back to English unless ${tgtName} is English.\n` +
+    `2. Translate each cue accurately in context of neighboring cues, preserving proper names, dates, numbers, and Islamic/scholarly terminology faithfully.\n` +
     `3. Do NOT fabricate missing speech or drop cues. Keep translations concise and subtitle-ready.\n` +
     `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}`
   );

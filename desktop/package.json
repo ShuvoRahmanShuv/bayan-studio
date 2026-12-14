@@ -1,7 +1,7 @@
 {
   "name": "bayan-studio-desktop",
-  "version": "8.0.0",
-  "description": "Bayan Studio v8.0 — Editorial Cinema Multilingual Video Captioning, Translation & Local MP4 Export Studio",
+  "version": "8.1.0",
+  "description": "Bayan Studio v8.1 — Bangla (বাংলা) Translation, Independent Caption Background & Local MP4 Export Studio",
   "author": "Shuvo Rahman (Bayan Studio)",
   "license": "MIT",
   "main": "main.cjs",

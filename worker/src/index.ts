@@ -79,6 +79,7 @@ import {
   type TranscribeChunkResponse,
   WHISPER_LANG_CODE,
   nextUtcMidnightIso,
+  normalizeTargetLang,
   secondsUntilUtcMidnight,
   sha256Short,
   splitLongSegmentsByWords,
@@ -134,8 +135,25 @@ function corsHeaders(origin: string | null): Record<string, string> {
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "7.0.0",
+    "X-Bayan-Api-Version": "8.1.0",
   };
+}
+
+function logSafeTranslationDiag(meta: {
+  event: "transcribe_chunk" | "translate_segments";
+  source_language: string;
+  target_language: string;
+  target_locale: string;
+  asr_provider?: string | null;
+  asr_model?: string | null;
+  translation_provider?: string | null;
+  translation_model?: string | null;
+  status: "completed" | "failed";
+  error_code?: string | null;
+  latency_ms: number;
+}): void {
+  // Strictly non-PII diagnostic metadata only: never log transcripts, audio bytes, or API keys.
+  console.log(JSON.stringify(meta));
 }
 
 function jsonResponse(
@@ -885,7 +903,7 @@ export default {
           mimeType = audioField.type || mimeType;
           audioBytes = new Uint8Array(await audioField.arrayBuffer());
           sourceLang = String(form.get("source_language") || "auto").trim().toLowerCase();
-          targetLang = String(form.get("target_language") || "en").trim().toLowerCase();
+          targetLang = normalizeTargetLang(String(form.get("target_language") || "en")).code;
           offsetSec = Math.max(0, Number(form.get("offset_sec") || "0") || 0);
           declaredDurationSec = Math.max(0, Number(form.get("duration_sec") || "0") || 0);
           if (form.get("chunk_index") !== null) chunkIndex = Math.max(0, Number(form.get("chunk_index")) || 0);
@@ -943,7 +961,7 @@ export default {
           audioBytes = new Uint8Array(await request.arrayBuffer());
           mimeType = ctype || "audio/wav";
           sourceLang = (url.searchParams.get("source_language") || "auto").toLowerCase();
-          targetLang = (url.searchParams.get("target_language") || "en").toLowerCase();
+          targetLang = normalizeTargetLang(url.searchParams.get("target_language") || "en").code;
           offsetSec = Math.max(0, Number(url.searchParams.get("offset_sec") || "0") || 0);
           declaredDurationSec = Math.max(0, Number(url.searchParams.get("duration_sec") || "0") || 0);
         }
@@ -993,9 +1011,17 @@ export default {
         );
       }
 
-      // Cross-isolate D1 + memory idempotency check (keyed by routing selection too so provider switches never reuse stale results)
+      const normalizedTarget = normalizeTargetLang(targetLang);
+      targetLang = normalizedTarget.code;
+      const targetLocale = normalizedTarget.locale;
+      // Groq /audio/translations ONLY outputs English — NEVER allow direct speech-to-English when target is Bangla or any non-English language.
+      if (targetLang !== "en") {
+        groqDirectTranslate = false;
+      }
+
+      // Cross-isolate D1 + memory idempotency check (versioned v81 & keyed by targetLang + routing selection so stale EN caches are never reused for BN)
       const routeKey = `${preferredAsrProvider || "auto"}:${groqModelOverride || "default"}:${preferredMtProvider || "auto"}:${preferredMtModel || "default"}:${allowFallback ? "fb1" : "fb0"}`;
-      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}:${routeKey}` : "";
+      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:v81:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}:${routeKey}` : "";
       if (idemKey) {
         const cached = await getIdempotentChunk(env, idemKey);
         if (cached) {
@@ -1169,36 +1195,55 @@ export default {
           const msg = mtErr instanceof Error ? mtErr.message : String(mtErr);
           const isConsent = /CONSENT_REQUIRED/i.test(msg);
           const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
+          const isMismatch = /TARGET_LANGUAGE_MISMATCH/i.test(msg);
           const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
           const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
+          const errCode = isConsent
+            ? "CONSENT_REQUIRED"
+            : isPaidBlocked
+              ? "PAID_MODEL_BLOCKED"
+              : isMismatch
+                ? "TARGET_LANGUAGE_UNSUPPORTED"
+                : isAuth && userSuppliedByok
+                  ? "BYOK_AUTH_FAILED"
+                  : isQuota
+                    ? "QUOTA_EXHAUSTED"
+                    : "TRANSLATION_PROVIDER_UNAVAILABLE";
+          logSafeTranslationDiag({
+            event: "transcribe_chunk",
+            source_language: effectiveSource,
+            target_language: targetLang,
+            target_locale: targetLocale,
+            asr_provider: asr.provider,
+            asr_model: asr.model,
+            translation_provider: preferredMtProvider || "auto",
+            translation_model: preferredMtModel || null,
+            status: "failed",
+            error_code: errCode,
+            latency_ms: Date.now() - reqStart,
+          });
           return jsonResponse(
             {
-              code: isConsent
-                ? "CONSENT_REQUIRED"
-                : isPaidBlocked
-                  ? "PAID_MODEL_BLOCKED"
-                  : isAuth && userSuppliedByok
-                    ? "BYOK_AUTH_FAILED"
-                    : isQuota
-                      ? "QUOTA_EXHAUSTED"
-                      : "TRANSLATION_PROVIDER_UNAVAILABLE",
+              code: errCode,
               user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
               diagnostic_code: msg.split(":")[0].slice(0, 48),
               message: isConsent
                 ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
                 : isPaidBlocked
                   ? "Only verified free models are allowed under Bayan Studio's $0 policy."
-                  : isAuth && userSuppliedByok
-                    ? "Your personal API key was rejected by the translation provider (401/403)."
-                    : isQuota
-                      ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free translation capacity reached. Resets at 00:00 UTC."
-                      : !allowFallback && preferredMtProvider && preferredMtProvider !== "auto"
-                        ? `Selected translation provider (${preferredMtProvider}) could not complete translation (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
-                        : "Translation provider temporarily unavailable. Please retry.",
+                  : isMismatch
+                    ? `Selected translation provider could not produce valid ${targetLang === "bn" ? "Bangla (বাংলা)" : targetLang.toUpperCase()} subtitles without falling back to another language. Enable Automatic Failover or choose Groq / Gemini.`
+                    : isAuth && userSuppliedByok
+                      ? "Your personal API key was rejected by the translation provider (401/403)."
+                      : isQuota
+                        ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free translation capacity reached. Resets at 00:00 UTC."
+                        : !allowFallback && preferredMtProvider && preferredMtProvider !== "auto"
+                          ? `Selected translation provider (${preferredMtProvider}) could not complete translation (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
+                          : "Translation provider temporarily unavailable. Please retry.",
               resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
               retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
             },
-            isConsent ? 403 : isPaidBlocked ? 400 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
+            isConsent ? 403 : isPaidBlocked ? 400 : isMismatch ? 422 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
             origin,
           );
         }
@@ -1293,6 +1338,20 @@ export default {
         mtProvider === "cloudflare_workers_ai" ||
         mtProvider === "groq_speech_api";
 
+      logSafeTranslationDiag({
+        event: "transcribe_chunk",
+        source_language: effectiveSource,
+        target_language: targetLang,
+        target_locale: targetLocale,
+        asr_provider: asr.provider,
+        asr_model: asr.model,
+        translation_provider: mtProvider,
+        translation_model: mtModelUsed,
+        status: "completed",
+        error_code: null,
+        latency_ms: totalLatencyMs,
+      });
+
       const updatedQ = await getDailyQuotaState(env);
       const responseBody: TranscribeChunkResponse = {
         job_id: finalJobId,
@@ -1308,10 +1367,23 @@ export default {
         route_reason: routedAsr.routeReason,
         translation_route_reason: mtRouteReason,
         detected_language: asr.detectedLanguage,
+        target_language: targetLang,
+        target_locale: targetLocale,
         duration_sec: Number(actualDur.toFixed(2)),
         latency_ms: totalLatencyMs,
         rate_limit_headers: asr.rateLimitHeaders,
         segments: outputSegments,
+        diagnostics: {
+          source_language: effectiveSource,
+          target_language: targetLang,
+          target_locale: targetLocale,
+          asr_provider: asr.provider,
+          asr_model: asr.model,
+          translation_provider: mtProvider,
+          translation_model: mtModelUsed,
+          status: "completed",
+          error_code: null,
+        },
         privacy_applied: {
           audio_provider: asr.provider,
           translation_provider: mtProvider,
@@ -1368,13 +1440,17 @@ export default {
         return jsonResponse({ code: "EMPTY_SEGMENTS", message: "No segments provided." }, 400, origin);
       }
 
+      const mtReqStart = Date.now();
+      const srcNorm = (body.source_language || "ar").trim().toLowerCase();
+      const normTgt = normalizeTargetLang(body.target_language || "en");
+
       try {
         const routedMt = await routeTextTranslation(
           env,
           {
             cues: segs,
-            sourceLanguage: (body.source_language || "ar").toLowerCase(),
-            targetLanguage: (body.target_language || "en").toLowerCase(),
+            sourceLanguage: srcNorm,
+            targetLanguage: normTgt.code,
             glossary: Array.isArray(body.glossary) ? body.glossary : [],
             allowGeminiFreeTierConsent:
               body.allow_gemini_free_tier_consent === true ||
@@ -1399,14 +1475,37 @@ export default {
             false,
           );
         }
+        logSafeTranslationDiag({
+          event: "translate_segments",
+          source_language: srcNorm,
+          target_language: normTgt.code,
+          target_locale: normTgt.locale,
+          translation_provider: routedMt.result.provider,
+          translation_model: routedMt.result.modelUsed,
+          status: "completed",
+          error_code: null,
+          latency_ms: Date.now() - mtReqStart,
+        });
         return jsonResponse(
           {
             status: "completed",
             provider: routedMt.result.provider,
             translation_model: routedMt.result.modelUsed,
+            source_language: srcNorm,
+            target_language: normTgt.code,
+            target_locale: normTgt.locale,
             fallback_used: routedMt.result.fallbackUsed,
             byok_used: Boolean(routedMt.result.byokUsed),
             route_reason: routedMt.routeReason,
+            diagnostics: {
+              source_language: srcNorm,
+              target_language: normTgt.code,
+              target_locale: normTgt.locale,
+              translation_provider: routedMt.result.provider,
+              translation_model: routedMt.result.modelUsed,
+              status: "completed",
+              error_code: null,
+            },
             translations: segs.map((s) => ({
               id: s.id,
               translated_text: routedMt.result.translations.get(s.id) || s.text,
@@ -1419,33 +1518,50 @@ export default {
         const msg = err instanceof Error ? err.message : String(err);
         const isConsent = /CONSENT_REQUIRED/i.test(msg);
         const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
+        const isMismatch = /TARGET_LANGUAGE_MISMATCH/i.test(msg);
         const isQuota = /QUOTA_EXHAUSTED|429/i.test(msg);
         const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
+        const errCode = isConsent
+          ? "CONSENT_REQUIRED"
+          : isPaidBlocked
+            ? "PAID_MODEL_BLOCKED"
+            : isMismatch
+              ? "TARGET_LANGUAGE_UNSUPPORTED"
+              : isAuth && hasAnyByok(byok)
+                ? "BYOK_AUTH_FAILED"
+                : isQuota
+                  ? "QUOTA_EXHAUSTED"
+                  : "PROVIDER_UNAVAILABLE";
+        logSafeTranslationDiag({
+          event: "translate_segments",
+          source_language: srcNorm,
+          target_language: normTgt.code,
+          target_locale: normTgt.locale,
+          translation_provider: body.preferred_provider || "auto",
+          translation_model: body.translation_model || null,
+          status: "failed",
+          error_code: errCode,
+          latency_ms: Date.now() - mtReqStart,
+        });
         return jsonResponse(
           {
-            code: isConsent
-              ? "CONSENT_REQUIRED"
-              : isPaidBlocked
-                ? "PAID_MODEL_BLOCKED"
-                : isAuth && hasAnyByok(byok)
-                  ? "BYOK_AUTH_FAILED"
-                  : isQuota
-                    ? "QUOTA_EXHAUSTED"
-                    : "PROVIDER_UNAVAILABLE",
+            code: errCode,
             user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
             diagnostic_code: msg.split(":")[0].slice(0, 48),
             message: isConsent
               ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
               : isPaidBlocked
                 ? "Only verified free models are permitted under Bayan Studio's $0 policy."
-                : isAuth && hasAnyByok(byok)
-                  ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
-                  : isQuota
-                    ? "Daily free translation capacity reached. Resets at 00:00 UTC."
-                    : "Translation provider temporarily unavailable. Please retry.",
+                : isMismatch
+                  ? `Selected translation provider could not produce valid ${normTgt.code === "bn" ? "Bangla (বাংলা)" : normTgt.code.toUpperCase()} subtitles. Enable Automatic Failover or choose Groq / Gemini.`
+                  : isAuth && hasAnyByok(byok)
+                    ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
+                    : isQuota
+                      ? "Daily free translation capacity reached. Resets at 00:00 UTC."
+                      : "Translation provider temporarily unavailable. Please retry.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
           },
-          isConsent ? 403 : isPaidBlocked ? 400 : isAuth && hasAnyByok(byok) ? 401 : isQuota ? 429 : 503,
+          isConsent ? 403 : isPaidBlocked ? 400 : isMismatch ? 422 : isAuth && hasAnyByok(byok) ? 401 : isQuota ? 429 : 503,
           origin,
         );
       }

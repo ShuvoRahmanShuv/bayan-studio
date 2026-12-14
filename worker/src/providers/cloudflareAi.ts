@@ -18,8 +18,10 @@ import {
   buildTranslationSystemPrompt,
   extractJsonArray,
   normalizeLangShort,
+  normalizeTargetLang,
   parseNumberedLines,
   uint8ToBase64,
+  validateTranslatedOutput,
 } from "./types";
 
 let cfCooldownUntilMs = 0;
@@ -47,6 +49,8 @@ export function getCloudflareHealth(env: Env, dailyNeuronsUsed: number, dailyBud
       ],
       text_translation: [
         env.PRIMARY_MT_MODEL || "@cf/meta/llama-4-scout-17b-16e-instruct",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/mistralai/mistral-small-3.1-24b-instruct",
         env.FALLBACK_MT_MODEL || "@cf/meta/m2m100-1.2b",
       ],
     },
@@ -185,7 +189,8 @@ export async function runCloudflareAsr(env: Env, req: AsrRequest): Promise<AsrRe
 export async function runCloudflareTranslation(env: Env, req: TextTranslateRequest): Promise<TextTranslateResult> {
   const t0 = Date.now();
   const resultMap = new Map<number, string>();
-  if (!req.cues.length || req.targetLanguage === "none") {
+  const normTgt = normalizeTargetLang(req.targetLanguage).code;
+  if (!req.cues.length || normTgt === "none") {
     for (const c of req.cues) resultMap.set(c.id, c.text);
     return {
       provider: "passthrough",
@@ -198,83 +203,124 @@ export async function runCloudflareTranslation(env: Env, req: TextTranslateReque
   }
 
   const primaryModel = env.PRIMARY_MT_MODEL || "@cf/meta/llama-4-scout-17b-16e-instruct";
+  const multilingualPrimary = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const multilingualSecondary = "@cf/mistralai/mistral-small-3.1-24b-instruct";
   const fallbackModel = env.FALLBACK_MT_MODEL || "@cf/meta/m2m100-1.2b";
-  const batchSize = 16;
-  let usedModel = primaryModel;
+  // Empirically verified on live Cloudflare Workers AI:
+  // - Llama 4 Scout does NOT support Bengali (returns English).
+  // - M2M100-1.2b severely hallucinates on Arabic -> Bangla.
+  // - Llama 3.3 70B FP8 Fast & Mistral Small 3.1 24B produce clean, accurate Bangladeshi Bangla.
+  const nonScoutTarget = normTgt === "bn" || normTgt === "ur" || normTgt === "fa" || normTgt === "tr";
+  const llmCandidates: string[] =
+    req.preferredMtModel === fallbackModel
+      ? []
+      : req.preferredMtModel && req.preferredMtModel.startsWith("@cf/")
+        ? nonScoutTarget && req.preferredMtModel === primaryModel
+          ? [multilingualPrimary, multilingualSecondary]
+          : [
+              req.preferredMtModel,
+              ...[multilingualPrimary, multilingualSecondary].filter((m) => m !== req.preferredMtModel),
+            ]
+        : nonScoutTarget
+          ? [multilingualPrimary, multilingualSecondary]
+          : [primaryModel, multilingualPrimary];
+
+  const batchSize = 14;
+  let usedModel = llmCandidates[0] || fallbackModel;
   let fallbackUsed = false;
   let estNeurons = 0;
 
   for (let startIdx = 0; startIdx < req.cues.length; startIdx += batchSize) {
     const batch = req.cues.slice(startIdx, startIdx + batchSize);
-    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, req.targetLanguage, req.glossary);
+    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
     let batchOk = false;
 
-    try {
-      const llmResp = (await env.AI.run(primaryModel, {
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPayload },
-        ],
-        temperature: 0.1,
-        max_tokens: Math.min(2048, Math.max(256, batch.length * 90)),
-      })) as {
-        response?: unknown;
-        choices?: Array<{ message?: { content?: unknown } }>;
-      };
+    for (const candidateModel of llmCandidates) {
+      try {
+        const llmResp = (await env.AI.run(candidateModel, {
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPayload },
+          ],
+          temperature: 0.1,
+          max_tokens: Math.min(3072, Math.max(384, batch.length * (normTgt === "bn" ? 180 : 100))),
+        })) as {
+          response?: unknown;
+          choices?: Array<{ message?: { content?: unknown } }>;
+        };
 
-      const rawField = llmResp?.response ?? llmResp?.choices?.[0]?.message?.content ?? "";
-      const content = typeof rawField === "string" ? rawField.trim() : JSON.stringify(rawField);
-      estNeurons += Math.max(2, Math.ceil((userPayload.length + content.length) / 140));
+        const rawField = llmResp?.response ?? llmResp?.choices?.[0]?.message?.content ?? "";
+        const content = typeof rawField === "string" ? rawField.trim() : JSON.stringify(rawField);
+        estNeurons += Math.max(2, Math.ceil((userPayload.length + content.length) / 140));
 
-      const parsed = extractJsonArray(content);
-      if (parsed && parsed.length > 0) {
-        let matched = 0;
-        for (const item of parsed) {
-          if (batch.some((b) => b.id === item.id) && item.translation) {
-            resultMap.set(item.id, item.translation);
-            matched++;
+        const batchMap = new Map<number, string>();
+        const parsed = extractJsonArray(content);
+        if (parsed && parsed.length > 0) {
+          for (const item of parsed) {
+            if (batch.some((b) => b.id === item.id) && item.translation) {
+              batchMap.set(item.id, item.translation);
+            }
           }
         }
-        if (matched >= Math.ceil(batch.length * 0.7)) {
-          batchOk = true;
+        if (batchMap.size < batch.length) {
+          const lineMap = parseNumberedLines(content, batch.map((b) => b.id));
+          for (const [k, v] of lineMap.entries()) {
+            if (!batchMap.has(k)) batchMap.set(k, v);
+          }
         }
-      }
-      if (!batchOk) {
-        const lineMap = parseNumberedLines(content, batch.map((b) => b.id));
-        if (lineMap.size >= Math.ceil(batch.length * 0.7)) {
-          for (const [k, v] of lineMap.entries()) resultMap.set(k, v);
-          batchOk = true;
-        } else if (batch.length === 1 && content.length > 0 && !content.startsWith("{") && !content.startsWith("[")) {
-          resultMap.set(batch[0].id, content.replace(/^["']|["']$/g, ""));
-          batchOk = true;
+        if (batchMap.size === 0 && batch.length === 1 && content.length > 0 && !content.startsWith("{") && !content.startsWith("[")) {
+          batchMap.set(batch[0].id, content.replace(/^["']|["']$/g, ""));
         }
+
+        const validation = validateTranslatedOutput(batch, batchMap, normTgt, req.sourceLanguage);
+        if (validation.valid) {
+          for (const [k, v] of batchMap.entries()) resultMap.set(k, v);
+          usedModel = candidateModel;
+          if (candidateModel !== primaryModel && !nonScoutTarget) fallbackUsed = true;
+          batchOk = true;
+          break;
+        }
+      } catch {
+        /* try next candidate or M2M100 */
       }
-    } catch {
-      batchOk = false;
     }
 
-    // Fallback to @cf/meta/m2m100-1.2b for any cues missing from batch
+    // Fallback to @cf/meta/m2m100-1.2b for missing cues ONLY for non-Bangla targets
+    // (empirically M2M100-1.2b hallucinates on Arabic->Bangla, so Bangla fails cleanly for router failover instead).
     const missing = batch.filter((b) => !resultMap.has(b.id));
     if (!batchOk || missing.length > 0) {
-      if (!batchOk) {
-        usedModel = fallbackModel;
-        fallbackUsed = true;
+      if (normTgt === "bn" && req.preferredMtModel !== fallbackModel) {
+        throw new Error(
+          `TARGET_LANGUAGE_MISMATCH: Cloudflare Workers AI multilingual LLMs could not produce valid Bangla (বাংলা) output.`,
+        );
       }
-      const m2mSrc = req.sourceLanguage.slice(0, 2);
+      const m2mSrc = normalizeLangShort(req.sourceLanguage).slice(0, 2);
+      const m2mMap = new Map<number, string>();
       for (const cue of missing) {
         try {
           const mtResp = (await env.AI.run(fallbackModel, {
             text: cue.text,
-            source_lang: m2mSrc === "auto" ? "ar" : m2mSrc,
-            target_lang: req.targetLanguage.slice(0, 2),
+            source_lang: m2mSrc === "au" || m2mSrc === "auto" ? "ar" : m2mSrc,
+            target_lang: normTgt,
           })) as { translated_text?: string };
           const tr = (mtResp?.translated_text || "").trim();
-          resultMap.set(cue.id, tr || cue.text);
+          if (tr) m2mMap.set(cue.id, tr);
           estNeurons += 1;
         } catch {
-          resultMap.set(cue.id, cue.text);
+          /* tracked by validation below */
         }
+      }
+      const m2mCheck = validateTranslatedOutput(missing, m2mMap, normTgt, req.sourceLanguage);
+      if (!m2mCheck.valid) {
+        throw new Error(
+          `TARGET_LANGUAGE_MISMATCH: Cloudflare Workers AI could not produce valid ${normTgt} translation (${m2mCheck.reason}).`,
+        );
+      }
+      for (const [k, v] of m2mMap.entries()) resultMap.set(k, v);
+      if (!batchOk) {
+        usedModel = fallbackModel;
+        fallbackUsed = true;
       }
     }
   }

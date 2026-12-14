@@ -1,4 +1,5 @@
 import type { CaptionStyle, JobDetail, SegmentItem, WordTiming } from "./types";
+import { normalizeCaptionStyle, resolveEffectiveCaptionBg } from "./engine/stylePresets";
 
 function hexToRgba(hex: string, opacityPct: number): string {
   const clean = (hex || "#000000").replace("#", "").trim();
@@ -28,7 +29,8 @@ function projectWordsClient(startSec: number, endSec: number, text: string): Wor
 
 function buildTextStrokeShadow(style: CaptionStyle): string {
   const parts: string[] = [];
-  if (style.bg_opacity === 0 && style.outline_width > 0) {
+  // Keep text outline/stroke and drop shadow strictly independent of Caption Background toggle/opacity
+  if (style.outline_width > 0) {
     const w = Math.max(1, Math.round(style.outline_width * 0.65));
     const c = style.outline_color || "#000000";
     parts.push(
@@ -47,11 +49,18 @@ function buildTextStrokeShadow(style: CaptionStyle): string {
   return parts.join(", ") || "none";
 }
 
-function fontStackFor(family: string, isRtl: boolean): string {
+function fontStackFor(family: string, isRtl: boolean, sampleText: string): string {
+  const hasBengali = /[\u0980-\u09FF]/.test(sampleText);
+  if (hasBengali) {
+    if (family === "Noto Sans Bengali") {
+      return `"Noto Sans Bengali", "Nirmala UI", "Hind Siliguri", system-ui, sans-serif`;
+    }
+    return `"${family}", "Noto Sans Bengali", "Nirmala UI", "Hind Siliguri", system-ui, sans-serif`;
+  }
   if (isRtl) {
     return `"Noto Naskh Arabic", "${family}", Tahoma, "Segoe UI", sans-serif`;
   }
-  return `"${family}", "IBM Plex Sans", "Noto Sans Bengali", system-ui, sans-serif`;
+  return `"${family}", "Instrument Sans", "Noto Sans Bengali", system-ui, sans-serif`;
 }
 
 /**
@@ -72,65 +81,84 @@ export function renderLiveCaptionOverlay(
   overlayEl.replaceChildren();
   if (!active) return null;
 
+  const normStyle = normalizeCaptionStyle(style);
+  const bg = resolveEffectiveCaptionBg(normStyle, active);
+
   const stageH = Math.max(220, stageEl.clientHeight || 360);
   const scale = stageH / 720;
-  const primaryPx = Math.max(13, Math.round(style.font_size * scale));
+  const primaryPx = Math.max(13, Math.round(normStyle.font_size * scale));
   const secondaryPx = Math.max(11, Math.round(primaryPx * 0.86));
 
-  // Position vertically according to position_y_pct
-  overlayEl.style.maxWidth = `${style.max_width_pct}%`;
+  // Position vertically according to alignment + position_y_pct (matching Canvas MP4 & Android Media3)
+  overlayEl.style.maxWidth = `${normStyle.max_width_pct}%`;
   overlayEl.style.top = "";
   overlayEl.style.bottom = "";
-  overlayEl.style.transform = "";
-  if (style.alignment === "top") {
-    overlayEl.style.top = `${style.position_y_pct}%`;
+  overlayEl.style.transform = "translateX(-50%)";
+  if (normStyle.alignment === "top") {
+    overlayEl.style.top = `${Math.max(2, Math.min(92, normStyle.position_y_pct))}%`;
+  } else if (normStyle.alignment === "middle") {
+    overlayEl.style.top = `${Math.max(8, Math.min(92, normStyle.position_y_pct))}%`;
+    overlayEl.style.transform = "translate(-50%, -50%)";
   } else {
-    overlayEl.style.bottom = `${Math.max(3, 100 - style.position_y_pct)}%`;
+    overlayEl.style.bottom = `${Math.max(2, 100 - normStyle.position_y_pct)}%`;
   }
 
   const origText = active.original_text.trim();
   const transText = active.english_text.trim();
-  const primaryText = style.caption_mode === "original" ? origText : (transText || origText);
-  const primaryIsRtl = style.caption_mode === "original" ? job.is_rtl : (transText ? job.target_is_rtl : job.is_rtl);
+  const primaryText = normStyle.caption_mode === "original" ? origText : (transText || origText);
+  const primaryIsRtl = normStyle.caption_mode === "original" ? job.is_rtl : (transText ? job.target_is_rtl : job.is_rtl);
 
-  const boxBg = style.bg_opacity > 0 ? hexToRgba(style.bg_color, style.bg_opacity) : "transparent";
-  const boxPad = style.bg_opacity > 0 ? `${Math.max(4, Math.round(primaryPx * 0.22))}px ${Math.max(8, Math.round(primaryPx * 0.45))}px` : "0";
-  const textShadow = buildTextStrokeShadow(style);
+  const showBg = bg.bg_enabled && bg.bg_opacity > 0;
+  const boxBg = showBg ? hexToRgba(bg.bg_color, bg.bg_opacity) : "transparent";
+  const padY = showBg ? Math.max(2, Math.round(bg.bg_padding_y * scale)) : 0;
+  const padX = showBg ? Math.max(4, Math.round(bg.bg_padding_x * scale)) : 0;
+  const boxPad = showBg ? `${padY}px ${padX}px` : "0";
+  const boxRadius = showBg ? `${Math.max(0, Math.round(bg.bg_border_radius * scale))}px` : "0";
+  const textShadow = buildTextStrokeShadow(normStyle);
 
   // In bilingual mode, secondary (original source) sits cleanly ABOVE primary (translation)
-  if (style.caption_mode === "bilingual" && origText && origText !== transText) {
+  if (normStyle.caption_mode === "bilingual" && origText && origText !== transText) {
     const secLine = document.createElement("div");
     secLine.className = "overlay-caption-line overlay-secondary";
     secLine.dir = job.is_rtl ? "rtl" : "ltr";
-    secLine.style.fontFamily = fontStackFor(style.font_family, job.is_rtl);
+    secLine.lang = (job.detected_language || job.source_language || "ar").split("-")[0];
+    secLine.style.fontFamily = fontStackFor(normStyle.font_family, job.is_rtl, origText);
     secLine.style.fontSize = `${secondaryPx}px`;
-    secLine.style.fontWeight = style.font_weight === "bold" ? "600" : "400";
-    secLine.style.color = style.secondary_color;
+    secLine.style.fontWeight = normStyle.font_weight === "bold" ? "600" : "400";
+    secLine.style.color = normStyle.secondary_color;
     secLine.style.background = boxBg;
     secLine.style.padding = boxPad;
-    secLine.style.lineHeight = String(style.line_spacing);
+    secLine.style.borderRadius = boxRadius;
+    secLine.style.lineHeight = String(normStyle.line_spacing);
     secLine.style.textShadow = textShadow;
+    secLine.dataset.bgEnabled = String(showBg);
     secLine.textContent = origText;
     overlayEl.appendChild(secLine);
   }
 
   if (primaryText) {
     const primLine = document.createElement("div");
-    primLine.className = `overlay-caption-line overlay-primary anim-${style.animation}`;
+    primLine.className = `overlay-caption-line overlay-primary anim-${normStyle.animation}`;
     primLine.dir = primaryIsRtl ? "rtl" : "ltr";
-    primLine.style.fontFamily = fontStackFor(style.font_family, primaryIsRtl);
+    primLine.lang =
+      normStyle.caption_mode === "original"
+        ? (job.detected_language || job.source_language || "ar").split("-")[0]
+        : (job.target_language || "en").split("-")[0];
+    primLine.style.fontFamily = fontStackFor(normStyle.font_family, primaryIsRtl, primaryText);
     primLine.style.fontSize = `${primaryPx}px`;
-    primLine.style.fontWeight = style.font_weight === "bold" ? "700" : "400";
-    primLine.style.color = style.text_color;
+    primLine.style.fontWeight = normStyle.font_weight === "bold" ? "700" : "400";
+    primLine.style.color = normStyle.text_color;
     primLine.style.background = boxBg;
     primLine.style.padding = boxPad;
-    primLine.style.lineHeight = String(style.line_spacing);
+    primLine.style.borderRadius = boxRadius;
+    primLine.style.lineHeight = String(normStyle.line_spacing);
     primLine.style.textShadow = textShadow;
+    primLine.dataset.bgEnabled = String(showBg);
 
-    const wantHighlight = style.active_word_highlight || style.animation === "karaoke";
+    const wantHighlight = normStyle.active_word_highlight || normStyle.animation === "karaoke";
     if (wantHighlight) {
       const timings =
-        style.caption_mode === "original" && active.words && active.words.length > 0
+        normStyle.caption_mode === "original" && active.words && active.words.length > 0
           ? active.words
           : projectWordsClient(active.start_sec, active.end_sec, primaryText);
 
@@ -141,8 +169,8 @@ export function renderLiveCaptionOverlay(
         const isSpokenNow = currentTime >= wt.start && currentTime <= wt.end + 0.06;
         if (isSpokenNow) {
           span.className = "overlay-word-active";
-          span.style.color = style.highlight_color;
-          if (style.animation === "karaoke") {
+          span.style.color = normStyle.highlight_color;
+          if (normStyle.animation === "karaoke") {
             span.style.display = "inline-block";
             span.style.transform = "scale(1.07)";
           }

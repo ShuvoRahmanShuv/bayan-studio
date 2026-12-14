@@ -1,4 +1,5 @@
 import type {
+  CaptionBackgroundStyle,
   CaptionStyle,
   ExportRecord,
   GlossaryEntry,
@@ -73,6 +74,7 @@ import {
   BUILTIN_STYLE_PRESETS,
   getPresetStyle,
   isRtlLang,
+  normalizeCaptionStyle,
   SOURCE_LANGUAGES,
   TARGET_LANGUAGES,
 } from "./stylePresets";
@@ -529,6 +531,7 @@ export async function browserFetchJob(jobId: string): Promise<JobDetail> {
 
   return {
     ...job,
+    style: normalizeCaptionStyle(job.style),
     media_url: mediaUrl,
     segments,
     exports: exportsList,
@@ -861,7 +864,8 @@ export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSu
   const aiMode = await getAiExecutionMode();
   const useCloud = aiMode === "cloud_ai" || Boolean(nativeMedia);
   const routingPrefs = getCloudAiRoutingPrefs();
-  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog());
+  const targetLangCode = (payload.targetLanguage || "en").trim().toLowerCase().split("-")[0];
+  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog(), targetLangCode);
 
   const now = nowIso();
   const job: StoredJob = {
@@ -921,10 +925,108 @@ export async function browserCreateJob(payload: CreateJobPayload): Promise<JobSu
 export async function browserSaveJobStyle(jobId: string, style: CaptionStyle): Promise<CaptionStyle> {
   const job = await idbGetJob(jobId);
   if (!job) throw new Error("Project not found");
-  job.style = { ...style };
+  job.style = normalizeCaptionStyle({ ...style });
   job.updated_at = nowIso();
   await idbSaveJob(job);
   return job.style;
+}
+
+export async function browserApplyBgToAllSegments(
+  jobId: string,
+  bg: CaptionBackgroundStyle,
+): Promise<{ style: CaptionStyle; segments: SegmentItem[] }> {
+  const job = await idbGetJob(jobId);
+  if (!job) throw new Error("Project not found");
+  job.style = normalizeCaptionStyle({
+    ...job.style,
+    bg_enabled: bg.bg_enabled,
+    bg_color: bg.bg_color,
+    bg_opacity: bg.bg_opacity,
+    bg_padding_x: bg.bg_padding_x,
+    bg_padding_y: bg.bg_padding_y,
+    bg_border_radius: bg.bg_border_radius,
+  });
+  job.updated_at = nowIso();
+  await idbSaveJob(job);
+
+  const segs = await idbGetSegments(jobId);
+  for (const seg of segs) {
+    if (seg.bg_override) {
+      seg.bg_override = null;
+      await idbPutSegment(seg);
+    }
+  }
+  return { style: job.style, segments: await idbGetSegments(jobId) };
+}
+
+export async function browserRetranslateProjectTarget(
+  jobId: string,
+  newTargetLanguage: string,
+): Promise<{ job: StoredJob; segments: SegmentItem[]; provider: string; model: string }> {
+  const job = await idbGetJob(jobId);
+  if (!job) throw new Error("Project not found");
+  const segs = await idbGetSegments(jobId);
+  const normTarget = (newTargetLanguage || "en").trim().toLowerCase().split("-")[0];
+  const srcLang = job.detected_language || job.source_language || "ar";
+
+  if (!segs.length) {
+    job.target_language = normTarget;
+    job.target_is_rtl = isRtlLang(normTarget);
+    job.updated_at = nowIso();
+    await idbSaveJob(job);
+    return { job, segments: segs, provider: "passthrough", model: "passthrough" };
+  }
+
+  const customGlossary = await idbEnsureGlossarySeeded();
+  const res = await retranslateSegmentsCloud({
+    sourceLanguage: srcLang,
+    targetLanguage: normTarget,
+    segments: segs.map((s) => ({ id: s.id, text: s.original_text })),
+    glossary: customGlossary,
+  });
+
+  const updatedSegs: SegmentItem[] = [];
+  for (const seg of segs) {
+    const rawTr = res.translations.get(seg.id) || seg.original_text;
+    const polished = applyScholarlyGlossary(seg.original_text, rawTr, srcLang, normTarget, customGlossary);
+    const updated: SegmentItem = {
+      ...seg,
+      english_text: polished,
+      cps: computeCps(polished || seg.original_text, seg.start_sec, seg.end_sec),
+      // Strictly preserve original timestamps, ordering, word timings, and per-caption background overrides!
+      words: (seg.words || []).map((w) => ({ ...w })),
+      bg_override: seg.bg_override ? { ...seg.bg_override } : null,
+    };
+    await idbPutSegment(updated);
+    updatedSegs.push(updated);
+  }
+
+  job.target_language = normTarget;
+  job.target_is_rtl = isRtlLang(normTarget);
+  job.translation_provider = res.provider || job.translation_provider;
+  job.translation_model = res.translationModel || job.translation_model;
+  job.translation_route_reason = res.routeReason || null;
+  job.updated_at = nowIso();
+  await idbSaveJob(job);
+
+  void syncProjectToAccountCloud({
+    projectId: job.id,
+    title: job.filename,
+    sourceLanguage: srcLang,
+    targetLanguage: normTarget,
+    durationSec: job.duration_sec || 0,
+    asrProvider: job.asr_provider,
+    translationProvider: job.translation_provider,
+    style: job.style,
+    segments: updatedSegs,
+  });
+
+  return {
+    job,
+    segments: updatedSegs,
+    provider: res.provider,
+    model: res.translationModel,
+  };
 }
 
 export async function browserUpdateSegment(
@@ -936,11 +1038,17 @@ export async function browserUpdateSegment(
     speaker?: string | null;
     start_sec?: number;
     end_sec?: number;
+    bg_override?: CaptionBackgroundStyle | null;
   },
 ): Promise<SegmentItem> {
   const segs = await idbGetSegments(jobId);
   const seg = segs.find((s) => s.id === segmentId);
   if (!seg) throw new Error("Caption segment not found");
+  const textOrTimingChanged =
+    body.original_text !== undefined ||
+    body.english_text !== undefined ||
+    body.start_sec !== undefined ||
+    body.end_sec !== undefined;
   const updated: SegmentItem = {
     ...seg,
     original_text: body.original_text !== undefined ? body.original_text : seg.original_text,
@@ -948,9 +1056,10 @@ export async function browserUpdateSegment(
     speaker: body.speaker !== undefined ? body.speaker : seg.speaker,
     start_sec: body.start_sec !== undefined ? Math.max(0, body.start_sec) : seg.start_sec,
     end_sec: body.end_sec !== undefined ? Math.max((body.start_sec ?? seg.start_sec) + 0.2, body.end_sec) : seg.end_sec,
-    edited: true,
-    uncertain: false,
-    uncertainty_reason: null,
+    bg_override: body.bg_override !== undefined ? body.bg_override : (seg.bg_override ?? null),
+    edited: textOrTimingChanged ? true : seg.edited,
+    uncertain: textOrTimingChanged ? false : seg.uncertain,
+    uncertainty_reason: textOrTimingChanged ? null : seg.uncertainty_reason,
   };
     updated.cps = computeCps(updated.english_text || updated.original_text, updated.start_sec, updated.end_sec);
     updated.words = preserveOrRescaleWordTimings(
@@ -1249,7 +1358,7 @@ export async function browserRetryJob(
   const aiMode = await getAiExecutionMode();
   const useCloud = aiMode === "cloud_ai" || Boolean(job.native_uri);
   const routingPrefs = getCloudAiRoutingPrefs();
-  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog());
+  const plannedRoute = describeEffectiveCloudRouting(routingPrefs, getCachedCloudProvidersCatalog(), job.target_language);
   job.status = "queued";
   job.progress = 1;
   job.error_message = null;
@@ -1554,7 +1663,14 @@ export async function browserDownloadSubtitleTrack(
   const job = await idbGetJob(jobId);
   const segs = await idbGetSegments(jobId);
   if (!job) throw new Error("Project not found");
-  const content = buildSubtitleFileContent(segs, format, track, job.style, job.detected_language || job.source_language);
+  const content = buildSubtitleFileContent(
+    segs,
+    format,
+    track,
+    job.style,
+    job.detected_language || job.source_language,
+    job.target_language,
+  );
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const base = job.filename.replace(/\.[^.]+$/, "");

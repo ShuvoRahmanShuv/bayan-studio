@@ -593,6 +593,7 @@ class JobOrchestrator:
                 translated_lines = await translator.translate_segments(
                     stitched_original,
                     source_language=detected_lang or source_language,
+                    target_language=target_language,
                     cancel_check=cancel_check,
                 )
 
