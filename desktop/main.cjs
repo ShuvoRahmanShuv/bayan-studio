@@ -16,6 +16,10 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
   ".wasm": "application/wasm",
   ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".webp": "image/webp",
+  ".jpg": "image/jpeg",
+  ".woff2": "font/woff2",
 };
 
 let mainWindow = null;

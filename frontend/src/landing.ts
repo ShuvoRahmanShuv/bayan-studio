@@ -1,6 +1,17 @@
 import "./landing.css";
 import { trackProductEvent } from "./engine/accountClient";
 import { initPwaSupport } from "./pwa";
+import {
+  initAgenticPipeline,
+  initClickMomentum,
+  initEditorialReveals,
+  initHeroParticleSignal,
+  initHyperspaceLaunch,
+  initLiquidCursorReveal,
+  initProductFlip3D,
+  initSpatialFlythrough3D,
+  triggerGrainDissolve,
+} from "./signature-motion";
 import { initThemeToggle } from "./theme";
 
 // Privacy-safe first-party funnel ping (event name only; zero PII)
@@ -35,7 +46,7 @@ const REEL_DEMOS: ReelDemoSpec[] = [
   {
     id: "demo1-arabic-doc",
     aspect: "landscape",
-    langBadge: "ARABIC MSA → ENGLISH",
+    langBadge: "Arabic MSA → English",
     presetBadge: "Documentary Serif",
     useCase: "Historical Documentary · 16:9 Landscape",
     title: "Arabic Historical Lecture → Documentary English",
@@ -52,7 +63,7 @@ const REEL_DEMOS: ReelDemoSpec[] = [
   {
     id: "demo2-bilingual-rtl",
     aspect: "portrait",
-    langBadge: "ARABIC + ENGLISH BILINGUAL",
+    langBadge: "Arabic + English bilingual",
     presetBadge: "Bilingual RTL Study",
     useCase: "Islamic & Educational Lecture · 9:16 Vertical",
     title: "Stacked Bilingual Arabic RTL + English Subtitles",
@@ -69,7 +80,7 @@ const REEL_DEMOS: ReelDemoSpec[] = [
   {
     id: "demo3-tiktok-karaoke",
     aspect: "portrait",
-    langBadge: "ACTIVE-WORD KARAOKE",
+    langBadge: "Active-word karaoke",
     presetBadge: "TikTok Karaoke Pop",
     useCase: "Creator Shorts & Reels · 9:16 Vertical",
     title: "Word-Synchronized Karaoke Active Highlight",
@@ -86,7 +97,7 @@ const REEL_DEMOS: ReelDemoSpec[] = [
   {
     id: "demo4-bengali-podcast",
     aspect: "landscape",
-    langBadge: "BENGALI → ENGLISH",
+    langBadge: "Bengali → English",
     presetBadge: "YouTube Clean",
     useCase: "Multilingual Podcast & Explainer · 16:9 Landscape",
     title: "Bengali Podcast Speech → Natural English Subtitles",
@@ -103,7 +114,7 @@ const REEL_DEMOS: ReelDemoSpec[] = [
   {
     id: "demo5-urdu-short",
     aspect: "portrait",
-    langBadge: "URDU → ENGLISH",
+    langBadge: "Urdu → English",
     presetBadge: "Instagram Reels Pill",
     useCase: "Social Media Educational Short · 9:16 Vertical",
     title: "Urdu Educational Clip → Styled English Reels",
@@ -399,7 +410,7 @@ function initLanding(): void {
   const syncHeroToggleLabel = () => {
     if (!heroToggleBtn || !heroVideo) return;
     const isPaused = heroVideo.paused;
-    heroToggleBtn.textContent = isPaused ? "Play Background" : "Pause Background";
+    heroToggleBtn.textContent = isPaused ? "Play video" : "Pause video";
     heroToggleBtn.setAttribute("aria-pressed", String(isPaused));
   };
 
@@ -623,6 +634,9 @@ function initLanding(): void {
     if (featuredTrans) featuredTrans.textContent = spec.sampleTrans;
     if (featuredStage) {
       featuredStage.classList.toggle("is-portrait", spec.aspect === "portrait");
+      if (opts.userInitiated) {
+        triggerGrainDissolve(featuredStage);
+      }
     }
 
     if (featuredVideo) {
@@ -1018,6 +1032,46 @@ function initLanding(): void {
       });
     });
   }
+
+  // V8.0 Coordinated Signature Motion Engine
+  const particleCtrl = initHeroParticleSignal(
+    document.getElementById("hero-signal-canvas") as HTMLCanvasElement | null,
+  );
+  const particleButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-particle-mode]"));
+  particleButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.particleMode || "0");
+      particleCtrl.setMode(idx);
+      particleButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+    });
+  });
+
+  const liquidStage = document.getElementById("hero-liquid-stage");
+  initLiquidCursorReveal(liquidStage);
+  const lensToggleBtn = document.getElementById("hero-lens-toggle") as HTMLButtonElement | null;
+  if (lensToggleBtn && liquidStage) {
+    lensToggleBtn.addEventListener("click", () => {
+      const pinned = liquidStage.dataset.lensPinned === "true";
+      const next = !pinned;
+      liquidStage.dataset.lensPinned = String(next);
+      lensToggleBtn.setAttribute("aria-pressed", String(next));
+      lensToggleBtn.textContent = next ? "Show subtitles" : "Raw signal lens";
+    });
+  }
+
+  initProductFlip3D(
+    document.getElementById("hero-flip-card"),
+    document.querySelectorAll<HTMLButtonElement>("[data-flip-stage]"),
+  );
+  initAgenticPipeline(document.getElementById("agentic-pipeline"));
+  initEditorialReveals();
+  initSpatialFlythrough3D();
+  initClickMomentum();
+  initHyperspaceLaunch();
 
   // Subtle IntersectionObserver scroll-reveal
   const revealEls = Array.from(document.querySelectorAll<HTMLElement>(".reveal-up"));
