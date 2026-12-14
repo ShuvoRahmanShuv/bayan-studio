@@ -14,7 +14,7 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v6.2.0`;
+const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.0.0`;
 const LASTMOD = "2026-12-14";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
