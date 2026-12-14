@@ -15,95 +15,95 @@ const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
 const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v6.2.0`;
-const LASTMOD = "2026-12-11";
+const LASTMOD = "2026-12-14";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
   color-scheme: light dark;
-  --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Instrument Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
-  --font-rtl: "Noto Naskh Arabic", "Tahoma", "Segoe UI", serif;
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  --font-rtl: "IBM Plex Sans Arabic", "Noto Naskh Arabic", "Tahoma", sans-serif;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --max-w: 1160px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --max-w: 1180px;
 
-  /* Light defaults ("Archival Studio Paper") — WCAG AA verified via contrast.mjs */
-  --bg: #faf9f6;
-  --surface: #ffffff;
-  --surface-2: #f3f1ec;
-  --border: rgba(17, 20, 26, 0.1);
-  --border-strong: rgba(17, 20, 26, 0.18);
-  --text: #11141a;
-  --muted: #495264;
-  --muted-2: #556072;
-  --accent: #8a610d;
-  --accent-soft: rgba(138, 97, 13, 0.1);
-  --cta-bg: #11141a;
-  --cta-fg: #faf9f6;
-  --cta-hover: #242934;
-  --emerald: #137953;
-  --emerald-soft: rgba(19, 121, 83, 0.1);
-  --amber: #9a5b06;
-  --amber-soft: rgba(154, 91, 6, 0.1);
-  --danger: #b91c1c;
-  --footer-bg: #f3f1ec;
-  --shadow-sm: 0 2px 6px rgba(17, 20, 26, 0.06);
-  --shadow-md: 0 10px 28px rgba(17, 20, 26, 0.08);
+  /* V8.0 Light Ramp ("Warm Archival Linen") — WCAG AA verified >= 4.91:1 */
+  --bg: #f7f4ee;
+  --surface: #fdfbf7;
+  --surface-2: #efe9df;
+  --border: rgba(31, 27, 22, 0.09);
+  --border-strong: rgba(31, 27, 22, 0.17);
+  --text: #1f1b16;
+  --muted: #564e44;
+  --muted-2: #635a4f;
+  --accent: #b5381a;
+  --accent-soft: rgba(181, 56, 26, 0.09);
+  --cta-bg: #1f1b16;
+  --cta-fg: #fdfbf7;
+  --cta-hover: #312b23;
+  --emerald: #157a49;
+  --emerald-soft: rgba(21, 122, 73, 0.09);
+  --amber: #925505;
+  --amber-soft: rgba(146, 85, 5, 0.09);
+  --danger: #b82424;
+  --footer-bg: #efe9df;
+  --shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
+  --shadow-md: 0 8px 24px rgba(31, 27, 22, 0.07);
 }
 :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
 :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #080a0f;
-    --surface: #10131b;
-    --surface-2: #161b26;
-    --border: rgba(245, 246, 248, 0.085);
-    --border-strong: rgba(245, 246, 248, 0.165);
-    --text: #f5f6f8;
-    --muted: #b4bdce;
-    --muted-2: #8590a6;
-    --accent: #e3be62;
-    --accent-soft: rgba(227, 190, 98, 0.13);
-    --cta-bg: #e3be62;
-    --cta-fg: #090b10;
-    --cta-hover: #efcf7c;
-    --emerald: #34d399;
-    --emerald-soft: rgba(52, 211, 153, 0.12);
-    --amber: #fbbf24;
-    --amber-soft: rgba(251, 191, 36, 0.13);
-    --danger: #f87171;
-    --footer-bg: #05070b;
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+    --bg: #161513;
+    --surface: #1c1a18;
+    --surface-2: #262421;
+    --border: rgba(239, 233, 222, 0.08);
+    --border-strong: rgba(239, 233, 222, 0.16);
+    --text: #efe9de;
+    --muted: #b5aea2;
+    --muted-2: #948d82;
+    --accent: #ec6a45;
+    --accent-soft: rgba(236, 106, 69, 0.12);
+    --cta-bg: #efe9de;
+    --cta-fg: #161513;
+    --cta-hover: #fbf8f2;
+    --emerald: #4cc38a;
+    --emerald-soft: rgba(76, 195, 138, 0.11);
+    --amber: #e5a93c;
+    --amber-soft: rgba(229, 169, 60, 0.11);
+    --danger: #ef6b6b;
+    --footer-bg: #12110f;
+    --shadow-sm: none;
     --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #080a0f;
-  --surface: #10131b;
-  --surface-2: #161b26;
-  --border: rgba(245, 246, 248, 0.085);
-  --border-strong: rgba(245, 246, 248, 0.165);
-  --text: #f5f6f8;
-  --muted: #b4bdce;
-  --muted-2: #8590a6;
-  --accent: #e3be62;
-  --accent-soft: rgba(227, 190, 98, 0.13);
-  --cta-bg: #e3be62;
-  --cta-fg: #090b10;
-  --cta-hover: #efcf7c;
-  --emerald: #34d399;
-  --emerald-soft: rgba(52, 211, 153, 0.12);
-  --amber: #fbbf24;
-  --amber-soft: rgba(251, 191, 36, 0.13);
-  --danger: #f87171;
-  --footer-bg: #05070b;
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --bg: #161513;
+  --surface: #1c1a18;
+  --surface-2: #262421;
+  --border: rgba(239, 233, 222, 0.08);
+  --border-strong: rgba(239, 233, 222, 0.16);
+  --text: #efe9de;
+  --muted: #b5aea2;
+  --muted-2: #948d82;
+  --accent: #ec6a45;
+  --accent-soft: rgba(236, 106, 69, 0.12);
+  --cta-bg: #efe9de;
+  --cta-fg: #161513;
+  --cta-hover: #fbf8f2;
+  --emerald: #4cc38a;
+  --emerald-soft: rgba(76, 195, 138, 0.11);
+  --amber: #e5a93c;
+  --amber-soft: rgba(229, 169, 60, 0.11);
+  --danger: #ef6b6b;
+  --footer-bg: #12110f;
+  --shadow-sm: none;
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -149,41 +149,40 @@ a:hover { text-decoration: underline; }
   :root:not([data-theme="dark"]) .brand-icon-light { display: block; }
 }
 
-/* Unified Floating Pill Navbar (matches Homepage) */
+/* Unified Flush 56px Editorial Header (matches V8.0 Homepage) */
 .site-header {
   position: sticky; top: 0; z-index: 40;
-  padding: 12px 16px 0;
-  background: linear-gradient(180deg, var(--bg) 68%, transparent);
+  height: 56px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
 }
 .header-pill {
-  max-width: var(--max-w); margin: 0 auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 8px 10px 8px 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: var(--shadow-md);
+  max-width: var(--max-w); height: 100%; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 0 20px;
 }
 .brand {
   display: inline-flex; align-items: center; gap: 10px;
   color: var(--text); text-decoration: none; flex-shrink: 0;
 }
 .brand:hover { text-decoration: none; }
-.brand-icon { width: 30px; height: 30px; border-radius: 7px; }
-.brand-wordmark { display: flex; flex-direction: column; line-height: 1; gap: 2px; }
-.brand-wordmark strong { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.025em; }
+.brand-icon { width: 24px; height: 24px; border-radius: 5px; }
+.brand-wordmark { display: inline-flex; align-items: baseline; gap: 6px; line-height: 1; }
+.brand-wordmark strong { font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
 .brand-wordmark em {
   font-style: normal; font-family: var(--font-mono);
-  font-size: 0.56rem; font-weight: 600; letter-spacing: 0.22em; color: var(--accent);
+  font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted-2);
 }
 .nav-links {
-  display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; gap: 6px;
   list-style: none; margin: 0; padding: 0;
 }
 .nav-links a {
   display: inline-flex; align-items: center;
-  padding: 7px 12px; border-radius: var(--radius-pill);
-  font-size: 0.86rem; font-weight: 500; color: var(--muted);
+  padding: 6px 10px; border-radius: var(--radius-sm);
+  font-size: 14px; font-weight: 400; color: var(--muted);
   transition: color 140ms var(--ease-out), background 140ms var(--ease-out);
 }
 .nav-links a:hover, .nav-links a[aria-current="page"] {
@@ -192,7 +191,7 @@ a:hover { text-decoration: underline; }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; border-radius: var(--radius-pill);
+  width: 36px; height: 36px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
@@ -200,13 +199,13 @@ a:hover { text-decoration: underline; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 10px 18px; border-radius: var(--radius-pill); font-weight: 600; font-size: 0.88rem;
+  height: 38px; padding: 0 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: 14px;
   border: 1px solid transparent; cursor: pointer; white-space: nowrap;
   transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .btn:hover { text-decoration: none; }
 .btn:active { transform: scale(0.97); }
-.btn-sm { padding: 8px 15px; font-size: 0.82rem; }
+.btn-sm { height: 34px; padding: 0 14px; font-size: 13px; }
 .btn-primary, a.btn-primary, a.btn-primary:hover {
   background: var(--cta-bg); color: var(--cta-fg); font-weight: 600;
 }
@@ -245,10 +244,9 @@ a:hover { text-decoration: underline; }
 
 .hero { padding: 20px 0 32px; border-bottom: 1px solid var(--border); }
 .eyebrow {
-  display: inline-block; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
-  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  padding: 4px 10px; border-radius: var(--radius-pill); margin-bottom: 12px;
+  display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 12px; font-weight: 400;
+  letter-spacing: 0; text-transform: none; color: var(--accent);
+  padding: 0; margin-bottom: 10px;
 }
 h1 {
   font-family: var(--font-display); font-weight: 400;
@@ -282,16 +280,17 @@ h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; l
   padding: 20px; box-shadow: var(--shadow-sm);
 }
 .card.highlight {
-  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
-  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 42%);
+  border-color: var(--border-strong);
+  box-shadow: inset 0 2px 0 var(--accent);
+  background: var(--surface);
 }
-.card h3 { margin: 0 0 6px; font-size: 1.06rem; color: var(--text); }
-.card p, .card li { color: var(--muted); font-size: 0.9rem; }
+.card h3 { margin: 0 0 6px; font-size: 16px; font-weight: 500; color: var(--text); }
+.card p, .card li { color: var(--muted); font-size: 14px; }
 .card ul { padding-left: 18px; margin: 8px 0 0; display: grid; gap: 5px; }
 
 .badge {
   display: inline-block; align-self: flex-start; font-family: var(--font-mono);
-  font-size: 0.66rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+  font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0;
   padding: 3px 8px; border-radius: var(--radius-xs); margin-bottom: 10px;
 }
 .badge-live { background: var(--emerald-soft); color: var(--emerald); }
@@ -379,8 +378,8 @@ code {
 }
 .footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 24px; }
 .footer-col h4 {
-  margin: 0 0 10px; font-family: var(--font-mono); font-size: 0.74rem;
-  text-transform: uppercase; letter-spacing: 0.07em; color: var(--text);
+  margin: 0 0 10px; font-family: var(--font-sans); font-size: 13px; font-weight: 500;
+  text-transform: none; letter-spacing: 0; color: var(--muted-2);
 }
 .footer-col ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; font-size: 0.86rem; }
 .footer-col a { color: var(--muted); }
@@ -399,7 +398,8 @@ code {
   .mobile-menu-btn { display: inline-flex; }
 }
 @media (max-width: 640px) {
-  .site-header { padding: 8px 12px 0; }
+  .site-header { padding: 0; }
+  .header-pill { padding: 0 16px; }
   .pricing-grid-4 { grid-template-columns: 1fr; }
   .hero { padding: 14px 0 22px; }
   .section { padding: 26px 0; }
@@ -513,8 +513,8 @@ function renderPage(page) {
   <title>${esc(page.title)}</title>
   <meta name="description" content="${esc(page.description)}" />
   <meta name="robots" content="${robotsMeta}" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF9F6" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080A0F" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4EE" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513" />
   ${page.noindex ? "" : `<link rel="canonical" href="${esc(canonical)}" />`}
   <meta property="og:type" content="${page.schemaType === "Article" ? "article" : "website"}" />
   <meta property="og:site_name" content="Bayan Studio" />
@@ -541,8 +541,8 @@ function renderPage(page) {
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="/seo.css?v=72" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/seo.css?v=80" />
   ${page.noindex ? "" : buildJsonLd(page)}
 </head>
 <body>
@@ -552,7 +552,7 @@ function renderPage(page) {
       <a class="brand" href="/">
         <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="30" height="30" class="brand-icon brand-icon-dark" />
         <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="30" height="30" class="brand-icon brand-icon-light" />
-        <span class="brand-wordmark"><strong>Bayan</strong><em>STUDIO</em></span>
+        <span class="brand-wordmark"><strong>Bayan Studio</strong></span>
       </a>
       <ul class="nav-links">
         <li><a href="/#features">Features</a></li>
@@ -568,7 +568,7 @@ function renderPage(page) {
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
           </svg>
         </button>
-        <a class="btn btn-primary btn-sm" href="/studio/">Launch Studio</a>
+        <a class="btn btn-primary btn-sm" href="/studio/">Open Studio</a>
         <button type="button" id="seo-menu-open" class="icon-btn mobile-menu-btn" aria-label="Open menu">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
@@ -584,7 +584,7 @@ function renderPage(page) {
         <span class="brand">
           <img src="/brand/bayan-icon-dark.svg" alt="" width="28" height="28" class="brand-icon brand-icon-dark" />
           <img src="/brand/bayan-icon-light.svg" alt="" width="28" height="28" class="brand-icon brand-icon-light" />
-          <span class="brand-wordmark"><strong>Bayan</strong><em>STUDIO</em></span>
+          <span class="brand-wordmark"><strong>Bayan Studio</strong></span>
         </span>
         <button type="button" id="seo-menu-close" class="icon-btn" aria-label="Close menu">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -690,7 +690,7 @@ function renderPage(page) {
         </div>
       </div>
       <div class="footer-bottom">
-        <span>Bayan Studio — Multi-AI Video Captioning &amp; Translation Studio (V7).</span>
+        <span>Bayan Studio v8.0 — Multilingual Video Caption &amp; Translation Studio.</span>
         <span>Video decoding and MP4 rendering stay local; Cloud AI processes compact audio chunks under disclosed provider terms.</span>
       </div>
     </div>
@@ -1099,8 +1099,8 @@ const PAGES = [
         </div>
 
         <div class="pricing-grid-4" id="pricing-grid">
-          <div class="card">
-            <span class="badge badge-live">Live Now</span>
+          <div class="card highlight">
+            <span class="badge badge-live">Live now</span>
             <h3>Free &amp; Guest</h3>
             <div class="price">$0 <span>/ no card required</span></div>
             <p>15 Cloud AI chunks/day without an account, or <strong>30 min/month</strong> with an optional Free Account.</p>
@@ -1111,11 +1111,11 @@ const PAGES = [
               <li>Unlimited local MP4 / SRT / VTT / ASS export</li>
               <li>Bring Your Own Key (BYOK) supported</li>
             </ul>
-            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Start Free in Studio</a></div>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Open free Studio</a></div>
           </div>
 
-          <div class="card highlight">
-            <span class="badge badge-planned">Planned · Pre-Launch</span>
+          <div class="card">
+            <span class="badge badge-planned">Planned · Pre-launch</span>
             <h3>Creator</h3>
             <div class="price" data-p-mo="$9" data-p-yr="$7">$9 <span data-t-mo="/ month" data-t-yr="/ mo · billed $84/yr">/ month</span></div>
             <p>Dedicated Cloud AI allowance for regular YouTube, Reels, Shorts, and educational creators.</p>

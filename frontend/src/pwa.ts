@@ -49,7 +49,7 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
     ) {
       const hadController = Boolean(navigator.serviceWorker.controller);
       const bootTs = Date.now();
-      const swReloadKey = "bayan_sw_upgraded_v7_3";
+      const swReloadKey = "bayan_sw_upgraded_v8_0";
 
       navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!hadController) return;

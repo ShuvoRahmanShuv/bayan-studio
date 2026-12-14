@@ -105,12 +105,36 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "motionmaxxing": {
+      "commit": "8c8ec0f2a6f6c9a0da15cd24f7b1298ab298368c",
+      "computedHash": "7b72654564c77dc2c0faee415835589529bc38aa6ae0d9e1100a51fed2c26d3e",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "Tejashmakwana/motionmaxxing",
+      "sourceType": "github"
+    },
+    "reanimate": {
+      "commit": "3f7a55a2986a84ca2173e86ee9127eefe31d046d",
+      "computedHash": "5c7f0f2362037d5a45ae799c54ae427631d797c2b8ce0c32cdfde111883b3e1c",
+      "installMode": "copy",
+      "skillPath": "skills/reanimate/SKILL.md",
+      "source": "NiazMorshed2007/reanimate",
+      "sourceType": "github"
+    },
     "review-animations": {
       "commit": "8191efe18fc813cc77854c0b7dc10960d18130fa",
       "computedHash": "a628de532893f251b83885136bff0655b3bf649952f0efb9aa2c95dd8bf26f15",
       "installMode": "copy",
       "skillPath": "skills/review-animations/SKILL.md",
       "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "unslop": {
+      "commit": "896748a3220f50b16070b065941d9abba9e9b4f3",
+      "computedHash": "304629915f4c8a94e67a467c3b4d2bfe25d092de900a08441aacf0737b7db604",
+      "installMode": "copy",
+      "skillPath": "skills/unslop/SKILL.md",
+      "source": "heydamir/unslop",
       "sourceType": "github"
     }
   },

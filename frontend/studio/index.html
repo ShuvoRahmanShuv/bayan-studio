@@ -10,8 +10,8 @@
       content="AI video captioning and multilingual subtitle translation — original video files and MP4 rendering stay local on your device, lightweight Zero-Data-Retention Cloud AI handles audio on phones, and optional offline Local AI runs on desktop."
     />
     <meta property="og:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF9F6" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080A0F" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4EE" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -35,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -63,7 +63,7 @@
           <span>Bayan Studio</span>
         </div>
         <div class="mobile-bar-actions">
-          <div id="mobile-engine-badge" class="engine-dot-badge" title="AI engine status">CLOUD AI</div>
+          <div id="mobile-engine-badge" class="engine-dot-badge" title="AI engine status">Cloud AI</div>
           <button
             type="button"
             id="mobile-theme-toggle"
@@ -88,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v7.2 Multi-AI Studio</span>
+              <span class="brand-subtitle">v8.0 Studio</span>
             </div>
           </a>
           <button
@@ -105,39 +105,39 @@
         </div>
 
         <button type="button" id="sidebar-new-video-btn" class="btn btn-primary sidebar-cta">
-          + New Video Project
+          New project
         </button>
 
         <nav class="sidebar-nav" aria-label="Studio views">
           <span class="sidebar-section-label">Workspace</span>
           <button type="button" class="nav-tab active" data-view="home">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span>Projects &amp; New Video</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Projects &amp; intake</span>
           </button>
           <button type="button" class="nav-tab" data-view="editor" id="nav-editor-tab">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-            <span>Caption Editor</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            <span>Timeline editor</span>
           </button>
           <button type="button" class="nav-tab" data-view="exports">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span>Exports</span>
             <span id="nav-exports-count" class="sidebar-count">0</span>
           </button>
 
-          <span class="sidebar-section-label" style="margin-top: 0.65rem">Configuration</span>
+          <span class="sidebar-section-label" style="margin-top: 16px">Library &amp; engines</span>
           <button type="button" class="nav-tab" data-view="models">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
-            <span>AI Models</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+            <span>AI models</span>
             <span id="models-ready-count" class="sidebar-count">0</span>
           </button>
           <button type="button" class="nav-tab" data-view="settings">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-            <span>Glossary &amp; Settings</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>Glossary &amp; settings</span>
           </button>
         </nav>
 
         <div class="sidebar-recent">
-          <span class="sidebar-section-label">Recent Projects</span>
+          <span class="sidebar-section-label">Recent projects</span>
           <div id="sidebar-recent-list" class="sidebar-recent-list"></div>
         </div>
 
@@ -160,7 +160,7 @@
             </div>
           </div>
 
-          <div id="health-pill" class="status-pill" aria-live="polite">Checking engine…</div>
+          <div id="health-pill" class="status-pill" aria-live="polite">Cloud AI ready</div>
 
           <div class="sidebar-controls-row">
             <button
@@ -170,7 +170,7 @@
               aria-pressed="false"
               title="Lock Strict Offline Mode (zero network calls, cached models only)"
             >
-              LOCAL · AUTO-CACHE
+              Cloud AI · Auto
             </button>
             <button
               type="button"
@@ -211,15 +211,17 @@
         <section id="view-home" class="view-section">
           <div class="studio-hero-card">
             <div class="studio-hero-head">
-              <div>
-                <p class="studio-kicker">Bayan Studio · New Project</p>
-                <h1 class="studio-page-title">Create a subtitled video</h1>
+              <div class="studio-head-title-wrap">
+                <h1 class="studio-page-title">
+                  <span class="cue-tick" aria-hidden="true"></span>
+                  New project
+                </h1>
                 <p class="studio-page-desc">
-                  Original video and burned-in MP4 rendering stay local on your device. Compact audio routes to your chosen AI.
+                  Video and MP4 rendering stay local. Compact mono audio routes to your selected AI engine.
                 </p>
               </div>
               <div class="studio-status-chips">
-                <span id="compute-accel-pill" class="accel-pill">Cloud AI Ready</span>
+                <span id="compute-accel-pill" class="accel-pill">Cloud AI ready</span>
               </div>
             </div>
 
@@ -241,14 +243,13 @@
                     accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,video/*,audio/*"
                   />
                   <div class="dropzone-icon" aria-hidden="true">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                   </div>
                   <p class="dropzone-primary" id="dropzone-filename">
-                    Drop your video here (MP4, MOV, MKV, WebM), or click to browse
+                    Drop video or audio here, or browse local files
                   </p>
                   <p class="dropzone-hint" id="dropzone-hint">
-                    Original video stays local on your device (never uploaded) · Cloud AI sends only compact
-                    audio chunks (&le;60 s) to your selected provider (Cloudflare ZDR / Groq no-training; Gemini opt-in)
+                    MP4, MOV, MKV, WebM, WAV, MP3, M4A · Source footage never leaves your device
                   </p>
                 </div>
 
@@ -258,136 +259,133 @@
                 </div>
 
                 <details class="mic-disclosure">
-                  <summary>Or record voice locally with your microphone</summary>
+                  <summary>Record voice locally with microphone</summary>
                   <div class="recorder-inline">
-                    <button type="button" id="record-btn" class="btn btn-secondary btn-sm">Start Recording</button>
+                    <button type="button" id="record-btn" class="btn btn-secondary btn-sm">Start recording</button>
                     <span id="record-timer" class="mono-badge">00:00</span>
                     <meter id="record-meter" class="level-meter" min="0" max="1" value="0" aria-label="Mic level"></meter>
-                    <span id="record-status" class="recorder-hint">Local MediaRecorder capture</span>
+                    <span id="record-status" class="recorder-hint">Local capture</span>
                   </div>
                 </details>
               </div>
 
               <div class="config-column">
-                <div class="options-2col">
-                  <div class="field">
-                    <label for="source-language">Spoken Language / Dialect</label>
-                    <select id="source-language" class="select-input" name="source_language">
-                      <option value="auto">Auto-detect spoken language</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="target-language">Translate Subtitles Into</label>
-                    <select id="target-language" class="select-input" name="target_language">
-                      <option value="en">English (en)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="options-2col">
-                  <div class="field">
-                    <label for="initial-caption-mode">Caption Track Mode</label>
-                    <select id="initial-caption-mode" class="select-input">
-                      <option value="translated" selected>Translated Only</option>
-                      <option value="bilingual">Bilingual (Original + EN)</option>
-                      <option value="original">Original Language Only</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="initial-preset">Caption Style Preset</label>
-                    <select id="initial-preset" class="select-input">
-                      <option value="bilingual_rtl">Bilingual RTL (Default)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <!-- V6.3 Compact Multi-AI Provider Selector (Cloud AI mode) -->
-                <div id="ai-engine-selector-card" class="ai-engine-card" hidden>
-                  <div class="ai-engine-card-head">
-                    <div class="ai-engine-title-wrap">
-                      <span class="ai-engine-label">AI Engine</span>
-                      <span id="ai-engine-route-summary" class="ai-engine-route-summary">Auto (Recommended)</span>
+                <div class="command-select-strip">
+                  <div class="options-2col">
+                    <div class="field">
+                      <label for="source-language">Spoken language</label>
+                      <select id="source-language" class="select-input" name="source_language">
+                        <option value="auto">Auto-detect spoken language</option>
+                      </select>
                     </div>
-                    <button
-                      type="button"
-                      id="open-provider-modal-btn"
-                      class="btn btn-ghost btn-xs"
-                      aria-haspopup="dialog"
-                    >
-                      Compare &amp; Configure
-                    </button>
+                    <div class="field">
+                      <label for="target-language">Translate into</label>
+                      <select id="target-language" class="select-input" name="target_language">
+                        <option value="en">English (en)</option>
+                      </select>
+                    </div>
                   </div>
 
-                  <div id="ai-engine-quick-pills" class="ai-engine-pills" role="radiogroup" aria-label="Select AI Provider">
-                    <button type="button" class="ai-pill active" data-provider-preset="auto" role="radio" aria-checked="true">
-                      <span class="status-dot active" aria-hidden="true"></span>
-                      <span>Auto</span>
-                      <em class="ai-pill-tag">Rec</em>
-                    </button>
-                    <button type="button" class="ai-pill" data-provider-preset="groq" role="radio" aria-checked="false">
-                      <span class="status-dot available" data-dot-provider="groq_speech_api" aria-hidden="true"></span>
-                      <span>Groq AI</span>
-                    </button>
-                    <button type="button" class="ai-pill" data-provider-preset="cloudflare" role="radio" aria-checked="false">
-                      <span class="status-dot available" data-dot-provider="cloudflare_workers_ai" aria-hidden="true"></span>
-                      <span>Cloudflare AI</span>
-                    </button>
-                    <button type="button" class="ai-pill" data-provider-preset="gemini" role="radio" aria-checked="false">
-                      <span class="status-dot optin" data-dot-provider="google_gemini_free_consented" aria-hidden="true"></span>
-                      <span>Gemini</span>
-                    </button>
-                    <button type="button" class="ai-pill" data-provider-preset="openrouter" role="radio" aria-checked="false">
-                      <span class="status-dot optin" data-dot-provider="openrouter_free_text" aria-hidden="true"></span>
-                      <span>OpenRouter</span>
-                    </button>
-                    <button type="button" class="ai-pill" data-provider-preset="azure" role="radio" aria-checked="false" hidden>
-                      <span class="status-dot muted" data-dot-provider="azure_speech_f0" aria-hidden="true"></span>
-                      <span>Azure F0</span>
-                    </button>
+                  <div class="options-2col">
+                    <div class="field">
+                      <label for="initial-caption-mode">Caption tracks</label>
+                      <select id="initial-caption-mode" class="select-input">
+                        <option value="translated" selected>Translated only</option>
+                        <option value="bilingual">Bilingual (Original + EN)</option>
+                        <option value="original">Original only</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="initial-preset">Style preset</label>
+                      <select id="initial-preset" class="select-input">
+                        <option value="bilingual_rtl">Bilingual RTL (Default)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="command-action-strip">
+                  <!-- V8 Compact Multi-AI Provider Selector -->
+                  <div id="ai-engine-selector-card" class="ai-engine-card" hidden>
+                    <div class="ai-engine-card-head">
+                      <div class="ai-engine-title-wrap">
+                        <span class="ai-engine-label">AI engine</span>
+                        <span id="ai-engine-route-summary" class="ai-engine-route-summary">Auto (Recommended)</span>
+                      </div>
+                      <button
+                        type="button"
+                        id="open-provider-modal-btn"
+                        class="btn btn-ghost btn-xs"
+                        aria-haspopup="dialog"
+                      >
+                        Configure
+                      </button>
+                    </div>
+
+                    <div id="ai-engine-quick-pills" class="ai-engine-pills" role="radiogroup" aria-label="Select AI Provider">
+                      <button type="button" class="ai-pill active" data-provider-preset="auto" role="radio" aria-checked="true">
+                        <span class="status-dot active" aria-hidden="true"></span>
+                        <span>Auto</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="groq" role="radio" aria-checked="false">
+                        <span class="status-dot available" data-dot-provider="groq_speech_api" aria-hidden="true"></span>
+                        <span>Groq</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="cloudflare" role="radio" aria-checked="false">
+                        <span class="status-dot available" data-dot-provider="cloudflare_workers_ai" aria-hidden="true"></span>
+                        <span>Cloudflare</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="gemini" role="radio" aria-checked="false">
+                        <span class="status-dot optin" data-dot-provider="google_gemini_free_consented" aria-hidden="true"></span>
+                        <span>Gemini</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="openrouter" role="radio" aria-checked="false">
+                        <span class="status-dot optin" data-dot-provider="openrouter_free_text" aria-hidden="true"></span>
+                        <span>OpenRouter</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="azure" role="radio" aria-checked="false" hidden>
+                        <span class="status-dot muted" data-dot-provider="azure_speech_f0" aria-hidden="true"></span>
+                        <span>Azure F0</span>
+                      </button>
+                    </div>
+
+                    <p id="ai-engine-privacy-strip" class="ai-engine-privacy-strip" aria-live="polite"></p>
                   </div>
 
-                  <p id="ai-engine-privacy-strip" class="ai-engine-privacy-strip" aria-live="polite"></p>
+                  <div class="command-launch-col">
+                    <div id="first-run-download-notice" class="download-notice" aria-live="polite"></div>
+
+                    <div id="cloud-consent-box" class="cloud-consent-box" hidden>
+                      <label class="consent-label">
+                        <input type="checkbox" id="cloud-consent-checkbox" />
+                        <span id="cloud-consent-text">
+                          Route compact mono audio (&le;60 s chunks) to selected Cloud AI; keep source video local.
+                        </span>
+                      </label>
+                    </div>
+
+                    <div id="optin-provider-consent-box" class="cloud-consent-box optin-warning-box" hidden>
+                      <label class="consent-label" id="gemini-optin-label" hidden>
+                        <input type="checkbox" id="gemini-optin-checkbox" />
+                        <span>
+                          <strong>Google Gemini Free consent:</strong> Free Tier audio/text may be reviewed by Google outside EEA/UK. Use only for non-sensitive media.
+                        </span>
+                      </label>
+                      <label class="consent-label" id="openrouter-optin-label" hidden>
+                        <input type="checkbox" id="openrouter-optin-checkbox" />
+                        <span>
+                          <strong>OpenRouter Free consent (text only):</strong> Audio stays on Whisper; subtitle text routes to verified <code>:free</code> models (50 req/day).
+                        </span>
+                      </label>
+                    </div>
+
+                    <div id="form-error" class="inline-alert" role="alert" hidden></div>
+
+                    <button type="submit" id="submit-job-btn" class="btn btn-primary btn-lg" data-momentum disabled>
+                      Generate captions &amp; open editor
+                    </button>
+                  </div>
                 </div>
-
-                <!-- Clear AI status & download notice (Desktop Local AI mode) -->
-                <div id="first-run-download-notice" class="download-notice" aria-live="polite"></div>
-
-                <!-- Transparent Cloud AI Privacy Consent (dynamic for selected endpoint) -->
-                <div id="cloud-consent-box" class="cloud-consent-box" hidden>
-                  <label class="consent-label">
-                    <input type="checkbox" id="cloud-consent-checkbox" />
-                    <span id="cloud-consent-text">
-                      <strong>Cloud AI Audio Consent:</strong> Video files &amp; MP4 rendering stay local; send only
-                      compact audio chunks (&le;60 s) over HTTPS to your selected provider.
-                    </span>
-                  </label>
-                </div>
-
-                <!-- Explicit Opt-In Consent for Google Gemini Free / OpenRouter Free (shown only when selected) -->
-                <div id="optin-provider-consent-box" class="cloud-consent-box optin-warning-box" hidden>
-                  <label class="consent-label" id="gemini-optin-label" hidden>
-                    <input type="checkbox" id="gemini-optin-checkbox" />
-                    <span>
-                      <strong>Google Gemini Free Tier Consent (Required):</strong> Google's Free Tier terms permit
-                      Google to review and use submitted audio/text outside EEA/UK to improve Google products. Only
-                      enable for non-sensitive videos.
-                    </span>
-                  </label>
-                  <label class="consent-label" id="openrouter-optin-label" hidden>
-                    <input type="checkbox" id="openrouter-optin-checkbox" />
-                    <span>
-                      <strong>OpenRouter Free Models Consent (Text Only):</strong> Audio is <strong>never</strong> sent
-                      to OpenRouter (speech stays on Groq/Cloudflare Whisper). Only subtitle text is sent to verified
-                      <code>:free</code> community endpoints (50 req/day cap; prompts may be logged).
-                    </span>
-                  </label>
-                </div>
-
-                <div id="form-error" class="inline-alert" role="alert" hidden></div>
-
-                <button type="submit" id="submit-job-btn" class="btn btn-primary btn-lg" disabled>
-                  Generate Captions &amp; Open Editor
-                </button>
 
                 <!-- Technical AI engine, separate ASR/Translation selectors & desktop tier knobs -->
                 <details class="advanced-ai-disclosure" id="advanced-ai-disclosure">

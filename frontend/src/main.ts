@@ -91,6 +91,7 @@ import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMed
 import { renderLiveCaptionOverlay } from "./overlay";
 import { initPwaSupport, type PwaController } from "./pwa";
 import { MicrophoneRecorder } from "./recorder";
+import { initClickMomentum } from "./signature-motion";
 import { initThemeToggle } from "./theme";
 import type {
   CaptionAlignment,
@@ -439,6 +440,7 @@ class BayanVideoStudio {
 
   async init(): Promise<void> {
     initThemeToggle(this.themeToggle);
+    initClickMomentum();
     this.installDialogLightDismiss(this.deleteDialog);
     this.pwa = initPwaSupport((available) => {
       this.pwaInstallBtn.hidden = !available;

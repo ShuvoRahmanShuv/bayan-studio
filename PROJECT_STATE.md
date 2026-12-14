@@ -1,8 +1,9 @@
 # Bayan Studio — Project State
 
-**Last Updated:** 2026-12-11  
-**Current Web / API Release:** `v7.2.0` Web UI (`v7.0.0` Worker API — V6.3 Reliability + V7 Public Growth + V7.1 Premium UI/UX + V7.2 Apple HIG & Signature Motion Upgrade)  
-**Latest Native Binaries Release:** `v6.2.0` (Windows x64 `.exe` + Android Media3 `.apk` / `.aab` — preserved intact)  
+**Last Updated:** 2026-12-14  
+**Current Live Production Web / API Release:** `v7.2.0` Web UI (`b0f97a16`, untouched pending V8.0 approval) · `v7.0.0` Worker API  
+**Pending V8.0 Full Creative Redesign Candidate (Awaiting Owner Approval):** `v8.0.0` on branch `feat/v8-redesign` — Web Preview `https://v8-preview.bayan-studio.pages.dev`, Signed Android APK/AAB + Windows Installer staged in `releases/v8.0.0-candidate/`  
+**Latest Published Native Binaries Release:** `v6.2.0` (Windows x64 `.exe` + Android Media3 `.apk` / `.aab` — preserved intact)  
 **Canonical Design System & Taste Guide:** See `DESIGN.md` at repository root before modifying any UI, color token, motion curve, or mobile layout.
 
 ---
@@ -24,6 +25,7 @@
 - **Monetization & Analytics Readiness:** Paddle Billing HMAC-SHA256 webhook verification + idempotency (`docs/V7_MONETIZATION_AND_COST_MODEL.md`, `checkout_live: false`), privacy-safe funnel analytics (`POST /v1/events`), live feedback queue (`POST /v1/feedback`), and secret-gated aggregate owner metrics (`GET /v1/admin/overview`).
 - **SEO, AEO & GEO Foundation:** 15 generated static public pages (`frontend/scripts/generate_seo_pages.mjs`), honest capability/privacy copy, structured JSON-LD with zero fabricated ratings/reviews, `docs/V7_SEO_AEO_GEO_VALIDATION.md`, and `docs/V7_LAUNCH_PLAYBOOK.md`.
 - **V7.2 Apple Design Skills & Signature Motion Upgrade:** Installed 14 project-level skills under `.agents/skills/` (`apple-design-hig` from `dickwu/apple-design-skill` + 13 requested `emilkowalski/skills`), encoded canonical design/taste guardrails in `DESIGN.md`, resolved 2 Light Mode WCAG AA contrast misses (`contrast.mjs`), upgraded motion/gesture/interruptibility/mobile-native/anti-CLS/break-UI craft across `/`, 15 SEO pages, and `/studio/`, and documented full audits in `docs/V7_2_APPLE_DESIGN_REVIEW.md`, `docs/V7_2_ANIMATION_REVIEW.md`, and `docs/V7_2_FINAL_VISUAL_QA.md`.
+- **V8.0 Full Creative Redesign Candidate (`feat/v8-redesign`, awaiting explicit YES approval):** Installed `unslop`, `reanimate`, and `motionmaxxing` into `.agents/skills/`; replaced generic dark-SaaS layout with "Cinema Subtitle Lab" (Warm Carbon `#161513`, Warm Archival Linen `#F7F4EE`, Cinema Cue Vermilion `#EC6A45`/`#B5381A`, `32/32` WCAG AA pairs passing `contrast.mjs`); built 10 coordinated signature motion experiences (`frontend/src/signature-motion.ts`); redesigned Homepage, NLE Studio workstation, Pricing, and all 15 SEO pages (`seo.css?v=80`); created repeatable cross-platform pipeline (`scripts/build-release-candidates.ps1`); deployed preview to `https://v8-preview.bayan-studio.pages.dev` and built matching signed `v8.0.0` Android APK/AAB + Windows NSIS `.exe` in `releases/v8.0.0-candidate/` (`docs/V8_0_UNSLOP_DESIGN_DIRECTION.md`, `docs/V8_0_VISUAL_QA_REPORT.md`).
 
 ### Remaining Owner Action Items / External Blockers
 1. **Git Push Approval:** Local `main` contains V6.3/V7 commits under repo-local `ShuvoRahmanShuv` awaiting explicit authorization before `git push`.

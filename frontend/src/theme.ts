@@ -21,7 +21,7 @@ function applyScheme(scheme: ExplicitScheme | null): void {
   if (meta) {
     meta.content = scheme ?? "light dark";
   }
-  const themeColor = effective === "dark" ? "#080A0F" : "#FAF9F6";
+  const themeColor = effective === "dark" ? "#161513" : "#F7F4EE";
   const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeMetas.length > 0) {
     themeMetas.forEach((m) => {
