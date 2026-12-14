@@ -88,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v8.0 Studio</span>
+              <span class="brand-subtitle">v8.1 Studio</span>
             </div>
           </a>
           <button
@@ -291,7 +291,7 @@
                       <label for="initial-caption-mode">Caption tracks</label>
                       <select id="initial-caption-mode" class="select-input">
                         <option value="translated" selected>Translated only</option>
-                        <option value="bilingual">Bilingual (Original + EN)</option>
+                        <option value="bilingual">Bilingual (Original + Translated)</option>
                         <option value="original">Original only</option>
                       </select>
                     </div>
@@ -418,9 +418,11 @@
                         <div class="field">
                           <label for="cloud-mt-select">Subtitle Translation (Text &rarr; Target Language)</label>
                           <select id="cloud-mt-select" class="select-input">
-                            <option value="auto|auto">Auto — Recommended (Cloudflare Llama 4 Scout &rarr; Groq ZDR)</option>
+                            <option value="auto|auto">Auto — Recommended (Best Free ZDR for Target Language)</option>
+                            <option value="groq|qwen/qwen3.8-27b">Groq — Qwen 3.8 27B (Bangla &amp; Multilingual)</option>
                             <option value="groq|openai/gpt-oss-120b">Groq — GPT-OSS-120B (Fast Contextual LLM)</option>
-                            <option value="cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct">Cloudflare AI — Llama 4 Scout (Zero Data Retention)</option>
+                            <option value="cloudflare|@cf/meta/llama-3.3-70b-instruct-fp8-fast">Cloudflare AI — Llama 3.3 70B (Bangla &amp; Multilingual ZDR)</option>
+                            <option value="cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct">Cloudflare AI — Llama 4 Scout (English ZDR)</option>
                             <option value="gemini|gemini-3.5-flash-lite">Google Gemini — Gemini 3.5 Flash-Lite (Opt-In Consent)</option>
                             <option value="openrouter|openrouter/free">OpenRouter — Free Verified Router (openrouter/free · Opt-In)</option>
                             <option value="openrouter|nvidia/nemotron-3.5-lightning:free">OpenRouter — Nemotron 3.5 Lightning (:free · Opt-In)</option>
@@ -528,6 +530,21 @@
                 <div id="active-job-meta" class="job-meta-row"></div>
               </div>
               <div class="editor-header-actions" role="toolbar" aria-label="Editor actions">
+                <div class="editor-target-bar" title="Project subtitle target language">
+                  <label for="editor-target-language" class="control-label">Target</label>
+                  <select id="editor-target-language" class="select-input select-sm" aria-label="Project translation target language">
+                    <option value="en">English</option>
+                    <option value="bn">Bangla (বাংলা)</option>
+                  </select>
+                  <button
+                    type="button"
+                    id="editor-retranslate-target-btn"
+                    class="btn btn-secondary btn-xs"
+                    title="Re-translate all captions into the selected target language while preserving timestamps"
+                  >
+                    Translate
+                  </button>
+                </div>
                 <button
                   type="button"
                   id="focus-mode-btn"
@@ -599,6 +616,14 @@
                         <option value="bilingual">Bilingual</option>
                         <option value="original">Original</option>
                       </select>
+                      <button
+                        type="button"
+                        id="quick-bg-btn"
+                        class="btn btn-secondary btn-xs"
+                        title="Open independent Caption Background controls"
+                      >
+                        Background
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -677,8 +702,66 @@
                     <div id="presets-grid" class="presets-grid"></div>
                   </div>
 
+                  <!-- V8.1 DEDICATED INDEPENDENT CAPTION BACKGROUND SECTION -->
+                  <section id="caption-bg-section" class="style-section caption-bg-section" aria-labelledby="caption-bg-heading">
+                    <div class="caption-bg-head">
+                      <div>
+                        <h3 id="caption-bg-heading" class="sub-heading">Caption Background</h3>
+                        <p class="caption-bg-hint">Wraps text tightly — independent of font, outline, shadow &amp; position.</p>
+                      </div>
+                      <label class="bg-toggle-switch" for="st-bg-enabled" title="Enable or disable caption background panel">
+                        <input type="checkbox" id="st-bg-enabled" checked />
+                        <span class="bg-toggle-track" aria-hidden="true"></span>
+                        <span id="st-bg-enabled-label" class="bg-toggle-label">On</span>
+                      </label>
+                    </div>
+
+                    <div id="bg-scope-bar" class="bg-scope-bar" role="group" aria-label="Caption background scope">
+                      <button type="button" id="bg-scope-all-btn" class="bg-scope-pill active" data-bg-scope="all" aria-pressed="true">
+                        All Captions
+                      </button>
+                      <button type="button" id="bg-scope-selected-btn" class="bg-scope-pill" data-bg-scope="selected" aria-pressed="false" disabled>
+                        Selected Caption
+                      </button>
+                    </div>
+
+                    <div id="bg-presets-row" class="bg-presets-row" role="group" aria-label="Quick caption background presets"></div>
+
+                    <div id="caption-bg-controls" class="style-controls-grid caption-bg-controls">
+                      <div class="field">
+                        <label for="st-bg-color">Background Color</label>
+                        <input type="color" id="st-bg-color" value="#000000" />
+                      </div>
+                      <div class="field">
+                        <label for="st-bg-opacity">Opacity (<span id="st-bg-opacity-val">60</span>%)</label>
+                        <input type="range" id="st-bg-opacity" min="0" max="100" step="1" value="60" />
+                      </div>
+                      <div class="field">
+                        <label for="st-bg-pad-x">Horizontal Padding (<span id="st-bg-pad-x-val">14</span>px)</label>
+                        <input type="range" id="st-bg-pad-x" min="2" max="48" step="1" value="14" />
+                      </div>
+                      <div class="field">
+                        <label for="st-bg-pad-y">Vertical Padding (<span id="st-bg-pad-y-val">7</span>px)</label>
+                        <input type="range" id="st-bg-pad-y" min="2" max="32" step="1" value="7" />
+                      </div>
+                      <div class="field field-span-2">
+                        <label for="st-bg-radius">Corner Radius (<span id="st-bg-radius-val">8</span>px)</label>
+                        <input type="range" id="st-bg-radius" min="0" max="32" step="1" value="8" />
+                      </div>
+                    </div>
+
+                    <div class="caption-bg-actions">
+                      <button type="button" id="st-bg-apply-all-btn" class="btn btn-secondary btn-xs">
+                        Apply to All Captions
+                      </button>
+                      <button type="button" id="st-bg-reset-seg-btn" class="btn btn-ghost btn-xs" hidden>
+                        Reset Caption Override
+                      </button>
+                    </div>
+                  </section>
+
                   <div class="style-section">
-                    <h3 class="sub-heading">Customize Appearance (Live Preview &amp; MP4 Burn-In)</h3>
+                    <h3 class="sub-heading">Typography, Outline &amp; Position</h3>
                     <div class="style-controls-grid">
                       <div class="field">
                         <label for="st-caption-mode">Caption Track</label>
@@ -714,14 +797,6 @@
                       <div class="field">
                         <label for="st-secondary-color">Bilingual Original Color</label>
                         <input type="color" id="st-secondary-color" value="#E2E8F0" />
-                      </div>
-                      <div class="field">
-                        <label for="st-bg-color">Background Box Color</label>
-                        <input type="color" id="st-bg-color" value="#0B0F17" />
-                      </div>
-                      <div class="field">
-                        <label for="st-bg-opacity">Background Opacity (<span id="st-bg-opacity-val">68</span>%)</label>
-                        <input type="range" id="st-bg-opacity" min="0" max="100" value="68" />
                       </div>
                       <div class="field">
                         <label for="st-outline-color">Outline / Stroke Color</label>
@@ -857,6 +932,9 @@
                       <button type="button" id="download-export-btn" class="btn btn-secondary btn-sm">Download File</button>
                       <button type="button" id="copy-english-btn" class="btn btn-ghost btn-sm">Copy Text</button>
                     </div>
+                    <p class="sidecar-compat-note">
+                      <strong>Background styling compatibility:</strong> Burned-in MP4 renders full fidelity (color, opacity, X/Y padding, rounded corners &amp; per-caption overrides). <strong>ASS</strong> preserves background toggle, color, opacity &amp; padding (rectangular boxes; ASS spec has no rounded corners). <strong>WebVTT</strong> embeds CSS <code>STYLE ::cue</code> background (support varies by player). <strong>SRT / TXT</strong> are plain text formats without background styling.
+                    </p>
                   </details>
                 </div>
               </aside>
@@ -896,7 +974,16 @@
               </p>
               <form id="glossary-form" class="glossary-form">
                 <input type="text" id="gl-source" class="text-input" placeholder="Source term (e.g. ابن القيم)" required />
-                <input type="text" id="gl-target" class="text-input" placeholder="Target term (e.g. Ibn al-Qayyim)" required />
+                <input type="text" id="gl-target" class="text-input" placeholder="Target term (e.g. Ibn al-Qayyim or ইবনুল কাইয়িম)" required />
+                <select id="gl-target-lang" class="select-input" aria-label="Glossary target language">
+                  <option value="en">Target: English</option>
+                  <option value="bn">Target: Bangla (বাংলা)</option>
+                  <option value="ar">Target: Arabic (العربية)</option>
+                  <option value="ur">Target: Urdu (اردو)</option>
+                  <option value="tr">Target: Turkish</option>
+                  <option value="hi">Target: Hindi</option>
+                  <option value="fa">Target: Persian</option>
+                </select>
                 <input type="text" id="gl-aliases" class="text-input" placeholder="Mis-translation aliases separated by commas (optional)" />
                 <button type="submit" class="btn btn-primary btn-sm">Add Term</button>
               </form>
@@ -962,8 +1049,8 @@
               <div class="privacy-box">
                 <h3>Multi-Platform Apps (PWA · Windows · Android)</h3>
                 <p class="section-caption">
-                  Start free on Web Studio V7 (15 Guest chunks/day or 30 min/month Free Account), install as a PWA, or
-                  download standalone v6.2.0 Windows and Android installers from GitHub Releases:
+                  Start free on Web Studio (15 Guest chunks/day or 30 min/month Free Account), install as a PWA, or
+                  download standalone Windows and Android installers from GitHub Releases:
                 </p>
                 <div class="dist-links-row">
                   <button type="button" id="settings-install-pwa-btn" class="btn btn-primary btn-sm" hidden>
@@ -972,22 +1059,22 @@
                   <a
                     id="windows-release-link"
                     class="btn btn-secondary btn-sm"
-                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.2.0/BayanStudio-Setup.exe"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest/download/BayanStudio-Setup.exe"
                     target="_blank"
                     rel="noopener noreferrer"
                     style="text-decoration: none"
                   >
-                    Windows Installer v6.2 (.exe)
+                    Windows Installer (.exe)
                   </a>
                   <a
                     id="android-release-link"
                     class="btn btn-secondary btn-sm"
-                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v6.2.0/BayanStudio-Android.apk"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest/download/BayanStudio-Android.apk"
                     target="_blank"
                     rel="noopener noreferrer"
                     style="text-decoration: none"
                   >
-                    Android App v6.2 (.apk)
+                    Android App (.apk)
                   </a>
                 </div>
               </div>
@@ -997,8 +1084,8 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v7.0.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">Multi-AI Studio · Optional Accounts &amp; Opt-In Sync · Free Tier</span>
+                    <h3 style="margin: 0">About Bayan Studio v8.1.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">Bangla (বাংলা) Translation · Caption Background · Multi-AI Free Tier</span>
                   </div>
                 </div>
                 <p>

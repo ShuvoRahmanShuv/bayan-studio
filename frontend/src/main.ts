@@ -2,6 +2,7 @@ import "./styles.css";
 
 import {
   addGlossaryEntry,
+  applyBgToAllSegments,
   cancelExport,
   cancelJob,
   cancelModelDownload,
@@ -36,6 +37,7 @@ import {
   openExportedFolder,
   renameJob,
   restoreSegmentsSnapshot,
+  retranslateProjectTarget,
   retranslateSegment,
   retryExport,
   retryJob,
@@ -88,6 +90,14 @@ import {
 } from "./engine/cloudAiClient";
 import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
 import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMediaFile } from "./engine/nativeAndroidBridge";
+import {
+  CAPTION_BG_PRESETS,
+  extractBgFromStyle,
+  formatSourceLanguageLabel,
+  formatTargetLanguageLabel,
+  normalizeCaptionStyle,
+  resolveEffectiveCaptionBg,
+} from "./engine/stylePresets";
 import { renderLiveCaptionOverlay } from "./overlay";
 import { initPwaSupport, type PwaController } from "./pwa";
 import { MicrophoneRecorder } from "./recorder";
@@ -96,6 +106,7 @@ import { initThemeToggle } from "./theme";
 import type {
   CaptionAlignment,
   CaptionAnimation,
+  CaptionBackgroundStyle,
   CaptionMode,
   CaptionStyle,
   CloudAsrProviderChoice,
@@ -187,8 +198,10 @@ class BayanVideoStudio {
 
   private currentView: ViewName = "home";
   private currentInspector: InspectorTab = "captions";
-  private undoStack: SegmentItem[][] = [];
-  private redoStack: SegmentItem[][] = [];
+  private undoStack: Array<{ segments: SegmentItem[]; style: CaptionStyle }> = [];
+  private redoStack: Array<{ segments: SegmentItem[]; style: CaptionStyle }> = [];
+  private bgEditScope: "all" | "selected" = "all";
+  private lastStyleUndoAt = 0;
 
   private jobPollTimer: number | null = null;
   private exportPollTimer: number | null = null;
@@ -329,6 +342,8 @@ class BayanVideoStudio {
   private goHomeFromEmpty = byId<HTMLButtonElement>("go-home-from-empty");
   private activeJobTitle = byId<HTMLHeadingElement>("active-job-title");
   private activeJobMeta = byId<HTMLDivElement>("active-job-meta");
+  private editorTargetLangSelect = byId<HTMLSelectElement>("editor-target-language");
+  private editorRetranslateTargetBtn = byId<HTMLButtonElement>("editor-retranslate-target-btn");
   private undoBtn = byId<HTMLButtonElement>("undo-btn");
   private redoBtn = byId<HTMLButtonElement>("redo-btn");
   private cancelJobBtn = byId<HTMLButtonElement>("cancel-job-btn");
@@ -354,6 +369,7 @@ class BayanVideoStudio {
   private timecodeReadout = byId<HTMLSpanElement>("timecode-readout");
   private playbackRateSelect = byId<HTMLSelectElement>("playback-rate");
   private quickModeSelect = byId<HTMLSelectElement>("quick-mode-select");
+  private quickBgBtn = byId<HTMLButtonElement>("quick-bg-btn");
 
   // Timeline
   private tlAddBtn = byId<HTMLButtonElement>("tl-add-btn");
@@ -376,8 +392,26 @@ class BayanVideoStudio {
   private frTrack = byId<HTMLSelectElement>("fr-track");
   private segmentsContainer = byId<HTMLDivElement>("segments-container");
 
-  // Inspector Style
+  // Inspector Style & Independent Caption Background
   private presetsGrid = byId<HTMLDivElement>("presets-grid");
+  private captionBgSection = byId<HTMLElement>("caption-bg-section");
+  private stBgEnabled = byId<HTMLInputElement>("st-bg-enabled");
+  private stBgEnabledLabel = byId<HTMLSpanElement>("st-bg-enabled-label");
+  private bgScopeAllBtn = byId<HTMLButtonElement>("bg-scope-all-btn");
+  private bgScopeSelectedBtn = byId<HTMLButtonElement>("bg-scope-selected-btn");
+  private bgPresetsRow = byId<HTMLDivElement>("bg-presets-row");
+  private captionBgControls = byId<HTMLDivElement>("caption-bg-controls");
+  private stBgColor = byId<HTMLInputElement>("st-bg-color");
+  private stBgOpacity = byId<HTMLInputElement>("st-bg-opacity");
+  private stBgOpacityVal = byId<HTMLSpanElement>("st-bg-opacity-val");
+  private stBgPadX = byId<HTMLInputElement>("st-bg-pad-x");
+  private stBgPadXVal = byId<HTMLSpanElement>("st-bg-pad-x-val");
+  private stBgPadY = byId<HTMLInputElement>("st-bg-pad-y");
+  private stBgPadYVal = byId<HTMLSpanElement>("st-bg-pad-y-val");
+  private stBgRadius = byId<HTMLInputElement>("st-bg-radius");
+  private stBgRadiusVal = byId<HTMLSpanElement>("st-bg-radius-val");
+  private stBgApplyAllBtn = byId<HTMLButtonElement>("st-bg-apply-all-btn");
+  private stBgResetSegBtn = byId<HTMLButtonElement>("st-bg-reset-seg-btn");
   private stCaptionMode = byId<HTMLSelectElement>("st-caption-mode");
   private stFontFamily = byId<HTMLSelectElement>("st-font-family");
   private stFontSize = byId<HTMLInputElement>("st-font-size");
@@ -386,9 +420,6 @@ class BayanVideoStudio {
   private stTextColor = byId<HTMLInputElement>("st-text-color");
   private stHighlightColor = byId<HTMLInputElement>("st-highlight-color");
   private stSecondaryColor = byId<HTMLInputElement>("st-secondary-color");
-  private stBgColor = byId<HTMLInputElement>("st-bg-color");
-  private stBgOpacity = byId<HTMLInputElement>("st-bg-opacity");
-  private stBgOpacityVal = byId<HTMLSpanElement>("st-bg-opacity-val");
   private stOutlineColor = byId<HTMLInputElement>("st-outline-color");
   private stOutlineWidth = byId<HTMLInputElement>("st-outline-width");
   private stOutlineWidthVal = byId<HTMLSpanElement>("st-outline-width-val");
@@ -429,6 +460,7 @@ class BayanVideoStudio {
   private glossaryForm = byId<HTMLFormElement>("glossary-form");
   private glSource = byId<HTMLInputElement>("gl-source");
   private glTarget = byId<HTMLInputElement>("gl-target");
+  private glTargetLang = byId<HTMLSelectElement>("gl-target-lang");
   private glAliases = byId<HTMLInputElement>("gl-aliases");
   private glossaryList = byId<HTMLDivElement>("glossary-list");
   private exportDirForm = byId<HTMLFormElement>("export-dir-form");
@@ -899,6 +931,7 @@ class BayanVideoStudio {
     });
 
     // Editor Header actions
+    this.editorRetranslateTargetBtn.addEventListener("click", () => void this.handleRetranslateProjectTarget());
     this.undoBtn.addEventListener("click", () => void this.handleUndo());
     this.redoBtn.addEventListener("click", () => void this.handleRedo());
     this.cancelJobBtn.addEventListener("click", () => void this.handleCancelJob());
@@ -908,6 +941,10 @@ class BayanVideoStudio {
     });
     this.quickExportMp4Btn.addEventListener("click", () => {
       this.switchInspector("export");
+    });
+    this.quickBgBtn.addEventListener("click", () => {
+      this.switchInspector("style");
+      this.captionBgSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
 
     this.deleteDialog.addEventListener("close", () => {
@@ -988,10 +1025,11 @@ class BayanVideoStudio {
       void this.handleFindReplace();
     });
 
-    // Live style inputs
+    // Live style inputs (strictly independent of Caption Background)
     const bindStyleInput = (el: HTMLElement, ev: "input" | "change", updater: () => void) => {
       el.addEventListener(ev, () => {
         if (!this.activeJob) return;
+        this.pushStyleUndoDebounced();
         updater();
         this.scheduleStyleSave();
         this.updateFrameSync();
@@ -1021,14 +1059,46 @@ class BayanVideoStudio {
     bindStyleInput(this.stSecondaryColor, "input", () => {
       this.activeJob!.style.secondary_color = this.stSecondaryColor.value;
     });
-    bindStyleInput(this.stBgColor, "input", () => {
-      this.activeJob!.style.bg_color = this.stBgColor.value;
+
+    // Dedicated Independent Caption Background controls (All Captions or Selected Caption override)
+    this.bgScopeAllBtn.addEventListener("click", () => {
+      this.bgEditScope = "all";
+      this.syncCaptionBgUi();
     });
-    bindStyleInput(this.stBgOpacity, "input", () => {
+    this.bgScopeSelectedBtn.addEventListener("click", () => {
+      if (!this.getSelectedSegment()) return;
+      this.bgEditScope = "selected";
+      this.syncCaptionBgUi();
+    });
+    this.stBgEnabled.addEventListener("change", () => {
+      this.applyCaptionBgPatch({ bg_enabled: this.stBgEnabled.checked });
+    });
+    this.stBgColor.addEventListener("input", () => {
+      this.applyCaptionBgPatch({ bg_color: this.stBgColor.value });
+    });
+    this.stBgOpacity.addEventListener("input", () => {
       const v = Number(this.stBgOpacity.value);
-      this.activeJob!.style.bg_opacity = v;
       this.stBgOpacityVal.textContent = String(v);
+      this.applyCaptionBgPatch({ bg_opacity: v });
     });
+    this.stBgPadX.addEventListener("input", () => {
+      const v = Number(this.stBgPadX.value);
+      this.stBgPadXVal.textContent = String(v);
+      this.applyCaptionBgPatch({ bg_padding_x: v });
+    });
+    this.stBgPadY.addEventListener("input", () => {
+      const v = Number(this.stBgPadY.value);
+      this.stBgPadYVal.textContent = String(v);
+      this.applyCaptionBgPatch({ bg_padding_y: v });
+    });
+    this.stBgRadius.addEventListener("input", () => {
+      const v = Number(this.stBgRadius.value);
+      this.stBgRadiusVal.textContent = String(v);
+      this.applyCaptionBgPatch({ bg_border_radius: v });
+    });
+    this.stBgApplyAllBtn.addEventListener("click", () => void this.handleApplyBgToAllCaptions());
+    this.stBgResetSegBtn.addEventListener("click", () => void this.handleResetSelectedBgOverride());
+
     bindStyleInput(this.stOutlineColor, "input", () => {
       this.activeJob!.style.outline_color = this.stOutlineColor.value;
     });
@@ -1043,7 +1113,12 @@ class BayanVideoStudio {
       this.stShadowDepthVal.textContent = String(v);
     });
     bindStyleInput(this.stAlignment, "change", () => {
-      this.activeJob!.style.alignment = this.stAlignment.value as CaptionAlignment;
+      const align = this.stAlignment.value as CaptionAlignment;
+      this.activeJob!.style.alignment = align;
+      const anchorY = align === "top" ? 10 : align === "middle" ? 50 : 88;
+      this.activeJob!.style.position_y_pct = anchorY;
+      this.stPosY.value = String(anchorY);
+      this.stPosYVal.textContent = String(anchorY);
     });
     bindStyleInput(this.stPosY, "input", () => {
       const v = Number(this.stPosY.value);
@@ -1358,7 +1433,7 @@ class BayanVideoStudio {
         if (!preset) return;
         const next = applyCloudProviderPreset(preset);
         this.syncCloudProviderUi();
-        const route = describeEffectiveCloudRouting(next, this.health?.cloud_providers);
+        const route = describeEffectiveCloudRouting(next, this.health?.cloud_providers, this.targetLangSelect.value);
         this.showToast(
           preset === "auto"
             ? `Auto AI Routing active (${route.asrLabel} → ${route.mtLabel})`
@@ -1459,13 +1534,19 @@ class BayanVideoStudio {
 
   private buildCloudMtOptions(): Array<{ value: string; label: string }> {
     const catalog = this.health?.cloud_providers;
-    const autoMt = catalog?.auto_active_mt_provider === "groq_speech_api"
-      ? "Groq GPT-OSS-120B"
-      : "Cloudflare Llama 4 Scout → Groq ZDR";
+    const tgt = (this.targetLangSelect.value || "en").toLowerCase().split("-")[0];
+    const autoMt =
+      tgt === "bn" || tgt === "ur" || tgt === "fa" || tgt === "tr"
+        ? "Groq Qwen 3.8 / GPT-OSS → Cloudflare Llama 3.3 70B ZDR"
+        : catalog?.auto_active_mt_provider === "groq_speech_api"
+          ? "Groq GPT-OSS-120B"
+          : "Cloudflare Llama 4 Scout → Groq ZDR";
     return [
       { value: "auto|auto", label: `Auto — Recommended (${autoMt})` },
+      { value: "groq|qwen/qwen3.8-27b", label: "Groq — Qwen 3.8 27B (Bangla & Multilingual)" },
       { value: "groq|openai/gpt-oss-120b", label: "Groq — GPT-OSS-120B (Fast Contextual Translation)" },
-      { value: "cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct", label: "Cloudflare AI — Llama 4 Scout (Zero Data Retention)" },
+      { value: "cloudflare|@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Cloudflare AI — Llama 3.3 70B (Bangla & Multilingual ZDR)" },
+      { value: "cloudflare|@cf/meta/llama-4-scout-17b-16e-instruct", label: "Cloudflare AI — Llama 4 Scout (English ZDR)" },
       { value: "gemini|gemini-3.5-flash-lite", label: "Google Gemini — Gemini 3.5 Flash-Lite (Opt-In Consent)" },
       { value: "openrouter|openrouter/free", label: "OpenRouter — Free Verified Router (openrouter/free · Opt-In)" },
       { value: "openrouter|nvidia/nemotron-3.5-lightning:free", label: "OpenRouter — NVIDIA Nemotron 3.5 Lightning (:free · Opt-In)" },
@@ -1529,7 +1610,7 @@ class BayanVideoStudio {
       }
     });
 
-    const route = describeEffectiveCloudRouting(prefs, catalog);
+    const route = describeEffectiveCloudRouting(prefs, catalog, this.targetLangSelect.value);
     const presetTag =
       activePreset === "auto"
         ? "Auto (Recommended)"
@@ -1612,6 +1693,7 @@ class BayanVideoStudio {
     const autoRoute = describeEffectiveCloudRouting(
       { ...prefs, preset: "auto", asrProvider: "auto", asrModel: "auto", mtProvider: "auto", mtModel: "auto" },
       catalog,
+      this.targetLangSelect.value,
     );
 
     interface CardDef {
@@ -1655,7 +1737,7 @@ class BayanVideoStudio {
         title: "Groq AI",
         statusLabel: groqSt.label,
         statusTone: groqSt.tone,
-        modelsLine: "Speech: Whisper Large-v3 Turbo / Large-v3 · Translate: GPT-OSS-120B",
+        modelsLine: "Speech: Whisper Large-v3 Turbo / Large-v3 · Translate: Qwen 3.8 27B / GPT-OSS-120B (Bangla & English)",
         privacyLine: groqSnap?.privacy.policy_summary || "Contractually does not train on API audio/text; zero data retention via GroqConsole.",
         quotaLine: q?.groq_audio_sec_budget
           ? `Shared free quota: ${Math.round((q.groq_audio_sec_used || 0) / 60)} / ${Math.round(q.groq_audio_sec_budget / 60)} min today (20 RPM, 25 MB max).`
@@ -1668,7 +1750,7 @@ class BayanVideoStudio {
         title: "Cloudflare AI",
         statusLabel: cfSt.label,
         statusTone: cfSt.tone,
-        modelsLine: "Speech: Whisper Large-v3 Turbo · Translate: Llama 4 Scout",
+        modelsLine: "Speech: Whisper Large-v3 Turbo · Translate: Llama 3.3 70B (Bangla/Multilingual) / Llama 4 Scout",
         privacyLine: cfSnap?.privacy.policy_summary || "Verified Zero Data Retention on Cloudflare Workers AI; discarded immediately after inference.",
         quotaLine: q
           ? `Shared free quota: ${q.daily_neurons_used} / ${q.daily_neuron_budget} Neurons (${q.daily_pct_used}% used today).`
@@ -1909,7 +1991,7 @@ class BayanVideoStudio {
       } else {
         const prefs = getCloudAiRoutingPrefs();
         const byok = getSessionByokKeys();
-        const route = describeEffectiveCloudRouting(prefs, this.health?.cloud_providers);
+        const route = describeEffectiveCloudRouting(prefs, this.health?.cloud_providers, this.targetLangSelect.value);
         if (route.requiresGeminiConsent && !(prefs.geminiConsentGranted || byok.allowGeminiFreeConsent)) {
           missingConsent = true;
         }
@@ -2134,14 +2216,12 @@ class BayanVideoStudio {
         })),
         "auto",
       );
-      this.populateSelect(
-        this.targetLangSelect,
-        h.target_languages.map((l) => ({
-          value: l.code,
-          label: `${l.name} — ${l.native_name}`,
-        })),
-        "en",
-      );
+      const targetOptions = h.target_languages.map((l) => ({
+        value: l.code,
+        label: formatTargetLanguageLabel(l.code),
+      }));
+      this.populateSelect(this.targetLangSelect, targetOptions, "en");
+      this.populateSelect(this.editorTargetLangSelect, targetOptions, this.activeJob?.target_language || "en");
       this.populateSelect(
         this.initialPresetSelect,
         h.presets.map((p) => ({ value: p.id, label: `${p.name} (${p.category})` })),
@@ -2322,7 +2402,7 @@ class BayanVideoStudio {
       const meta = document.createElement("div");
       meta.className = "job-meta-row";
       const tags: string[] = [
-        `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}`,
+        `${formatSourceLanguageLabel(job.detected_language || job.source_language)} → ${formatTargetLanguageLabel(job.target_language)}`,
       ];
       if (job.asr_provider && job.asr_provider !== "local_whisper") {
         tags.push(`ASR: ${formatModelDisplayName(job.asr_provider, job.whisper_model)}`);
@@ -2428,7 +2508,7 @@ class BayanVideoStudio {
     }
     const routingPrefs = getCloudAiRoutingPrefs();
     const byokKeys = getSessionByokKeys();
-    const plannedRoute = describeEffectiveCloudRouting(routingPrefs, this.health?.cloud_providers);
+    const plannedRoute = describeEffectiveCloudRouting(routingPrefs, this.health?.cloud_providers, this.targetLangSelect.value);
     if (isCloudMode && plannedRoute.requiresGeminiConsent && !(routingPrefs.geminiConsentGranted || byokKeys.allowGeminiFreeConsent)) {
       this.formError.textContent = "Google Gemini Free Tier requires explicit opt-in consent before processing.";
       this.formError.hidden = false;
@@ -2489,6 +2569,7 @@ class BayanVideoStudio {
   private async openProjectInEditor(jobId: string): Promise<void> {
     this.editingSegmentId = null;
     this.selectedSegmentId = null;
+    this.bgEditScope = "all";
     this.undoStack = [];
     this.redoStack = [];
     this.updateUndoRedoButtons();
@@ -2529,9 +2610,11 @@ class BayanVideoStudio {
   }
 
   private renderActiveJob(job: JobDetail): void {
+    job.style = normalizeCaptionStyle(job.style);
     this.editorEmptyState.hidden = true;
     this.editorWorkspace.hidden = false;
     this.activeJobTitle.textContent = job.filename;
+    this.editorTargetLangSelect.value = (job.target_language || "en").toLowerCase().split("-")[0];
 
     this.activeJobMeta.replaceChildren();
     const asrBadgeLabel =
@@ -2539,7 +2622,7 @@ class BayanVideoStudio {
         ? `Speech: ${formatModelDisplayName(job.asr_provider, job.whisper_model)}`
         : `Whisper ${job.whisper_model}`;
     const tags: Array<{ text: string; title?: string }> = [
-      { text: `${(job.detected_language || job.source_language).toUpperCase()} → ${job.target_language.toUpperCase()}` },
+      { text: `${formatSourceLanguageLabel(job.detected_language || job.source_language)} → ${formatTargetLanguageLabel(job.target_language)}` },
       { text: asrBadgeLabel, title: job.route_reason || undefined },
     ];
     if (job.translation_provider && job.translation_provider !== "passthrough") {
@@ -2567,6 +2650,7 @@ class BayanVideoStudio {
     const isRunning = ACTIVE_JOB_STATUSES.has(job.status);
     this.cancelJobBtn.hidden = !isRunning;
     this.retryJobBtn.hidden = isRunning;
+    this.editorRetranslateTargetBtn.disabled = isRunning || job.segments.length === 0;
     this.quickExportMp4Btn.disabled = isRunning || job.segments.length === 0;
     this.renderMp4Btn.disabled = isRunning || job.segments.length === 0;
 
@@ -2624,7 +2708,9 @@ class BayanVideoStudio {
     this.updateFrameSync();
   }
 
-  private syncStyleInputsFromJob(s: CaptionStyle): void {
+  private syncStyleInputsFromJob(rawStyle: CaptionStyle): void {
+    const s = normalizeCaptionStyle(rawStyle);
+    if (this.activeJob) this.activeJob.style = s;
     this.quickModeSelect.value = s.caption_mode;
     this.stCaptionMode.value = s.caption_mode;
     this.stFontFamily.value = s.font_family;
@@ -2634,9 +2720,6 @@ class BayanVideoStudio {
     this.stTextColor.value = s.text_color;
     this.stHighlightColor.value = s.highlight_color;
     this.stSecondaryColor.value = s.secondary_color;
-    this.stBgColor.value = s.bg_color;
-    this.stBgOpacity.value = String(s.bg_opacity);
-    this.stBgOpacityVal.textContent = String(s.bg_opacity);
     this.stOutlineColor.value = s.outline_color;
     this.stOutlineWidth.value = String(s.outline_width);
     this.stOutlineWidthVal.textContent = String(s.outline_width);
@@ -2652,7 +2735,176 @@ class BayanVideoStudio {
     this.stMaxLines.value = String(s.max_lines);
     this.stAnimation.value = s.animation;
     this.stActiveWord.checked = s.active_word_highlight;
+    this.syncCaptionBgUi();
     this.renderPresetsGallery();
+  }
+
+  private getSelectedSegment(): SegmentItem | null {
+    if (!this.activeJob || this.selectedSegmentId === null) return null;
+    return this.activeJob.segments.find((s) => s.id === this.selectedSegmentId) ?? null;
+  }
+
+  private syncCaptionBgUi(): void {
+    if (!this.activeJob) return;
+    const selectedSeg = this.getSelectedSegment();
+    if (!selectedSeg && this.bgEditScope === "selected") {
+      this.bgEditScope = "all";
+    }
+    this.bgScopeSelectedBtn.disabled = !selectedSeg;
+    this.bgScopeSelectedBtn.textContent = selectedSeg
+      ? `Selected #${selectedSeg.seq}${selectedSeg.bg_override ? " ●" : ""}`
+      : "Selected Caption";
+    this.bgScopeAllBtn.classList.toggle("active", this.bgEditScope === "all");
+    this.bgScopeAllBtn.setAttribute("aria-pressed", String(this.bgEditScope === "all"));
+    this.bgScopeSelectedBtn.classList.toggle("active", this.bgEditScope === "selected");
+    this.bgScopeSelectedBtn.setAttribute("aria-pressed", String(this.bgEditScope === "selected"));
+
+    const activeBg =
+      this.bgEditScope === "selected" && selectedSeg
+        ? resolveEffectiveCaptionBg(this.activeJob.style, selectedSeg)
+        : extractBgFromStyle(this.activeJob.style);
+
+    this.stBgEnabled.checked = activeBg.bg_enabled;
+    this.stBgEnabledLabel.textContent = activeBg.bg_enabled ? "On" : "Off";
+    this.captionBgControls.dataset.disabled = String(!activeBg.bg_enabled);
+    this.stBgColor.value = activeBg.bg_color;
+    this.stBgOpacity.value = String(activeBg.bg_opacity);
+    this.stBgOpacityVal.textContent = String(activeBg.bg_opacity);
+    this.stBgPadX.value = String(activeBg.bg_padding_x);
+    this.stBgPadXVal.textContent = String(activeBg.bg_padding_x);
+    this.stBgPadY.value = String(activeBg.bg_padding_y);
+    this.stBgPadYVal.textContent = String(activeBg.bg_padding_y);
+    this.stBgRadius.value = String(activeBg.bg_border_radius);
+    this.stBgRadiusVal.textContent = String(activeBg.bg_border_radius);
+
+    this.stBgResetSegBtn.hidden = !(selectedSeg && selectedSeg.bg_override);
+    this.renderBgPresetsRow(activeBg);
+  }
+
+  private renderBgPresetsRow(activeBg: CaptionBackgroundStyle): void {
+    this.bgPresetsRow.replaceChildren();
+    for (const p of CAPTION_BG_PRESETS) {
+      const isMatch =
+        p.bg.bg_enabled === activeBg.bg_enabled &&
+        (!p.bg.bg_enabled ||
+          (p.bg.bg_color.toLowerCase() === activeBg.bg_color.toLowerCase() &&
+            Math.abs(p.bg.bg_opacity - activeBg.bg_opacity) <= 2 &&
+            p.bg.bg_border_radius === activeBg.bg_border_radius));
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `bg-preset-chip${isMatch ? " active" : ""}`;
+      const swatch = document.createElement("span");
+      swatch.className = "bg-preset-swatch";
+      swatch.style.background = p.bg.bg_enabled
+        ? p.bg.bg_color
+        : "repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(130,124,116,0.55) 3px, rgba(130,124,116,0.55) 5px)";
+      swatch.style.opacity = p.bg.bg_enabled ? String(Math.max(0.35, p.bg.bg_opacity / 100)) : "0.85";
+      const lbl = document.createElement("span");
+      lbl.textContent = p.label;
+      btn.append(swatch, lbl);
+      btn.addEventListener("click", () => {
+        this.applyCaptionBgPatch({ ...p.bg });
+      });
+      this.bgPresetsRow.appendChild(btn);
+    }
+  }
+
+  private applyCaptionBgPatch(patch: Partial<CaptionBackgroundStyle>): void {
+    if (!this.activeJob) return;
+    this.pushStyleUndoDebounced();
+    const selectedSeg = this.getSelectedSegment();
+    if (this.bgEditScope === "selected" && selectedSeg) {
+      const current = resolveEffectiveCaptionBg(this.activeJob.style, selectedSeg);
+      const nextBg: CaptionBackgroundStyle = { ...current, ...patch };
+      selectedSeg.bg_override = nextBg;
+      this.syncCaptionBgUi();
+      this.renderSegments(this.activeJob);
+      this.updateFrameSync();
+      void updateSegment(this.activeJob.id, selectedSeg.id, { bg_override: nextBg }).catch(() => {});
+      return;
+    }
+
+    const current = extractBgFromStyle(this.activeJob.style);
+    const nextBg: CaptionBackgroundStyle = { ...current, ...patch };
+    this.activeJob.style = {
+      ...this.activeJob.style,
+      ...nextBg,
+    };
+    this.syncCaptionBgUi();
+    this.scheduleStyleSave();
+    this.updateFrameSync();
+  }
+
+  private async handleApplyBgToAllCaptions(): Promise<void> {
+    if (!this.activeJob) return;
+    this.pushUndoSnapshot();
+    const selectedSeg = this.getSelectedSegment();
+    const targetBg =
+      this.bgEditScope === "selected" && selectedSeg
+        ? resolveEffectiveCaptionBg(this.activeJob.style, selectedSeg)
+        : extractBgFromStyle(this.activeJob.style);
+    try {
+      const res = await applyBgToAllSegments(this.activeJob.id, targetBg);
+      this.activeJob.style = normalizeCaptionStyle(res.style);
+      this.activeJob.segments = res.segments;
+      this.bgEditScope = "all";
+      this.syncStyleInputsFromJob(this.activeJob.style);
+      this.renderSegments(this.activeJob);
+      this.updateFrameSync();
+      this.showToast(
+        targetBg.bg_enabled
+          ? `Applied caption background (${targetBg.bg_opacity}% opacity) to all ${res.segments.length} captions.`
+          : `Turned caption background OFF across all ${res.segments.length} captions.`,
+      );
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Could not apply background to all captions.");
+    }
+  }
+
+  private async handleResetSelectedBgOverride(): Promise<void> {
+    if (!this.activeJob) return;
+    const selectedSeg = this.getSelectedSegment();
+    if (!selectedSeg || !selectedSeg.bg_override) return;
+    this.pushUndoSnapshot();
+    try {
+      selectedSeg.bg_override = null;
+      await updateSegment(this.activeJob.id, selectedSeg.id, { bg_override: null });
+      this.syncCaptionBgUi();
+      this.renderSegments(this.activeJob);
+      this.updateFrameSync();
+      this.showToast(`Reset caption #${selectedSeg.seq} to inherit project background.`);
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Could not reset caption override.");
+    }
+  }
+
+  private async handleRetranslateProjectTarget(): Promise<void> {
+    if (!this.activeJob) return;
+    const nextTarget = this.editorTargetLangSelect.value || "en";
+    this.editorRetranslateTargetBtn.disabled = true;
+    this.editorRetranslateTargetBtn.textContent = "Translating…";
+    this.pushUndoSnapshot();
+    try {
+      const res = await retranslateProjectTarget(this.activeJob.id, nextTarget);
+      const fresh = await fetchJob(this.activeJob.id);
+      this.activeJob = fresh;
+      this.renderActiveJob(fresh);
+      await this.refreshProjects();
+      this.showToast(
+        `Translated ${res.segments.length} captions into ${formatTargetLanguageLabel(nextTarget)} via ${formatModelDisplayName(res.provider, res.model)}`,
+      );
+    } catch (err) {
+      this.undoStack.pop();
+      this.updateUndoRedoButtons();
+      this.showToast(err instanceof Error ? err.message : "Target language translation failed.");
+    } finally {
+      this.editorRetranslateTargetBtn.disabled = false;
+      this.editorRetranslateTargetBtn.textContent = "Translate";
+    }
   }
 
   private scheduleStyleSave(): void {
@@ -2698,6 +2950,7 @@ class BayanVideoStudio {
         this.selectedSegmentId = seg.id;
         this.mediaEl().currentTime = seg.start_sec;
         this.updateTimelineButtons();
+        this.syncCaptionBgUi();
         this.renderTimeline(job);
         this.renderSegments(job);
         this.updateFrameSync();
@@ -2716,14 +2969,25 @@ class BayanVideoStudio {
     this.tlMergeBtn.disabled = !(hasSelected && idx + 1 < segs.length);
   }
 
-  // --- Undo / Redo ---
+  // --- Undo / Redo (Covers Captions + Caption Background + Style Changes) ---
 
   private pushUndoSnapshot(): void {
     if (!this.activeJob) return;
-    this.undoStack.push(structuredClone(this.activeJob.segments));
+    this.undoStack.push({
+      segments: structuredClone(this.activeJob.segments),
+      style: structuredClone(this.activeJob.style),
+    });
     if (this.undoStack.length > 30) this.undoStack.shift();
     this.redoStack = [];
     this.updateUndoRedoButtons();
+  }
+
+  private pushStyleUndoDebounced(): void {
+    const now = Date.now();
+    if (now - this.lastStyleUndoAt > 750) {
+      this.pushUndoSnapshot();
+    }
+    this.lastStyleUndoAt = now;
   }
 
   private updateUndoRedoButtons(): void {
@@ -2734,29 +2998,41 @@ class BayanVideoStudio {
   private async handleUndo(): Promise<void> {
     if (!this.activeJob || this.undoStack.length === 0) return;
     const prev = this.undoStack.pop()!;
-    this.redoStack.push(structuredClone(this.activeJob.segments));
-    const restored = await restoreSegmentsSnapshot(this.activeJob.id, prev);
+    this.redoStack.push({
+      segments: structuredClone(this.activeJob.segments),
+      style: structuredClone(this.activeJob.style),
+    });
+    const restored = await restoreSegmentsSnapshot(this.activeJob.id, prev.segments);
+    const restoredStyle = await saveJobStyle(this.activeJob.id, prev.style);
     this.activeJob.segments = restored;
+    this.activeJob.style = normalizeCaptionStyle(restoredStyle);
     this.editingSegmentId = null;
     this.updateUndoRedoButtons();
+    this.syncStyleInputsFromJob(this.activeJob.style);
     this.renderTimeline(this.activeJob);
     this.renderSegments(this.activeJob);
     this.updateFrameSync();
-    this.showToast("Undid last caption change.");
+    this.showToast("Undid last caption or style change.");
   }
 
   private async handleRedo(): Promise<void> {
     if (!this.activeJob || this.redoStack.length === 0) return;
     const next = this.redoStack.pop()!;
-    this.undoStack.push(structuredClone(this.activeJob.segments));
-    const restored = await restoreSegmentsSnapshot(this.activeJob.id, next);
+    this.undoStack.push({
+      segments: structuredClone(this.activeJob.segments),
+      style: structuredClone(this.activeJob.style),
+    });
+    const restored = await restoreSegmentsSnapshot(this.activeJob.id, next.segments);
+    const restoredStyle = await saveJobStyle(this.activeJob.id, next.style);
     this.activeJob.segments = restored;
+    this.activeJob.style = normalizeCaptionStyle(restoredStyle);
     this.editingSegmentId = null;
     this.updateUndoRedoButtons();
+    this.syncStyleInputsFromJob(this.activeJob.style);
     this.renderTimeline(this.activeJob);
     this.renderSegments(this.activeJob);
     this.updateFrameSync();
-    this.showToast("Redid caption change.");
+    this.showToast("Redid caption or style change.");
   }
 
   // --- Timeline & Segment Mutations ---
@@ -2916,6 +3192,7 @@ class BayanVideoStudio {
       tBtn.addEventListener("click", () => {
         this.selectedSegmentId = seg.id;
         this.mediaEl().currentTime = seg.start_sec;
+        this.syncCaptionBgUi();
         this.renderTimeline(job);
         this.renderSegments(job);
         this.updateFrameSync();
@@ -2926,6 +3203,14 @@ class BayanVideoStudio {
       cpsBadge.className = `edited-pill ${seg.cps > 21 ? "cps-fast" : "cps-ok"}`;
       cpsBadge.textContent = `${seg.cps} cps`;
       left.appendChild(cpsBadge);
+
+      if (seg.bg_override) {
+        const bgBadge = document.createElement("span");
+        bgBadge.className = "seg-bg-badge";
+        bgBadge.textContent = seg.bg_override.bg_enabled ? `BG ${seg.bg_override.bg_opacity}%` : "BG Off";
+        bgBadge.title = "Custom per-caption background override active";
+        left.appendChild(bgBadge);
+      }
 
       if (seg.uncertain) {
         const u = document.createElement("span");
@@ -2949,6 +3234,7 @@ class BayanVideoStudio {
       editBtn.addEventListener("click", () => {
         this.selectedSegmentId = seg.id;
         this.editingSegmentId = isEditing ? null : seg.id;
+        this.syncCaptionBgUi();
         this.renderSegments(job);
       });
       right.appendChild(editBtn);
@@ -2970,7 +3256,7 @@ class BayanVideoStudio {
         transBox.className = "track-box";
         const tl = document.createElement("span");
         tl.className = "track-label";
-        tl.textContent = `Translated (${tgtLang.toUpperCase()})`;
+        tl.textContent = `Translated (${formatTargetLanguageLabel(job.target_language)})`;
         const tp = document.createElement("p");
         tp.className = "track-text";
         tp.dir = job.target_is_rtl ? "rtl" : "ltr";
@@ -3037,10 +3323,11 @@ class BayanVideoStudio {
 
     const trLbl = document.createElement("label");
     trLbl.className = "track-label";
-    trLbl.textContent = `Translated Caption (${tgtLang.toUpperCase()})`;
+    trLbl.textContent = `Translated Caption (${formatTargetLanguageLabel(job.target_language)})`;
     const trInput = document.createElement("textarea");
     trInput.className = "segment-textarea";
     trInput.dir = job.target_is_rtl ? "rtl" : "ltr";
+    trInput.lang = tgtLang;
     trInput.value = seg.english_text;
 
     const origLbl = document.createElement("label");
@@ -3049,6 +3336,7 @@ class BayanVideoStudio {
     const origInput = document.createElement("textarea");
     origInput.className = "segment-textarea";
     origInput.dir = job.is_rtl ? "rtl" : "ltr";
+    origInput.lang = origLang;
     origInput.value = seg.original_text;
 
     const imeSafeEnter = (ev: KeyboardEvent) => {
@@ -3184,7 +3472,8 @@ class BayanVideoStudio {
       card.append(top, cat);
       card.addEventListener("click", () => {
         if (!this.activeJob) return;
-        this.activeJob.style = { ...preset.style, preset_id: preset.id };
+        this.pushUndoSnapshot();
+        this.activeJob.style = normalizeCaptionStyle({ ...preset.style, preset_id: preset.id });
         this.syncStyleInputsFromJob(this.activeJob.style);
         this.scheduleStyleSave();
         this.updateFrameSync();
@@ -3599,7 +3888,7 @@ class BayanVideoStudio {
       const row = document.createElement("div");
       row.className = "glossary-row";
       const txt = document.createElement("span");
-      txt.textContent = `${g.source_term}  →  ${g.target_term}${g.aliases ? ` (aliases: ${g.aliases})` : ""}`;
+      txt.textContent = `[${(g.target_lang || "en").toUpperCase()}] ${g.source_term}  →  ${g.target_term}${g.aliases ? ` (aliases: ${g.aliases})` : ""}`;
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "btn btn-ghost btn-sm";
@@ -3619,7 +3908,7 @@ class BayanVideoStudio {
         source_term: this.glSource.value.trim(),
         target_term: this.glTarget.value.trim(),
         source_lang: "ar",
-        target_lang: "en",
+        target_lang: this.glTargetLang.value || "en",
         aliases: this.glAliases.value.trim(),
       });
       this.glSource.value = "";
@@ -3659,12 +3948,13 @@ class BayanVideoStudio {
 
   private async handleRetryJob(): Promise<void> {
     if (!this.activeJob) return;
+    const isCloudMode = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
     await retryJob(this.activeJob.id, {
-      asr_provider: this.asrProviderSelect.value || "local_whisper",
-      translation_provider: this.translationProvSelect.value,
+      asr_provider: isCloudMode ? "cloud_whisper" : (this.asrProviderSelect.value || "local_whisper"),
+      translation_provider: isCloudMode ? "cloud_contextual" : this.translationProvSelect.value,
       translation_model: this.translationModelSelect.value || "nllb-200-600m-int8",
-      source_language: this.sourceLangSelect.value,
-      target_language: this.targetLangSelect.value,
+      source_language: this.activeJob.source_language || this.sourceLangSelect.value,
+      target_language: this.editorTargetLangSelect.value || this.activeJob.target_language || this.targetLangSelect.value,
       whisper_model: this.whisperModelSelect.value,
     });
     await this.openProjectInEditor(this.activeJob.id);

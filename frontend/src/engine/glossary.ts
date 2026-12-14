@@ -139,7 +139,9 @@ export function applyScholarlyGlossary(
 ): string {
   if (!translatedText || !translatedText.trim()) return translatedText;
   let out = translatedText.trim();
-  const isTargetEn = (targetLang || "en").toLowerCase().startsWith("en");
+  const tgtBase = (targetLang || "en").trim().toLowerCase().split("-")[0];
+  const isTargetEn = tgtBase === "en";
+  const isTargetBn = tgtBase === "bn";
   const isSourceAr = (sourceLang || "").toLowerCase().startsWith("ar") || /[\u0600-\u06FF]/.test(sourceText);
 
   if (isTargetEn && isSourceAr) {
@@ -168,9 +170,25 @@ export function applyScholarlyGlossary(
     }
   }
 
-  // Apply user-defined custom glossary entries
+  // Natural Bangladeshi Bangla scholarly cleanup when translating Arabic -> Bangla
+  if (isTargetBn && isSourceAr) {
+    if (/ابن\s+ت[يمن]+ية/.test(sourceText)) {
+      out = out.replace(/\bIbn\s+Taymiyy?ah?\b/gi, "ইবনে তাইমিয়া");
+    }
+    if (/حران/.test(sourceText)) {
+      out = out.replace(/\bHarr?an\b/gi, "হাররান");
+    }
+    if (/القرآن/.test(sourceText)) {
+      out = out.replace(/\b(?:the\s+Noble\s+)?Qur'?an\b/gi, "কুরআন");
+    }
+  }
+
+  // Apply ONLY user-defined custom glossary entries whose target_lang matches the active targetLanguage!
+  // Prevents English glossary rules (e.g. "ابن تيمية -> Ibn Taymiyyah") from leaking into Bangla output.
   for (const entry of customEntries) {
     if (!entry.source_term?.trim() || !entry.target_term?.trim()) continue;
+    const entryTgt = (entry.target_lang || "en").trim().toLowerCase().split("-")[0];
+    if (entryTgt !== tgtBase) continue;
     const matchesSource =
       sourceText.toLowerCase().includes(entry.source_term.trim().toLowerCase());
     if (!matchesSource) continue;

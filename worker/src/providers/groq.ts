@@ -21,7 +21,9 @@ import {
   buildTranslationSystemPrompt,
   extractJsonArray,
   normalizeLangShort,
+  normalizeTargetLang,
   parseNumberedLines,
+  validateTranslatedOutput,
 } from "./types";
 
 const MAX_GROQ_FREE_BYTES = 24 * 1024 * 1024; // Safety margin below Groq's 25 MB free-tier upload cap
@@ -92,7 +94,7 @@ export function getGroqHealth(env: Env, groqAudioSecUsed: number, groqAudioSecBu
     models: {
       asr: ["whisper-large-v3-turbo", "whisper-large-v3"],
       speech_translation: ["whisper-large-v3"],
-      text_translation: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+      text_translation: ["qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-120b"],
     },
     privacy: {
       zero_data_retention: true, // when ZDR enabled in GroqConsole Data Controls; no model training contractually
@@ -310,70 +312,95 @@ export async function runGroqContextualTranslation(
   const apiKey = (byokKey || env.GROQ_API_KEY || "").trim();
   if (!apiKey) throw new Error("GROQ_UNCONFIGURED");
   const t0 = Date.now();
-  const defaultCandidates = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+  const normTgt = normalizeTargetLang(req.targetLanguage).code;
+  const defaultCandidates =
+    normTgt === "bn"
+      ? ["qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-120b"]
+      : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"];
   const candidates =
     req.preferredMtModel && defaultCandidates.includes(req.preferredMtModel)
       ? [req.preferredMtModel, ...defaultCandidates.filter((m) => m !== req.preferredMtModel)]
       : defaultCandidates;
   let usedModel = candidates[0];
   const resultMap = new Map<number, string>();
-  const batchSize = 18;
+  const batchSize = 14;
 
   for (let i = 0; i < req.cues.length; i += batchSize) {
     const batch = req.cues.slice(i, i + batchSize);
-    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, req.targetLanguage, req.glossary);
+    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
 
-    let content = "";
+    let batchResolved = false;
     let lastErr: Error | null = null;
     for (const model of candidates) {
-      const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          max_tokens: Math.min(2048, Math.max(256, batch.length * 90)),
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPayload },
-          ],
-        }),
-      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25_000);
+      try {
+        const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            max_tokens: Math.min(4096, Math.max(512, batch.length * (normTgt === "bn" ? 200 : 110))),
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPayload },
+            ],
+          }),
+          signal: ctrl.signal,
+        });
 
-      if (!byokKey) inspectGroqRateHeaders(resp.headers);
-      if (!resp.ok) {
-        if (!byokKey && resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
-        lastErr = new Error(`GROQ_MT_${resp.status}`);
-        continue;
-      }
-
-      const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      content = (data?.choices?.[0]?.message?.content || "").trim();
-      usedModel = model;
-      if (content) {
-        lastErr = null;
-        break;
-      }
-    }
-    if (lastErr && !content) throw lastErr;
-
-    const parsed = extractJsonArray(content);
-    if (parsed) {
-      for (const item of parsed) {
-        if (batch.some((b) => b.id === item.id) && item.translation) {
-          resultMap.set(item.id, item.translation);
+        if (!byokKey) inspectGroqRateHeaders(resp.headers);
+        if (!resp.ok) {
+          if (!byokKey && resp.status === 429) groqCooldownUntilMs = Date.now() + parseRetryAfterSec(resp.headers) * 1000;
+          lastErr = new Error(`GROQ_MT_${resp.status}`);
+          continue;
         }
+
+        const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const content = (data?.choices?.[0]?.message?.content || "").trim();
+        if (!content) {
+          lastErr = new Error(`GROQ_MT_EMPTY:${model}`);
+          continue;
+        }
+
+        const batchMap = new Map<number, string>();
+        const parsed = extractJsonArray(content);
+        if (parsed) {
+          for (const item of parsed) {
+            if (batch.some((b) => b.id === item.id) && item.translation) {
+              batchMap.set(item.id, item.translation);
+            }
+          }
+        }
+        if (batchMap.size < batch.length) {
+          const lines = parseNumberedLines(content, batch.map((b) => b.id));
+          for (const [k, v] of lines.entries()) {
+            if (!batchMap.has(k)) batchMap.set(k, v);
+          }
+        }
+
+        const validation = validateTranslatedOutput(batch, batchMap, normTgt, req.sourceLanguage);
+        if (validation.valid) {
+          for (const [k, v] of batchMap.entries()) resultMap.set(k, v);
+          usedModel = model;
+          lastErr = null;
+          batchResolved = true;
+          break;
+        }
+        lastErr = new Error(`TARGET_LANGUAGE_MISMATCH: Groq ${model} (${validation.reason})`);
+      } catch (err) {
+        lastErr = err instanceof Error ? err : new Error(String(err));
+      } finally {
+        clearTimeout(timer);
       }
     }
-    if (resultMap.size < batch.length) {
-      const lines = parseNumberedLines(content, batch.map((b) => b.id));
-      for (const [k, v] of lines.entries()) {
-        if (!resultMap.has(k)) resultMap.set(k, v);
-      }
+    if (!batchResolved) {
+      throw lastErr || new Error(`TARGET_LANGUAGE_MISMATCH: Groq could not produce valid ${normTgt} translation.`);
     }
   }
 

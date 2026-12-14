@@ -48,6 +48,24 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         }
     }
 
+    static final class BgOverride {
+        final boolean enabled;
+        final int color;
+        final float opacity;
+        final float paddingX;
+        final float paddingY;
+        final float borderRadius;
+
+        BgOverride(boolean enabled, int color, float opacity, float paddingX, float paddingY, float borderRadius) {
+            this.enabled = enabled;
+            this.color = color;
+            this.opacity = opacity;
+            this.paddingX = paddingX;
+            this.paddingY = paddingY;
+            this.borderRadius = borderRadius;
+        }
+    }
+
     static final class SubtitleCue {
         final long startUs;
         final long endUs;
@@ -55,14 +73,24 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         final String originalText;
         final String englishText;
         final List<WordCue> words;
+        final BgOverride bgOverride;
 
-        SubtitleCue(long startUs, long endUs, String speaker, String originalText, String englishText, List<WordCue> words) {
+        SubtitleCue(
+                long startUs,
+                long endUs,
+                String speaker,
+                String originalText,
+                String englishText,
+                List<WordCue> words,
+                BgOverride bgOverride
+        ) {
             this.startUs = startUs;
             this.endUs = endUs;
             this.speaker = speaker;
             this.originalText = originalText;
             this.englishText = englishText;
             this.words = words;
+            this.bgOverride = bgOverride;
         }
     }
 
@@ -75,8 +103,12 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
     private final int textColor;
     private final int highlightColor;
     private final int secondaryColor;
+    private final boolean bgEnabled;
     private final int bgColor;
     private final float bgOpacity;
+    private final float bgPaddingX;
+    private final float bgPaddingY;
+    private final float bgBorderRadius;
     private final int outlineColor;
     private final float outlineWidth;
     private final float shadowDepth;
@@ -122,8 +154,12 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         this.highlightColor = parseColorSafe(st.optString("highlight_color", "#FACC15"), Color.rgb(250, 204, 21));
         this.secondaryColor = parseColorSafe(st.optString("secondary_color", "#F3E7C9"), Color.rgb(243, 231, 201));
         this.bgColor = parseColorSafe(st.optString("bg_color", "#000000"), Color.BLACK);
-        float rawOp = (float) st.optDouble("bg_opacity", 70.0);
-        this.bgOpacity = rawOp > 1.0f ? Math.max(0f, Math.min(1f, rawOp / 100f)) : Math.max(0f, Math.min(1f, rawOp));
+        float rawOp = (float) st.optDouble("bg_opacity", 60.0);
+        this.bgOpacity = normalizeOpacity(rawOp);
+        this.bgEnabled = st.has("bg_enabled") ? st.optBoolean("bg_enabled", true) : (this.bgOpacity > 0.01f);
+        this.bgPaddingX = clampFloat((float) st.optDouble("bg_padding_x", 14.0), 2f, 48f);
+        this.bgPaddingY = clampFloat((float) st.optDouble("bg_padding_y", 7.0), 2f, 32f);
+        this.bgBorderRadius = clampFloat((float) st.optDouble("bg_border_radius", 8.0), 0f, 32f);
         this.outlineColor = parseColorSafe(st.optString("outline_color", "#000000"), Color.BLACK);
         this.outlineWidth = (float) st.optDouble("outline_width", 2.0);
         this.shadowDepth = (float) st.optDouble("shadow_depth", 2.0);
@@ -155,6 +191,16 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         }
     }
 
+    private static float normalizeOpacity(float rawOp) {
+        if (Float.isNaN(rawOp) || Float.isInfinite(rawOp)) return 0.6f;
+        return rawOp > 1.0f ? Math.max(0f, Math.min(1f, rawOp / 100f)) : Math.max(0f, Math.min(1f, rawOp));
+    }
+
+    private static float clampFloat(float v, float lo, float hi) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return lo;
+        return Math.max(lo, Math.min(hi, v));
+    }
+
     private static List<SubtitleCue> parseSegments(String json) {
         List<SubtitleCue> list = new ArrayList<>();
         if (json == null || json.isEmpty()) return list;
@@ -184,7 +230,18 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
                         }
                     }
                 }
-                list.add(new SubtitleCue(sUs, Math.max(sUs + 100_000L, eUs), spk, orig, eng, wList));
+                BgOverride bgOv = null;
+                JSONObject bgObj = o.optJSONObject("bg_override");
+                if (bgObj != null) {
+                    float ovOp = normalizeOpacity((float) bgObj.optDouble("bg_opacity", 60.0));
+                    boolean ovEn = bgObj.has("bg_enabled") ? bgObj.optBoolean("bg_enabled", true) : (ovOp > 0.01f);
+                    int ovCol = parseColorSafe(bgObj.optString("bg_color", "#000000"), Color.BLACK);
+                    float ovPx = clampFloat((float) bgObj.optDouble("bg_padding_x", 14.0), 2f, 48f);
+                    float ovPy = clampFloat((float) bgObj.optDouble("bg_padding_y", 7.0), 2f, 32f);
+                    float ovRad = clampFloat((float) bgObj.optDouble("bg_border_radius", 8.0), 0f, 32f);
+                    bgOv = new BgOverride(ovEn, ovCol, ovOp, ovPx, ovPy, ovRad);
+                }
+                list.add(new SubtitleCue(sUs, Math.max(sUs + 100_000L, eUs), spk, orig, eng, wList, bgOv));
             }
         } catch (Exception ignored) {
         }
@@ -241,8 +298,15 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         float primaryPx = Math.max(18f, fontSize * scale);
         float secondaryPx = Math.max(15f, fontSize * 0.84f * scale);
         int usableW = Math.max(160, Math.round(width * (Math.max(40f, Math.min(94f, maxWidthPct)) / 100f)));
-        float padX = 16f * scale;
-        float padY = 8f * scale;
+        BgOverride ov = cue.bgOverride;
+        boolean effBgEnabled = ov != null ? ov.enabled : bgEnabled;
+        int effBgColor = ov != null ? ov.color : bgColor;
+        float effBgOpacity = ov != null ? ov.opacity : bgOpacity;
+        float effPadX = (ov != null ? ov.paddingX : bgPaddingX) * scale;
+        float effPadY = (ov != null ? ov.paddingY : bgPaddingY) * scale;
+        float effRadius = (ov != null ? ov.borderRadius : bgBorderRadius) * scale;
+        float drawPadX = effBgEnabled ? effPadX : 4f * scale;
+        float drawPadY = effBgEnabled ? effPadY : 2f * scale;
 
         CharSequence primarySeq = buildStyledSequence(fullPrimary, activeWordIdx);
         StaticLayout primaryLayout = buildLayout(primarySeq, primaryPx, usableW, primaryRtl, textColor, false);
@@ -257,8 +321,8 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
                 ? buildLayout(cue.originalText, secondaryPx, usableW, sourceRtl, outlineColor, true)
                 : null;
 
-        float primaryBlockH = primaryLayout.getHeight() + padY * 2f;
-        float secondaryBlockH = secondaryLayout != null ? (secondaryLayout.getHeight() + padY * 2f) : 0f;
+        float primaryBlockH = primaryLayout.getHeight() + drawPadY * 2f;
+        float secondaryBlockH = secondaryLayout != null ? (secondaryLayout.getHeight() + drawPadY * 2f) : 0f;
         float gap = secondaryLayout != null ? (12f * scale) : 0f;
         float totalBlockH = primaryBlockH + secondaryBlockH + gap;
 
@@ -273,11 +337,11 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         }
 
         // Draw primary block at bottom
-        drawBlock(primaryLayout, primaryStroke, bottomY - primaryBlockH, padX, padY, scale);
+        drawBlock(primaryLayout, primaryStroke, bottomY - primaryBlockH, drawPadX, drawPadY, effBgEnabled, effBgColor, effBgOpacity, effRadius);
 
         // Draw secondary (original Arabic/Urdu) cleanly stacked above without overlap
         if (secondaryLayout != null) {
-            drawBlock(secondaryLayout, secondaryStroke, bottomY - primaryBlockH - gap - secondaryBlockH, padX, padY, scale);
+            drawBlock(secondaryLayout, secondaryStroke, bottomY - primaryBlockH - gap - secondaryBlockH, drawPadX, drawPadY, effBgEnabled, effBgColor, effBgOpacity, effRadius);
         }
 
         return cachedBitmap;
@@ -338,7 +402,10 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
             float blockTopY,
             float padX,
             float padY,
-            float scale
+            boolean drawBg,
+            int boxColor,
+            float boxOpacity,
+            float boxRadius
     ) {
         float maxLineW = 0f;
         for (int i = 0; i < fillLayout.getLineCount(); i++) {
@@ -347,13 +414,13 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
         float centerX = width / 2f;
         float blockH = fillLayout.getHeight() + padY * 2f;
 
-        if (bgOpacity > 0.03f && maxLineW > 4f) {
+        if (drawBg && boxOpacity > 0.01f && maxLineW > 4f) {
             Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             bgPaint.setColor(Color.argb(
-                    Math.round(bgOpacity * 255f),
-                    Color.red(bgColor),
-                    Color.green(bgColor),
-                    Color.blue(bgColor)
+                    Math.round(boxOpacity * 255f),
+                    Color.red(boxColor),
+                    Color.green(boxColor),
+                    Color.blue(boxColor)
             ));
             RectF rect = new RectF(
                     Math.max(8f, centerX - maxLineW / 2f - padX),
@@ -361,7 +428,7 @@ public final class BayanSubtitleOverlay extends BitmapOverlay {
                     Math.min(width - 8f, centerX + maxLineW / 2f + padX),
                     blockTopY + blockH
             );
-            float rad = 8f * scale;
+            float rad = Math.min(boxRadius, Math.min(rect.width(), rect.height()) / 2f);
             cachedCanvas.drawRoundRect(rect, rad, rad, bgPaint);
         }
 

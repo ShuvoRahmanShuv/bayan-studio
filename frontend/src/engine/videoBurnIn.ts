@@ -1,6 +1,6 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { CaptionStyle, SegmentItem } from "../types";
-import { isRtlLang } from "./stylePresets";
+import { isRtlLang, normalizeCaptionStyle, resolveEffectiveCaptionBg } from "./stylePresets";
 import { projectWordTimings, wrapBalancedLines } from "./subtitleSync";
 
 export interface BurnInOptions {
@@ -97,38 +97,48 @@ export function renderCaptionsOnCanvas(
   const seg = segments.find((s) => tSec >= s.start_sec && tSec <= s.end_sec);
   if (!seg) return;
 
+  const normStyle = normalizeCaptionStyle(style);
+  const bg = resolveEffectiveCaptionBg(normStyle, seg);
+
   const scale = Math.min(width, height) / 720;
-  const primaryFontPx = Math.max(16, Math.round(style.font_size * scale));
-  const secondaryFontPx = Math.max(14, Math.round(style.font_size * 0.86 * scale));
-  const weight = style.font_weight === "bold" ? "700" : "400";
-  const fontFallback = '"Segoe UI", "Tahoma", "Noto Naskh Arabic", Arial, sans-serif';
-  const primaryFont = `${weight} ${primaryFontPx}px "${style.font_family}", ${fontFallback}`;
-  const secondaryFont = `${weight} ${secondaryFontPx}px "${isRtlLang(sourceLang) ? "Tahoma" : style.font_family}", ${fontFallback}`;
+  const primaryFontPx = Math.max(16, Math.round(normStyle.font_size * scale));
+  const secondaryFontPx = Math.max(14, Math.round(normStyle.font_size * 0.86 * scale));
+  const weight = normStyle.font_weight === "bold" ? "700" : "400";
+  const fontFallback = '"Noto Sans Bengali", "Nirmala UI", "Segoe UI", "Tahoma", "Noto Naskh Arabic", Arial, sans-serif';
 
   const prefix = includeSpeakers && seg.speaker ? `[${seg.speaker}] ` : "";
   const orig = (seg.original_text || "").trim();
   const trans = (seg.english_text || "").trim();
 
-  const primaryText = style.caption_mode === "original" ? orig : trans || orig;
-  const primaryRtl = style.caption_mode === "original" ? isRtlLang(sourceLang) : isRtlLang(targetLang);
-  const showSecondary = style.caption_mode === "bilingual" && Boolean(orig) && Boolean(trans);
+  const primaryText = normStyle.caption_mode === "original" ? orig : trans || orig;
+  const primaryHasBn = /[\u0980-\u09FF]/.test(primaryText);
+  const secondaryHasBn = /[\u0980-\u09FF]/.test(orig);
+  const primaryFont = primaryHasBn
+    ? `${weight} ${primaryFontPx}px "Noto Sans Bengali", "${normStyle.font_family}", "Nirmala UI", ${fontFallback}`
+    : `${weight} ${primaryFontPx}px "${normStyle.font_family}", ${fontFallback}`;
+  const secondaryFont = secondaryHasBn
+    ? `${weight} ${secondaryFontPx}px "Noto Sans Bengali", "${normStyle.font_family}", "Nirmala UI", ${fontFallback}`
+    : `${weight} ${secondaryFontPx}px "${isRtlLang(sourceLang) ? "Tahoma" : normStyle.font_family}", ${fontFallback}`;
+
+  const primaryRtl = normStyle.caption_mode === "original" ? isRtlLang(sourceLang) : isRtlLang(targetLang);
+  const showSecondary = normStyle.caption_mode === "bilingual" && Boolean(orig) && Boolean(trans);
   const secondaryRtl = isRtlLang(sourceLang);
 
-  const usableW = Math.round(width * (Math.max(40, Math.min(94, style.max_width_pct)) / 100));
-  const maxCharsPrimary = Math.max(18, Math.min(60, Math.floor(usableW / Math.max(9, primaryFontPx * 0.54))));
-  const maxCharsSecondary = Math.max(20, Math.min(64, Math.floor(usableW / Math.max(9, secondaryFontPx * 0.52))));
+  const usableW = Math.round(width * (Math.max(40, Math.min(94, normStyle.max_width_pct)) / 100));
+  const maxCharsPrimary = Math.max(16, Math.min(60, Math.floor(usableW / Math.max(9, primaryFontPx * (primaryHasBn ? 0.58 : 0.54)))));
+  const maxCharsSecondary = Math.max(18, Math.min(64, Math.floor(usableW / Math.max(9, secondaryFontPx * (secondaryHasBn ? 0.56 : 0.52)))));
 
-  const primaryLines = wrapBalancedLines(`${prefix}${primaryText}`, maxCharsPrimary, style.max_lines);
-  const secondaryLines = showSecondary ? wrapBalancedLines(orig, maxCharsSecondary, style.max_lines) : [];
+  const primaryLines = wrapBalancedLines(`${prefix}${primaryText}`, maxCharsPrimary, normStyle.max_lines);
+  const secondaryLines = showSecondary ? wrapBalancedLines(orig, maxCharsSecondary, normStyle.max_lines) : [];
 
   // Fade / pop animation envelope
   let alpha = 1;
   let animScale = 1;
   const elapsed = tSec - seg.start_sec;
   const remaining = seg.end_sec - tSec;
-  if (style.animation === "fade") {
+  if (normStyle.animation === "fade") {
     alpha = Math.min(1, elapsed / 0.12, remaining / 0.1);
-  } else if (style.animation === "pop" && elapsed < 0.12) {
+  } else if (normStyle.animation === "pop" && elapsed < 0.12) {
     animScale = 0.92 + 0.08 * (elapsed / 0.12);
     alpha = Math.min(1, elapsed / 0.08);
   }
@@ -138,26 +148,28 @@ export function renderCaptionsOnCanvas(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const lineHPrimary = primaryFontPx * Math.max(1.1, style.line_spacing || 1.24);
-  const lineHSecondary = secondaryFontPx * Math.max(1.1, style.line_spacing || 1.24);
-  const padX = Math.round(16 * scale);
-  const padY = Math.round(8 * scale);
+  const lineHPrimary = primaryFontPx * Math.max(1.1, normStyle.line_spacing || 1.24);
+  const lineHSecondary = secondaryFontPx * Math.max(1.1, normStyle.line_spacing || 1.24);
+  const showBg = bg.bg_enabled && bg.bg_opacity > 0;
+  const padX = Math.max(2, Math.round(bg.bg_padding_x * scale));
+  const padY = Math.max(2, Math.round(bg.bg_padding_y * scale));
+  const radiusPx = Math.max(0, Math.round(bg.bg_border_radius * scale));
 
-  const primaryBlockH = primaryLines.length * lineHPrimary + padY * 2;
-  const secondaryBlockH = secondaryLines.length > 0 ? secondaryLines.length * lineHSecondary + padY * 2 : 0;
-  const gapBetweenBlocks = secondaryLines.length > 0 ? Math.round(14 * scale) : 0;
+  const primaryBlockH = primaryLines.length * lineHPrimary + (showBg ? padY * 2 : 0);
+  const secondaryBlockH = secondaryLines.length > 0 ? secondaryLines.length * lineHSecondary + (showBg ? padY * 2 : 0) : 0;
+  const gapBetweenBlocks = secondaryLines.length > 0 ? Math.round(12 * scale) : 0;
   const totalBlockH = primaryBlockH + secondaryBlockH + gapBetweenBlocks;
 
-  // Vertical anchor from alignment + position_y_pct
+  // Vertical anchor from alignment + position_y_pct (mirrors live DOM preview & Android Media3)
   let bottomY: number;
-  if (style.alignment === "top") {
-    const topY = Math.max(18 * scale, (style.position_y_pct / 100) * height);
+  if (normStyle.alignment === "top") {
+    const topY = Math.max(12 * scale, (normStyle.position_y_pct / 100) * height);
     bottomY = topY + totalBlockH;
-  } else if (style.alignment === "middle") {
-    const midY = (style.position_y_pct / 100) * height;
+  } else if (normStyle.alignment === "middle") {
+    const midY = (normStyle.position_y_pct / 100) * height;
     bottomY = midY + totalBlockH / 2;
   } else {
-    bottomY = Math.min(height - 16 * scale, (style.position_y_pct / 100) * height);
+    bottomY = Math.min(height - 12 * scale, (normStyle.position_y_pct / 100) * height);
   }
 
   const drawTextBlock = (
@@ -176,8 +188,9 @@ export function renderCaptionsOnCanvas(
     ctx.direction = isRtl ? "rtl" : "ltr";
 
     const lineWidths = lines.map((ln) => ctx.measureText(ln).width);
-    const maxLineW = Math.min(usableW, Math.max(...lineWidths, 40));
-    const blockH = lines.length * lineH + padY * 2;
+    const maxLineW = Math.min(usableW, Math.max(...lineWidths, 36));
+    const effPadY = showBg ? padY : 0;
+    const blockH = lines.length * lineH + effPadY * 2;
     const blockTopY = blockBottomY - blockH;
     const centerX = width / 2;
 
@@ -187,17 +200,17 @@ export function renderCaptionsOnCanvas(
       ctx.translate(-centerX, -(blockTopY + blockH / 2));
     }
 
-    // Translucent background pill / box (supports both 0..100 percent and 0..1 normalized opacity)
-    const normBgOpacity = style.bg_opacity > 1 ? style.bg_opacity / 100 : style.bg_opacity;
-    if (normBgOpacity > 0.03) {
-      ctx.fillStyle = hexToRgba(style.bg_color, normBgOpacity);
+    // Independent tight-wrapping Caption Background panel (follows caption position & bounds exactly)
+    if (showBg) {
+      const boxW = Math.min(width - Math.round(16 * scale), maxLineW + padX * 2);
+      ctx.fillStyle = hexToRgba(bg.bg_color, bg.bg_opacity / 100);
       drawRoundedRect(
         ctx,
-        centerX - maxLineW / 2 - padX,
+        centerX - boxW / 2,
         blockTopY,
-        maxLineW + padX * 2,
+        boxW,
         blockH,
-        Math.round(8 * scale),
+        radiusPx,
       );
     }
 
@@ -219,13 +232,13 @@ export function renderCaptionsOnCanvas(
       }
     }
 
-    const outlinePx = Math.max(0, style.outline_width * scale * 2);
-    const shadowPx = Math.max(0, style.shadow_depth * scale * 1.4);
+    const outlinePx = Math.max(0, normStyle.outline_width * scale * 2);
+    const shadowPx = Math.max(0, normStyle.shadow_depth * scale * 1.4);
 
     let globalWordCursor = 0;
     for (let li = 0; li < lines.length; li++) {
       const ln = lines[li];
-      const y = blockTopY + padY + li * lineH + lineH / 2;
+      const y = blockTopY + effPadY + li * lineH + lineH / 2;
 
       if (wantKaraoke && wordTimings.length) {
         const lineWords = ln.split(" ");
@@ -241,7 +254,7 @@ export function renderCaptionsOnCanvas(
           const wordCenterX = xCursor + wWidth / 2;
 
           ctx.save();
-          if (isActive && style.animation === "karaoke") {
+          if (isActive && normStyle.animation === "karaoke") {
             ctx.translate(wordCenterX, y);
             ctx.scale(1.08, 1.08);
             ctx.translate(-wordCenterX, -y);
@@ -255,10 +268,10 @@ export function renderCaptionsOnCanvas(
             ctx.lineJoin = "round";
             ctx.miterLimit = 2;
             ctx.lineWidth = outlinePx;
-            ctx.strokeStyle = style.outline_color || "#000000";
+            ctx.strokeStyle = normStyle.outline_color || "#000000";
             ctx.strokeText(wText, wordCenterX, y);
           }
-          ctx.fillStyle = isActive ? style.highlight_color || "#FACC15" : textColor;
+          ctx.fillStyle = isActive ? normStyle.highlight_color || "#FACC15" : textColor;
           ctx.fillText(wText, wordCenterX, y);
           ctx.restore();
 
@@ -275,7 +288,7 @@ export function renderCaptionsOnCanvas(
           ctx.lineJoin = "round";
           ctx.miterLimit = 2;
           ctx.lineWidth = outlinePx;
-          ctx.strokeStyle = style.outline_color || "#000000";
+          ctx.strokeStyle = normStyle.outline_color || "#000000";
           ctx.strokeText(ln, centerX, y);
         }
         ctx.fillStyle = textColor;
@@ -291,10 +304,10 @@ export function renderCaptionsOnCanvas(
     primaryFont,
     primaryFontPx,
     lineHPrimary,
-    style.text_color || "#FFFFFF",
+    normStyle.text_color || "#FFFFFF",
     bottomY,
     primaryRtl,
-    style.active_word_highlight || style.animation === "karaoke",
+    normStyle.active_word_highlight || normStyle.animation === "karaoke",
   );
   if (secondaryLines.length) {
     drawTextBlock(
@@ -302,7 +315,7 @@ export function renderCaptionsOnCanvas(
       secondaryFont,
       secondaryFontPx,
       lineHSecondary,
-      style.secondary_color || "#F3E7C9",
+      normStyle.secondary_color || "#F3E7C9",
       bottomY - primaryBlockH - gapBetweenBlocks,
       secondaryRtl,
       false,

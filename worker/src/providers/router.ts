@@ -43,15 +43,16 @@ import {
   runGroqDirectSpeechToEnglish,
 } from "./groq";
 import { getOpenRouterHealth, isOpenRouterEligible, runOpenRouterFreeTextTranslation } from "./openrouter";
-import type {
-  AsrRequest,
-  AsrResult,
-  ByokCredentials,
-  Env,
-  ProviderHealthSnapshot,
-  TextTranslateRequest,
-  TextTranslateResult,
-  UserFriendlyStatus,
+import {
+  type AsrRequest,
+  type AsrResult,
+  type ByokCredentials,
+  type Env,
+  type ProviderHealthSnapshot,
+  type TextTranslateRequest,
+  type TextTranslateResult,
+  type UserFriendlyStatus,
+  normalizeTargetLang,
 } from "./types";
 
 export interface QuotaBudgetContext {
@@ -390,9 +391,13 @@ export async function routeTextTranslation(
   q: QuotaBudgetContext,
   byok?: ByokCredentials,
 ): Promise<RoutedTranslationOutcome> {
-  if (!req.cues.length || req.targetLanguage === "none") {
+  const normTgt = normalizeTargetLang(req.targetLanguage).code;
+  const normalizedReq: TextTranslateRequest = { ...req, targetLanguage: normTgt };
+  const srcBase = (req.sourceLanguage || "auto").trim().toLowerCase().slice(0, 2);
+
+  if (!normalizedReq.cues.length || normTgt === "none" || (srcBase !== "au" && srcBase === normTgt)) {
     const pass = new Map<number, string>();
-    for (const c of req.cues) pass.set(c.id, c.text);
+    for (const c of normalizedReq.cues) pass.set(c.id, c.text);
     return {
       result: {
         provider: "passthrough",
@@ -408,40 +413,40 @@ export async function routeTextTranslation(
 
   // Priority 0: Optional Personal API Key Mode (BYOK)
   if (byok?.groqApiKey) {
-    const res = await runGroqContextualTranslation(env, req, byok.groqApiKey);
+    const res = await runGroqContextualTranslation(env, normalizedReq, byok.groqApiKey);
     return {
       result: res,
-      routeReason: `Personal BYOK route: Groq (${res.modelUsed}) contextual translation.`,
+      routeReason: `Personal BYOK route: Groq (${res.modelUsed}) contextual translation (${normTgt}).`,
     };
   }
-  if (byok?.geminiApiKey && req.allowGeminiFreeTierConsent === true) {
-    const res = await runGeminiConsentedTextTranslation(env, req, byok.geminiApiKey);
+  if (byok?.geminiApiKey && normalizedReq.allowGeminiFreeTierConsent === true) {
+    const res = await runGeminiConsentedTextTranslation(env, normalizedReq, byok.geminiApiKey);
     return {
       result: res,
-      routeReason: `Personal BYOK route: Google Gemini (${res.modelUsed}) contextual translation (explicitly consented).`,
+      routeReason: `Personal BYOK route: Google Gemini (${res.modelUsed}) contextual translation (${normTgt}, explicitly consented).`,
     };
   }
   if (byok?.openRouterApiKey) {
-    const res = await runOpenRouterFreeTextTranslation(env, req, byok.openRouterApiKey);
+    const res = await runOpenRouterFreeTextTranslation(env, normalizedReq, byok.openRouterApiKey);
     return {
       result: res,
-      routeReason: `Personal BYOK route: OpenRouter contextual translation (${res.modelUsed}).`,
+      routeReason: `Personal BYOK route: OpenRouter contextual translation (${res.modelUsed}, ${normTgt}).`,
     };
   }
 
   const cfBudgetPct = q.cloudflareNeuronBudget > 0 ? q.cloudflareNeuronsUsed / q.cloudflareNeuronBudget : 1;
   const cfCanRun = Boolean(env.AI) && q.cloudflareNeuronsUsed < q.cloudflareNeuronBudget;
   const groqCanRun = isGroqEligible(env, 1024, q.groqAudioSecUsed, q.groqAudioSecBudget);
-  const geminiConsented = isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
-  const openRouterConsented = isOpenRouterEligible(env, req, q.openRouterDailyReqs);
-  const allowFallback = req.allowFallback !== false;
-  const prefMt = req.preferredMtProvider && req.preferredMtProvider !== "auto" ? req.preferredMtProvider : null;
+  const geminiConsented = isGeminiConsentedEligible(env, normalizedReq.allowGeminiFreeTierConsent);
+  const openRouterConsented = isOpenRouterEligible(env, normalizedReq, q.openRouterDailyReqs);
+  const allowFallback = normalizedReq.allowFallback !== false;
+  const prefMt = normalizedReq.preferredMtProvider && normalizedReq.preferredMtProvider !== "auto" ? normalizedReq.preferredMtProvider : null;
 
   let mtFallbackTriggered = false;
   const mtFailureNotes: string[] = [];
   const triedMt = new Set<string>();
 
-  // Explicit user-selected translation provider (strictly honors consent, free allowlist, and fallback preference)
+  // Explicit user-selected translation provider (strictly honors consent, free allowlist, target-language verification, and fallback preference)
   if (prefMt === "cloudflare") {
     triedMt.add("cloudflare");
     if (!cfCanRun) {
@@ -451,11 +456,11 @@ export async function routeTextTranslation(
       mtFallbackTriggered = true;
     } else {
       try {
-        const res = await runCloudflareTranslation(env, req);
-        return { result: res, routeReason: `User-selected Zero-Data-Retention translation: Cloudflare Workers AI (${res.modelUsed}).` };
+        const res = await runCloudflareTranslation(env, normalizedReq);
+        return { result: res, routeReason: `User-selected Zero-Data-Retention translation (${normTgt}): Cloudflare Workers AI (${res.modelUsed}).` };
       } catch (err) {
         if (!allowFallback) throw err;
-        mtFailureNotes.push(`Cloudflare MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFailureNotes.push(`Cloudflare MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
         mtFallbackTriggered = true;
       }
     }
@@ -470,17 +475,17 @@ export async function routeTextTranslation(
       mtFallbackTriggered = true;
     } else {
       try {
-        const res = await runGroqContextualTranslation(env, req);
-        return { result: res, routeReason: `User-selected translation: Groq (${res.modelUsed}).` };
+        const res = await runGroqContextualTranslation(env, normalizedReq);
+        return { result: res, routeReason: `User-selected translation (${normTgt}): Groq (${res.modelUsed}).` };
       } catch (err) {
         if (!allowFallback) throw err;
-        mtFailureNotes.push(`Groq MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFailureNotes.push(`Groq MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
         mtFallbackTriggered = true;
       }
     }
   } else if (prefMt === "gemini") {
     triedMt.add("gemini");
-    if (req.allowGeminiFreeTierConsent !== true) {
+    if (normalizedReq.allowGeminiFreeTierConsent !== true) {
       throw new Error("GEMINI_CONSENT_REQUIRED: Google Gemini requires explicit user consent before sending subtitle text.");
     }
     if (!geminiConsented) {
@@ -489,17 +494,17 @@ export async function routeTextTranslation(
       mtFallbackTriggered = true;
     } else {
       try {
-        const res = await runGeminiConsentedTextTranslation(env, req);
-        return { result: res, routeReason: `User-selected consented translation: Google Gemini (${res.modelUsed}).` };
+        const res = await runGeminiConsentedTextTranslation(env, normalizedReq);
+        return { result: res, routeReason: `User-selected consented translation (${normTgt}): Google Gemini (${res.modelUsed}).` };
       } catch (err) {
         if (!allowFallback) throw err;
-        mtFailureNotes.push(`Gemini MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFailureNotes.push(`Gemini MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
         mtFallbackTriggered = true;
       }
     }
   } else if (prefMt === "openrouter") {
     triedMt.add("openrouter");
-    if (req.allowOpenRouterFreeConsent !== true && req.allowGeminiFreeTierConsent !== true) {
+    if (normalizedReq.allowOpenRouterFreeConsent !== true && normalizedReq.allowGeminiFreeTierConsent !== true) {
       throw new Error("OPENROUTER_CONSENT_REQUIRED: OpenRouter Free requires explicit opt-in consent before sending subtitle text.");
     }
     if (!openRouterConsented) {
@@ -511,77 +516,107 @@ export async function routeTextTranslation(
       mtFallbackTriggered = true;
     } else {
       try {
-        const res = await runOpenRouterFreeTextTranslation(env, req);
-        return { result: { ...res, fallbackUsed: false }, routeReason: `User-selected consented translation: OpenRouter Free (${res.modelUsed}).` };
+        const res = await runOpenRouterFreeTextTranslation(env, normalizedReq);
+        return { result: { ...res, fallbackUsed: false }, routeReason: `User-selected consented translation (${normTgt}): OpenRouter Free (${res.modelUsed}).` };
       } catch (err) {
         if (!allowFallback) throw err;
-        mtFailureNotes.push(`OpenRouter MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        mtFailureNotes.push(`OpenRouter MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
         mtFallbackTriggered = true;
       }
     }
   }
 
-  // If Cloudflare Neurons > 80% used and Groq key is configured, offload text translation to Groq first
-  if (cfBudgetPct >= 0.8 && groqCanRun && !triedMt.has("groq")) {
+  // Auto priority:
+  // - For Bangla/Urdu/Persian/Turkish targets (or when Cloudflare Neurons >= 80%), prefer Groq first
+  //   (verified native Bengali/South-Asian script LLM support with 0 Cloudflare Neurons burned),
+  //   then automatically fail over to Cloudflare Workers AI (Gemma-3-12B -> M2M100).
+  const preferGroqFirst =
+    normTgt === "bn" || normTgt === "ur" || normTgt === "fa" || normTgt === "tr" || cfBudgetPct >= 0.8;
+
+  if (preferGroqFirst && groqCanRun && !triedMt.has("groq")) {
+    triedMt.add("groq");
     try {
-      const res = await runGroqContextualTranslation(env, req);
-      if (res.translations.size >= Math.ceil(req.cues.length * 0.7)) {
-        return {
-          result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
-          routeReason: mtFallbackTriggered
-            ? `Automatic failover to Groq (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
-            : `Auto route: Groq (${res.modelUsed}) selected to preserve remaining Cloudflare daily Neurons.`,
-        };
-      }
-    } catch {
-      /* fall through */
+      const res = await runGroqContextualTranslation(env, normalizedReq);
+      return {
+        result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
+        routeReason: mtFallbackTriggered
+          ? `Automatic failover to Groq (${res.modelUsed}) for ${normTgt} after: ${mtFailureNotes.join("; ")}`
+          : normTgt === "bn"
+            ? `Auto Bangla route: Groq (${res.modelUsed}) selected for natural Bangladeshi Bangla (বাংলা) subtitle accuracy.`
+            : `Auto route: Groq (${res.modelUsed}) selected for ${normTgt} translation.`,
+      };
+    } catch (err) {
+      mtFailureNotes.push(`Groq MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
+      mtFallbackTriggered = true;
     }
   }
 
-  // Primary Zero-Data-Retention contextual translation: Cloudflare Workers AI Llama-4-Scout -> M2M100
+  // Primary Zero-Data-Retention contextual translation: Cloudflare Workers AI (Llama 4 Scout for EN / Gemma-3-12B -> M2M100 for BN)
   if (cfCanRun && !triedMt.has("cloudflare")) {
-    const res = await runCloudflareTranslation(env, req);
-    return {
-      result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
-      routeReason: mtFallbackTriggered
-        ? `Automatic failover to Cloudflare Workers AI (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
-        : res.fallbackUsed
-          ? `Cloudflare Workers AI translation fallback (${res.modelUsed}).`
-          : `Auto Zero-Data-Retention translation: Cloudflare Workers AI (${res.modelUsed}).`,
-    };
+    triedMt.add("cloudflare");
+    try {
+      const res = await runCloudflareTranslation(env, normalizedReq);
+      return {
+        result: { ...res, fallbackUsed: mtFallbackTriggered || res.fallbackUsed },
+        routeReason: mtFallbackTriggered
+          ? `Automatic failover to Cloudflare Workers AI (${res.modelUsed}) for ${normTgt} after: ${mtFailureNotes.join("; ")}`
+          : res.fallbackUsed
+            ? `Cloudflare Workers AI translation fallback (${res.modelUsed}) for ${normTgt}.`
+            : `Auto Zero-Data-Retention translation (${normTgt}): Cloudflare Workers AI (${res.modelUsed}).`,
+      };
+    } catch (err) {
+      mtFailureNotes.push(`Cloudflare MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
+      mtFallbackTriggered = true;
+    }
   }
 
-  // Secondary ZDR: Groq contextual translation if configured
+  // Secondary ZDR: Groq contextual translation if not yet attempted
   if (groqCanRun && !triedMt.has("groq")) {
-    const res = await runGroqContextualTranslation(env, req);
-    return {
-      result: { ...res, fallbackUsed: true },
-      routeReason: mtFailureNotes.length
-        ? `Automatic failover to Groq (${res.modelUsed}) after: ${mtFailureNotes.join("; ")}`
-        : `Alternative provider active: Groq (${res.modelUsed}) contextual translation.`,
-    };
+    triedMt.add("groq");
+    try {
+      const res = await runGroqContextualTranslation(env, normalizedReq);
+      return {
+        result: { ...res, fallbackUsed: true },
+        routeReason: mtFailureNotes.length
+          ? `Automatic failover to Groq (${res.modelUsed}) for ${normTgt} after: ${mtFailureNotes.join("; ")}`
+          : `Alternative provider active: Groq (${res.modelUsed}) contextual translation (${normTgt}).`,
+      };
+    } catch (err) {
+      mtFailureNotes.push(`Groq MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
+      mtFallbackTriggered = true;
+    }
   }
 
   // Optional Consented Text-Only Fallbacks (NEVER used without explicit consent)
   if (geminiConsented && !triedMt.has("gemini")) {
+    triedMt.add("gemini");
     try {
-      const res = await runGeminiConsentedTextTranslation(env, req);
+      const res = await runGeminiConsentedTextTranslation(env, normalizedReq);
       return {
         result: { ...res, fallbackUsed: true },
-        routeReason: `Opt-in consented text translation via Google Gemini (${res.modelUsed}).`,
+        routeReason: `Opt-in consented text translation (${normTgt}) via Google Gemini (${res.modelUsed}).`,
       };
-    } catch {
-      /* try OpenRouter if consented */
+    } catch (err) {
+      mtFailureNotes.push(`Gemini MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
     }
   }
 
   if (openRouterConsented && !triedMt.has("openrouter")) {
-    const res = await runOpenRouterFreeTextTranslation(env, req);
-    return {
-      result: { ...res, fallbackUsed: true },
-      routeReason: `Opt-in text-only translation via OpenRouter Free (${res.modelUsed}; 50 RPD / 20 RPM free cap).`,
-    };
+    triedMt.add("openrouter");
+    try {
+      const res = await runOpenRouterFreeTextTranslation(env, normalizedReq);
+      return {
+        result: { ...res, fallbackUsed: true },
+        routeReason: `Opt-in text-only translation (${normTgt}) via OpenRouter Free (${res.modelUsed}; 50 RPD / 20 RPM free cap).`,
+      };
+    } catch (err) {
+      mtFailureNotes.push(`OpenRouter MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
+    }
   }
 
+  const allMismatch = mtFailureNotes.length > 0 && mtFailureNotes.every((n) => /TARGET_LANGUAGE_MISMATCH/i.test(n));
+  if (allMismatch) {
+    throw new Error(`TARGET_LANGUAGE_MISMATCH: ${mtFailureNotes.join(" | ")}`);
+  }
   throw new Error(`QUOTA_EXHAUSTED: ${mtFailureNotes.join(" | ") || "No free translation provider currently has remaining daily capacity."}`);
 }

@@ -1,5 +1,5 @@
 import type { CaptionStyle, SegmentItem, WordTiming } from "../types";
-import { isRtlLang } from "./stylePresets";
+import { isRtlLang, normalizeCaptionStyle, resolveEffectiveCaptionBg } from "./stylePresets";
 
 export function computeCps(text: string, startSec: number, endSec: number): number {
   const dur = Math.max(0.25, endSec - startSec);
@@ -158,7 +158,21 @@ export function auditSubtitleTiming(segments: Array<Pick<SegmentItem, "start_sec
 }
 
 export function wrapBalancedLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
-  const words = (text || "").trim().split(/\s+/).filter(Boolean);
+  const rawParagraphs = (text || "")
+    .split(/\r?\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!rawParagraphs.length) return [];
+  if (rawParagraphs.length > 1) {
+    const out: string[] = [];
+    for (const para of rawParagraphs) {
+      if (out.length >= maxLines) break;
+      const remLines = Math.max(1, maxLines - out.length);
+      out.push(...wrapBalancedLines(para, maxCharsPerLine, remLines));
+    }
+    return out.slice(0, maxLines);
+  }
+  const words = rawParagraphs[0].split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const joined = words.join(" ");
   if (maxLines <= 1 || joined.length <= maxCharsPerLine || words.length < 2) {
@@ -304,12 +318,22 @@ function hexToAssColor(hex: string, alpha01 = 1): string {
   return `&H${a}${b}${g}${r}`.toUpperCase();
 }
 
+function hexToCssRgba(hex: string, opacityPct: number): string {
+  const clean = (hex || "#000000").replace("#", "").padEnd(6, "0");
+  const r = parseInt(clean.slice(0, 2), 16) || 0;
+  const g = parseInt(clean.slice(2, 4), 16) || 0;
+  const b = parseInt(clean.slice(4, 6), 16) || 0;
+  const a = Math.max(0, Math.min(1, opacityPct / 100));
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(2)})`;
+}
+
 export function buildSubtitleFileContent(
   segments: SegmentItem[],
   format: "txt" | "srt" | "vtt" | "ass",
   track: "english" | "original" | "bilingual",
   style?: CaptionStyle,
   sourceLang?: string,
+  targetLang?: string,
 ): string {
   const pickText = (seg: SegmentItem): string => {
     const orig = (seg.original_text || "").trim();
@@ -331,26 +355,47 @@ export function buildSubtitleFileContent(
       .join("\n");
   }
   if (format === "vtt") {
+    const st = normalizeCaptionStyle(style);
+    const styleBlock =
+      st.bg_enabled && st.bg_opacity > 0
+        ? `STYLE\n::cue {\n  color: ${st.text_color || "#FFFFFF"};\n  background-color: ${hexToCssRgba(st.bg_color, st.bg_opacity)};\n}\n\n`
+        : "";
     const body = segments
       .map((s) => `${fmtVttTime(s.start_sec)} --> ${fmtVttTime(s.end_sec)}\n${pickText(s)}\n`)
       .join("\n");
-    return `WEBVTT\n\n${body}`;
+    return `WEBVTT\n\n${styleBlock}${body}`;
   }
 
-  // ASS v4+
-  const st = style;
-  const font = st?.font_family || "Segoe UI";
-  const fSize = st?.font_size || 40;
-  const primaryCol = hexToAssColor(st?.text_color || "#FFFFFF", 1);
-  const secondaryCol = hexToAssColor(st?.secondary_color || "#F3E7C9", 1);
-  const outlineCol = hexToAssColor(st?.outline_color || "#000000", 1);
-  const backCol = hexToAssColor(st?.bg_color || "#090D16", st?.bg_opacity ?? 0.72);
-  const borderStyle = (st?.bg_opacity ?? 0) > 0.05 ? 3 : 1;
+  // ASS v4+ (preserves background toggle, color, opacity, padding via BorderStyle=3, alignment & per-caption overrides)
+  const st = normalizeCaptionStyle(style);
+  const sampleTrans = segments.slice(0, 6).map((s) => s.english_text).join(" ");
+  const hasBengali = /[\u0980-\u09FF]/.test(sampleTrans) || (targetLang || "").toLowerCase().startsWith("bn");
+  const font = hasBengali ? "Noto Sans Bengali" : (st.font_family || "Segoe UI");
+  const fSize = st.font_size || 42;
+  const boldFlag = st.font_weight === "bold" ? -1 : 0;
+  const primaryCol = hexToAssColor(st.text_color || "#FFFFFF", 1);
+  const secondaryCol = hexToAssColor(st.secondary_color || "#F3E7C9", 1);
+  const useBox = st.bg_enabled && st.bg_opacity > 0;
+  const boxCol = hexToAssColor(st.bg_color || "#000000", st.bg_opacity / 100);
+  const outlineCol = useBox ? boxCol : hexToAssColor(st.outline_color || "#000000", 1);
+  const backCol = useBox ? boxCol : hexToAssColor("#000000", 0.65);
+  const borderStyle = useBox ? 3 : 1;
+  const assPad = useBox ? Math.max(4, Math.round((st.bg_padding_x + st.bg_padding_y) / 2)) : st.outline_width;
+  const assShadow = useBox ? 0 : st.shadow_depth;
+  const assAlign = st.alignment === "top" ? 8 : st.alignment === "middle" ? 5 : 2;
+  const marginV =
+    st.alignment === "top"
+      ? Math.max(16, Math.round((st.position_y_pct / 100) * 720))
+      : st.alignment === "middle"
+        ? 24
+        : Math.max(18, Math.round(((100 - st.position_y_pct) / 100) * 720));
+  const marginH = Math.max(24, Math.round(((100 - st.max_width_pct) / 200) * 1280));
   const srcRtl = isRtlLang(sourceLang);
+  const tgtRtl = isRtlLang(targetLang);
 
   const lines = [
     "[Script Info]",
-    "; Generated by Bayan Studio v4 (On-Device Client Engine)",
+    "; Generated by Bayan Studio v8.1 (Independent Caption Background & Bangla Unicode Support)",
     "ScriptType: v4.00+",
     "PlayResX: 1280",
     "PlayResY: 720",
@@ -358,33 +403,50 @@ export function buildSubtitleFileContent(
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Primary,${font},${fSize},${primaryCol},&H0015CCFA,${outlineCol},${backCol},-1,0,0,0,100,100,0,0,${borderStyle},2,1,2,48,48,44,1`,
-    `Style: Secondary,${srcRtl ? "Tahoma" : font},${Math.round(fSize * 0.88)},${secondaryCol},&H0015CCFA,${outlineCol},${backCol},-1,0,0,0,100,100,0,0,${borderStyle},2,1,2,48,48,148,1`,
+    `Style: Primary,${font},${fSize},${primaryCol},&H0015CCFA,${outlineCol},${backCol},${boldFlag},0,0,0,100,100,0,0,${borderStyle},${assPad},${assShadow},${assAlign},${marginH},${marginH},${marginV},1`,
+    `Style: Secondary,${srcRtl ? "Tahoma" : font},${Math.round(fSize * 0.86)},${secondaryCol},&H0015CCFA,${outlineCol},${backCol},${boldFlag},0,0,0,100,100,0,0,${borderStyle},${assPad},${assShadow},${assAlign},${marginH},${marginH},${marginV + Math.round(fSize * 2.2)},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
 
+  const buildSegBgTag = (seg: SegmentItem): string => {
+    if (!seg.bg_override) return "";
+    const eff = resolveEffectiveCaptionBg(st, seg);
+    if (!eff.bg_enabled || eff.bg_opacity <= 0) {
+      return `{\\3a&HFF&\\4a&HFF&\\bord${st.outline_width}}`;
+    }
+    const hex = (eff.bg_color || "#000000").replace("#", "").padEnd(6, "0");
+    const bgr = `${hex.slice(4, 6)}${hex.slice(2, 4)}${hex.slice(0, 2)}`.toUpperCase();
+    const alpha = Math.round((1 - Math.max(0, Math.min(1, eff.bg_opacity / 100))) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+    const pad = Math.max(4, Math.round((eff.bg_padding_x + eff.bg_padding_y) / 2));
+    return `{\\3c&H${bgr}&\\4c&H${bgr}&\\3a&H${alpha}&\\4a&H${alpha}&\\bord${pad}}`;
+  };
+
   for (const s of segments) {
     const start = fmtAssTime(s.start_sec);
     const end = fmtAssTime(s.end_sec);
-    const orig = (s.original_text || "").replace(/\r?\n/g, " ").trim();
-    const eng = (s.english_text || "").replace(/\r?\n/g, " ").trim();
+    const orig = (s.original_text || "").trim();
+    const eng = (s.english_text || "").trim();
+    const ov = buildSegBgTag(s);
     if (track === "original") {
-      const wrapped = wrapBalancedLines(orig, 46, 2).join("\\N");
-      lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${srcRtl ? `\u202B${wrapped}\u202C` : wrapped}`);
+      const wrapped = wrapBalancedLines(orig, 46, st.max_lines).join("\\N");
+      lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${ov}${srcRtl ? `\u202B${wrapped}\u202C` : wrapped}`);
     } else if (track === "bilingual") {
       if (orig) {
-        const wOrig = wrapBalancedLines(orig, 48, 2).join("\\N");
-        lines.push(`Dialogue: 0,${start},${end},Secondary,,0,0,0,,${srcRtl ? `\u202B${wOrig}\u202C` : wOrig}`);
+        const wOrig = wrapBalancedLines(orig, 48, st.max_lines).join("\\N");
+        lines.push(`Dialogue: 0,${start},${end},Secondary,,0,0,0,,${ov}${srcRtl ? `\u202B${wOrig}\u202C` : wOrig}`);
       }
       if (eng) {
-        const wEng = wrapBalancedLines(eng, 46, 2).join("\\N");
-        lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${wEng}`);
+        const wEng = wrapBalancedLines(eng, 46, st.max_lines).join("\\N");
+        lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${ov}${tgtRtl ? `\u202B${wEng}\u202C` : wEng}`);
       }
     } else {
-      const wEng = wrapBalancedLines(eng || orig, 46, 2).join("\\N");
-      lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${wEng}`);
+      const wEng = wrapBalancedLines(eng || orig, 46, st.max_lines).join("\\N");
+      lines.push(`Dialogue: 1,${start},${end},Primary,,0,0,0,,${ov}${tgtRtl ? `\u202B${wEng}\u202C` : wEng}`);
     }
   }
   return "\uFEFF" + lines.join("\n") + "\n";

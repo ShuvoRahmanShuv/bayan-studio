@@ -42,6 +42,15 @@ export interface FontOption {
   label: string;
 }
 
+export interface CaptionBackgroundStyle {
+  bg_enabled: boolean;
+  bg_color: string;
+  bg_opacity: number;
+  bg_padding_x: number;
+  bg_padding_y: number;
+  bg_border_radius: number;
+}
+
 export interface CaptionStyle {
   preset_id: string;
   caption_mode: CaptionMode;
@@ -51,8 +60,12 @@ export interface CaptionStyle {
   text_color: string;
   highlight_color: string;
   secondary_color: string;
+  bg_enabled: boolean;
   bg_color: string;
   bg_opacity: number;
+  bg_padding_x: number;
+  bg_padding_y: number;
+  bg_border_radius: number;
   outline_color: string;
   outline_width: number;
   shadow_depth: number;
@@ -262,6 +275,7 @@ export interface SegmentItem {
   uncertainty_reason: string | null;
   edited: boolean;
   words: WordTiming[];
+  bg_override?: CaptionBackgroundStyle | null;
 }
 
 export interface JobSummary {

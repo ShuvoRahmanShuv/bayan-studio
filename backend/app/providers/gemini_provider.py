@@ -16,7 +16,7 @@ from app.providers.base import (
     ProviderError,
     TranslationProvider,
 )
-from app.providers.openai_provider import TRANSLATION_SYSTEM_PROMPT, _parse_translation_json
+from app.providers.openai_provider import build_translation_system_prompt, _parse_translation_json
 
 _GEMINI_ASR_PROMPT = (
     "Transcribe the spoken audio accurately in its original spoken language and native script "
@@ -145,6 +145,7 @@ class GeminiTranslationProvider(TranslationProvider):
         *,
         source_language: str | None,
         cancel_check: CancelCheck,
+        target_language: str = "en",
     ) -> list[str]:
         if not segments:
             return []
@@ -152,6 +153,8 @@ class GeminiTranslationProvider(TranslationProvider):
         if not api_key:
             raise ProviderError("GEMINI_API_KEY is not configured in .env.")
 
+        norm_target = (target_language or "en").strip().lower().split("-")[0]
+        sys_prompt = build_translation_system_prompt(norm_target)
         translated = ["" for _ in segments]
         batch_size = 30
         url = (
@@ -171,13 +174,14 @@ class GeminiTranslationProvider(TranslationProvider):
                 user_msg = json.dumps(
                     {
                         "source_language": source_language or "auto",
-                        "target_language": "en",
+                        "target_language": norm_target,
+                        "target_locale": "bn-BD" if norm_target == "bn" else norm_target,
                         "segments": payload_items,
                     },
                     ensure_ascii=False,
                 )
                 body = {
-                    "systemInstruction": {"parts": [{"text": TRANSLATION_SYSTEM_PROMPT}]},
+                    "systemInstruction": {"parts": [{"text": sys_prompt}]},
                     "contents": [{"parts": [{"text": user_msg}]}],
                     "generationConfig": {
                         "temperature": 0.1,

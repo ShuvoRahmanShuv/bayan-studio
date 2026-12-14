@@ -19,8 +19,12 @@ class CaptionStyle(BaseModel):
     text_color: str = "#FFFFFF"
     highlight_color: str = "#FFD43B"
     secondary_color: str = "#E2E8F0"
-    bg_color: str = "#0B0F17"
-    bg_opacity: int = Field(default=68, ge=0, le=100)
+    bg_enabled: bool = True
+    bg_color: str = "#000000"
+    bg_opacity: int = Field(default=60, ge=0, le=100)
+    bg_padding_x: int = Field(default=14, ge=2, le=48)
+    bg_padding_y: int = Field(default=7, ge=2, le=32)
+    bg_border_radius: int = Field(default=8, ge=0, le=32)
     outline_color: str = "#000000"
     outline_width: float = Field(default=2.5, ge=0.0, le=10.0)
     shadow_depth: float = Field(default=1.5, ge=0.0, le=8.0)
@@ -67,8 +71,12 @@ BUILTIN_PRESETS: tuple[StylePresetItem, ...] = (
             font_weight="bold",
             text_color="#FFFFFF",
             highlight_color="#4ADE80",
-            bg_color="#0A0D12",
-            bg_opacity=68,
+            bg_enabled=True,
+            bg_color="#000000",
+            bg_opacity=60,
+            bg_padding_x=14,
+            bg_padding_y=7,
+            bg_border_radius=8,
             outline_color="#000000",
             outline_width=1.5,
             shadow_depth=1.0,
@@ -94,8 +102,9 @@ BUILTIN_PRESETS: tuple[StylePresetItem, ...] = (
             font_weight="bold",
             text_color="#FFFFFF",
             highlight_color="#FFD43B",
+            bg_enabled=False,
             bg_color="#000000",
-            bg_opacity=0,
+            bg_opacity=60,
             outline_color="#000000",
             outline_width=4.5,
             shadow_depth=2.5,
@@ -148,8 +157,9 @@ BUILTIN_PRESETS: tuple[StylePresetItem, ...] = (
             font_weight="normal",
             text_color="#FBF7EE",
             highlight_color="#E8C27A",
+            bg_enabled=False,
             bg_color="#000000",
-            bg_opacity=0,
+            bg_opacity=60,
             outline_color="#120F0A",
             outline_width=2.0,
             shadow_depth=2.5,
