@@ -1,63 +1,69 @@
-# Bayan Studio v4 — Public, Zero-Cost, On-Device AI Video Captioning & Translation Studio
+# Bayan Studio v8.1 — Free Multilingual & Bangla (বাংলা) AI Video Captioning, Translation & Local MP4 Studio
 
-Bayan Studio is a **100% free, zero-server, on-device AI video captioning, Arabic & multilingual subtitle translation, and MP4 rendering studio** available across four platforms — **Public Website**, **Installable PWA**, **Windows Desktop App (`BayanStudio-Setup.exe`)**, and **Signed Android App (`BayanStudio-Android.apk` & `.aab`)**.
+[![Live Web Studio](https://img.shields.io/badge/Live%20Web%20Studio-bayan--studio.pages.dev-EC6A45?style=flat-square)](https://bayan-studio.pages.dev/)
+[![Latest Release](https://img.shields.io/badge/Release-v8.1.0-161513?style=flat-square)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.1.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](THIRD_PARTY_NOTICES.md)
 
-> **Zero Paid Infrastructure:** No paid hosting, no paid AI API keys, no paid databases, no credit cards, and zero video uploads to any developer server. Every user's own browser, laptop, or phone runs Whisper speech recognition, neural translation + scholarly glossary, live caption styling, and H.264/AAC MP4 burn-in locally.
+**Bayan Studio** is a free, transparent, cross-platform AI video captioning, multilingual subtitle translation (including **Any Language → Bangla (`বাংলা`, `bn-BD`)** and **English**), and local burned-in MP4 export studio built for **Web**, **Installable PWA**, **Windows x64 (`BayanStudio-Setup.exe`)**, and **Signed Android (`BayanStudio-Android.apk` & `.aab`)**.
 
----
-
-## Four Distributions — One Unified Architecture
-
-| Platform | Artifact / Access | AI & Video Engine | Operating Cost |
-|---|---|---|---|
-| **Public Website** | Cloudflare Pages Free (`https://bayan-studio.pages.dev`) + GitHub Pages mirror | On-Device `@huggingface/transformers` (WebGPU + WASM fallback) + WebCodecs H.264/AAC `mp4-muxer` + Native Browser HarfBuzz RTL | **\$0 / month** (unlimited static bandwidth) |
-| **Installable PWA** | Chrome / Edge **Install App** (`manifest.webmanifest` + `sw.js`) | Cached offline app shell + persistent Cache API (`transformers-cache`) + IndexedDB project workspace | **\$0** |
-| **Windows Desktop** | `dist-desktop/BayanStudio-Setup.exe` (`87.44 MB`, x64 NSIS) | Standalone Electron 35 desktop app (zero PowerShell/Uvicorn needed) + automatic silent detection of optional local Python/FFmpeg QSV turbo engine | **\$0** (GitHub Releases) |
-| **Android App** | `dist-android/BayanStudio-Android.apk` (`3.33 MB` signed) + `.aab` (`3.15 MB`) | Capacitor 7 native Android app (`com.bayanstudio.app`) with Gallery import, on-device AI tiers, and native Share Video | **\$0** (GitHub Releases; no \$25 Play fee) |
+> **Transparent Hybrid Privacy & $0 Core Architecture:** Your original video files, caption editing, and final burned-in H.264 MP4 rendering stay **100% local on your device** (0 bytes of video uploaded). On phones and browsers (default Mobile-First Cloud AI mode), only compact extracted mono audio chunks (`≤60 s`) route over HTTPS to verified Zero-Data-Retention free AI providers with explicit user consent — zero local gigabyte model downloads required on 3–4 GB RAM Android phones. Optional **Desktop Local AI Mode** runs offline Whisper + NLLB-200 on ≥8 GB PCs. Zero paid fallbacks.
 
 ---
 
-## Core Video Workflow (All Platforms)
+## What's New in v8.1.0
 
-1. **Upload Video (`MP4`, `MOV`, `WebM`, `MKV`, or audio)** — stays 100% on your device.
-2. **Device-Aware AI Tier Selection:**
-   - **Lightweight Mode (`~154 MB`):** `Whisper Tiny` (`41.6 MB`) + `Opus-MT Ar->En` (`112.2 MB`) — fits weak 4 GB Android phones.
-   - **Balanced Mode (`~352 MB` Default):** `Whisper Small` (`240.2 MB`) + `Opus-MT Ar->En` (`112.2 MB`, auto-switches to `NLLB-200` for non-Arabic pairs) — ideal for laptops & modern phones.
-   - **High Accuracy Mode (`~1.4 GB`):** `Whisper Large v3 Turbo` (`q4f16` WebGPU) + `NLLB-200 600M` (`869.7 MB`, 200 languages & 5 Arabic dialects).
-3. **Scholarly Terminology & Hijri Glossary:** Automatically preserves Islamic/historical names and dates (`Imam Ibn Taymiyyah`, `Harran`, `661 AH`, `the Noble Qur'an`) plus custom user terms.
-4. **Live Video Caption Editor & Timeline:** WYSIWYG overlay, 6 platform presets (`YouTube Clean`, `TikTok Karaoke`, `Shorts Pill`, `Documentary Editorial`, `Lecture Bilingual`, `Educational Clarity`), 18 style controls, CPS readability badges, split/merge/add/delete, find & replace, undo/redo.
-5. **Real Burned-In MP4 Export:** Hardware-accelerated WebCodecs H.264 + AAC (`mp4-muxer`) on Web/PWA/Android/Desktop, or native Intel Quick Sync `h264_qsv` + FFmpeg `libass` HarfBuzz (`~9.2×` real-time) when running with the optional local turbo backend (`START_BAYAN_STUDIO.bat`).
+- **Any-Language → Bangla (`বাংলা`, `bn-BD`) Translation:** Independent Source Language (including Auto-Detect) and Target Language (`Bangla (বাংলা)`, `English`, `Arabic`, `Urdu`, `Persian`, `Hindi`, `Turkish`, `Indonesian`, `French`, `Spanish`) powered by strict Bengali Unicode validation, Bangladeshi standard Bangla phrasing, target-scoped scholarly glossary filtering, and verified multi-provider routing (`Groq Qwen 3.8 27B / GPT-OSS-120B` → `Cloudflare Workers AI ZDR Llama 3.3 70B / Mistral Small 3.1`, plus opt-in `Gemini 3.5 Flash-Lite` and `OpenRouter :free`).
+- **Dedicated Independent Caption Background Controls:** Standalone **Caption Background** section in the Studio inspector (`On/Off` toggle, Background Color, canonical `0–100%` Opacity, Horizontal & Vertical Padding, Corner Radius, 5 quick presets, `All Captions` vs `Selected Caption` per-cue overrides, `Apply to All Captions`, and full Undo/Redo). Tightly wraps each caption's actual text bounding box across live preview, WebCodecs/Canvas MP4 burn-in, AndroidX Media3 OpenGL export, FFmpeg/libass desktop export, and ASS/VTT sidecars — strictly independent of font, outline, shadow, alignment, and animation.
+- **Cinema Subtitle Lab Interface (v8.0+):** Warm Carbon & Warm Archival Linen editorial workstation (`32/32` WCAG AA contrast pairs), flush 56px navigation, mobile 1:1 swipe-to-dismiss drawer, inline `0.01 s` timing & single-segment AI re-translation, optional PBKDF2-SHA256 accounts (Guest Mode remains 100% usable without sign-in), and opt-in D1 subtitle-only project sync.
 
 ---
 
-## Documentation Suite
+## Four Distributions — Unified v8.1.0 (`versionCode 810`)
 
-### v4 Public, Zero-Cost & Multi-Platform Guides
-- [FREE_DEPLOYMENT_RESEARCH.md](docs/FREE_DEPLOYMENT_RESEARCH.md) — Verified official comparison of Cloudflare Pages, GitHub Pages, Netlify, Vercel, R2, Hugging Face Hub, GitHub Releases, and Google Play.
-- [FREE_TIER_LIMITATIONS.md](docs/FREE_TIER_LIMITATIONS.md) — Honest infrastructure limits, mobile RAM bounds, and model licenses.
-- [DISTRIBUTED_AI_ARCHITECTURE.md](docs/DISTRIBUTED_AI_ARCHITECTURE.md) — Real measured ONNX Whisper/Opus-MT/NLLB benchmarks, WebGPU/WASM fallback, and WebCodecs burn-in design.
-- [PUBLIC_DEPLOYMENT_GUIDE.md](docs/PUBLIC_DEPLOYMENT_GUIDE.md) — Cloudflare Pages (`_headers`, COOP/COEP) & GitHub Pages deployment steps.
-- [PWA_INSTALLATION_GUIDE.md](docs/PWA_INSTALLATION_GUIDE.md) — Android/Desktop PWA install and 3-level offline readiness guide.
-- [WINDOWS_APP_GUIDE.md](docs/WINDOWS_APP_GUIDE.md) — Tauri vs. Electron evaluation and `BayanStudio-Setup.exe` build/install guide.
-- [ANDROID_INSTALLATION_GUIDE.md](docs/ANDROID_INSTALLATION_GUIDE.md) — Signed APK/AAB build, Pixel 7 emulator validation, and free direct install guide.
-- [PRIVACY_AND_DATA_FLOW.md](docs/PRIVACY_AND_DATA_FLOW.md) — Verified local data flow, external network inventory, and security headers.
-- [RELEASE_AND_UPDATE_GUIDE.md](docs/RELEASE_AND_UPDATE_GUIDE.md) — Multi-platform versioning, SHA-256 verification, and free GitHub Releases workflow.
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Upstream open-source software and AI model licenses.
+| Platform | Download / Access | AI & Video Engine | Operating Cost |
+| --- | --- | --- | --- |
+| **Public Website** | [https://bayan-studio.pages.dev](https://bayan-studio.pages.dev/) ([Open Studio](https://bayan-studio.pages.dev/studio/)) | Multi-Provider Free Cloud AI Router (Groq + Cloudflare Workers AI ZDR + opt-in Gemini / OpenRouter) + Local WebCodecs H.264/AAC MP4 Burn-In | **$0 / month** (Cloudflare Pages + Workers + D1 Free) |
+| **Installable PWA** | Chrome / Edge **Install App** (`manifest.webmanifest` + `sw.js` `v8.1`) | Offline cached shell + IndexedDB local project workspace + optional Desktop Local ONNX (`@huggingface/transformers`) | **$0** |
+| **Windows Desktop** | [BayanStudio-Setup.exe (v8.1.0)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Setup.exe) (`x64` NSIS) | Standalone Electron 35 desktop app + automatic detection of optional local Python/FFmpeg Intel QSV turbo backend (`START_BAYAN_STUDIO.bat`) | **$0** (GitHub Releases) |
+| **Android App** | [BayanStudio-Android.apk (v8.1.0)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Android.apk) · [.aab](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Android.aab) | Capacitor 7 native Android app (`com.bayanstudio.app`, minSdk 23, `versionCode 810`) with Zero-RAM Cloud AI streaming + hardware AndroidX Media3 `Transformer` MP4 export + HarfBuzz RTL/Bengali shaping | **$0** (GitHub Releases) |
 
-### v3 Engine Research, Benchmarks & Quality Reports
-- [COMPETITOR_RESEARCH.md](docs/COMPETITOR_RESEARCH.md) · [AI_MODEL_COMPARISON.md](docs/AI_MODEL_COMPARISON.md) · [VIDEO_RENDERING_ARCHITECTURE.md](docs/VIDEO_RENDERING_ARCHITECTURE.md) · [CAPTION_QUALITY_REPORT.md](docs/CAPTION_QUALITY_REPORT.md) · [TRANSLATION_QUALITY_REPORT.md](docs/TRANSLATION_QUALITY_REPORT.md) · [FINAL_PRODUCT_GAP_ANALYSIS.md](docs/FINAL_PRODUCT_GAP_ANALYSIS.md) · [REVERSE_ENGINEERING_REPORT.md](docs/REVERSE_ENGINEERING_REPORT.md)
+Verify binary integrity against [SHA256SUMS.txt](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/SHA256SUMS.txt) on every release. All prior releases (`v4.0.0` through `v8.0.0`) remain archived on [GitHub Releases](https://github.com/ShuvoRahmanShuv/bayan-studio/releases).
 
 ---
 
-## Local Development & Optional Native Turbo Mode
+## Core Video Workflow
+
+1. **Import Video or Audio (`MP4`, `MOV`, `MKV`, `WebM`, `WAV`, `MP3`, `M4A`)** — original video files never leave your device.
+2. **Choose Source & Target Languages Independently:** Auto-detect or manually pick Arabic (MSA, Egyptian, Gulf, Levantine, Moroccan), Urdu, Persian, Bangla, Hindi, English, Turkish, Indonesian, French, or Spanish, and translate into **Bangla (বাংলা)**, **English**, or any supported target language.
+3. **Select Your AI Engine:** Use **Auto (Recommended)** (Zero-Data-Retention Groq + Cloudflare failover) or manually split Speech Recognition and Translation providers, with explicit opt-in consent gates for Google Gemini Free and OpenRouter `:free` models plus optional session-only BYOK keys.
+4. **Edit Captions, Timing & Background:** Refine text with `0.01 s` timing precision, word-timing preservation, single-segment AI re-translation, target-scoped scholarly glossary rules, 6 platform presets, and dedicated independent **Caption Background** styling (global or per-caption override).
+5. **Export Finished Subtitled MP4 & Sidecars:** Render burned-in H.264/AAC MP4 directly on-device (WebCodecs on web/desktop, AndroidX Media3 hardware encoder on Android, or FFmpeg `h264_qsv`/`libx264` + `libass` in optional local turbo mode), or download `.ass`, `.vtt`, `.srt`, and `.txt` subtitle files.
+
+---
+
+## Documentation & Engineering Guides
+
+- [PROJECT_STATE.md](PROJECT_STATE.md) — Current live production versions, architecture, D1 migrations, and verified QA status.
+- [DESIGN.md](DESIGN.md) — Canonical "Cinema Subtitle Lab" design system tokens, WCAG AA contrast matrix, and motion guardrails.
+- [docs/V8_0_UNSLOP_DESIGN_DIRECTION.md](docs/V8_0_UNSLOP_DESIGN_DIRECTION.md) & [docs/V8_0_VISUAL_QA_REPORT.md](docs/V8_0_VISUAL_QA_REPORT.md) — V8 visual redesign direction and desktop/mobile QA evidence.
+- [docs/V63_ACCURACY_AND_RELIABILITY_QA.md](docs/V63_ACCURACY_AND_RELIABILITY_QA.md) — Reproducible Arabic dialect, Urdu, Persian, and Bengali WER/CER + timing benchmarks.
+- [docs/V7_MONETIZATION_AND_COST_MODEL.md](docs/V7_MONETIZATION_AND_COST_MODEL.md) & [docs/V7_SEO_AEO_GEO_VALIDATION.md](docs/V7_SEO_AEO_GEO_VALIDATION.md) — Free-tier quota math, Paddle webhook readiness, and 16-page static SEO validation.
+- [docs/PRIVACY_AND_DATA_FLOW.md](docs/PRIVACY_AND_DATA_FLOW.md) · [docs/FREE_DEPLOYMENT_RESEARCH.md](docs/FREE_DEPLOYMENT_RESEARCH.md) · [docs/ANDROID_INSTALLATION_GUIDE.md](docs/ANDROID_INSTALLATION_GUIDE.md) · [docs/WINDOWS_APP_GUIDE.md](docs/WINDOWS_APP_GUIDE.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+## Local Development & Cross-Platform Release Build
 
 ```powershell
-# Optional local high-speed Python/FFmpeg QSV backend (Windows)
+# 1. Build static Web, PWA & 15 SEO pages (frontend/dist)
+cd frontend; npm run build
+
+# 2. Typecheck & preview Cloudflare Worker API
+cd worker; npm run typecheck; npx wrangler dev
+
+# 3. Build synchronized Web + Signed Android (APK/AAB) + Windows NSIS (.exe) candidates
+.\scripts\build-release-candidates.ps1 -Version "8.1.0" -VersionCode 810 -PreviewBranch "v8-1-preview"
+
+# 4. Optional local Windows Python/FFmpeg Intel QSV turbo backend
 .\START_BAYAN_STUDIO.bat
-
-# Build static Web/PWA bundle (~812 KB, Cloudflare Pages ready)
-cd frontend && npm.cmd run build
-
-# Build standalone Windows installer (dist-desktop/BayanStudio-Setup.exe)
-cd desktop && $env:CSC_IDENTITY_AUTO_DISCOVERY='false' && npm.cmd run build:win
 ```

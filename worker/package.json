@@ -1,8 +1,8 @@
 {
   "name": "bayan-studio-api",
-  "version": "7.0.0",
+  "version": "8.1.0",
   "private": true,
-  "description": "Bayan Studio V7 Public SaaS API Gateway (Multi-AI Router, Optional Accounts, D1 Sync, Fair-Use Quotas, Paddle Sandbox, Analytics)",
+  "description": "Bayan Studio v8.1 Public SaaS API Gateway (Multi-AI Router, Bangla bn-BD Support, Optional Accounts, D1 Sync, Fair-Use Quotas, Analytics)",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

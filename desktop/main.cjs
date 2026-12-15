@@ -197,16 +197,17 @@ function showAboutDialog() {
   void dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "About Bayan Studio",
-    message: "Bayan Studio v6.2.0",
+    message: "Bayan Studio v8.1.0",
     detail:
-      "Independent Zero-Cost AI Video Captioning & Multilingual Subtitle Translation Studio.\n\n" +
+      "Independent Zero-Cost AI Video Captioning, Bangla (বাংলা) & Multilingual Translation Studio.\n\n" +
       "• Local Video Privacy: Original video files & MP4 rendering stay 100% local on your device\n" +
       "• Cloud AI Router: Groq primary + Cloudflare Workers AI ZDR failover + opt-in Gemini 3.5 / OpenRouter Free & BYOK\n" +
+      "• Independent Caption Background: Tight text-wrapping box with color, opacity, padding, radius & per-caption overrides\n" +
       "• Local Offline Mode: On-Device Whisper (WebGPU / WASM & Local CTranslate2) + NLLB-200 / Opus-MT\n" +
-      "• Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4\n" +
+      "• Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4 + ASS / VTT / SRT / TXT\n" +
       "• Backend & Sync: Cloudflare Workers + D1 Free (zero user video storage)\n" +
       "• Website: https://bayan-studio.pages.dev\n" +
-      "• License: MIT (Zero Subscriptions · $0 Forever)",
+      "• License: MIT (Zero Subscriptions · $0 Core Forever)",
     buttons: ["OK"],
   });
 }
@@ -250,7 +251,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v6.2 — AI Video Caption & Translation Studio",
+    title: "Bayan Studio v8.1 — AI Video Caption & Translation Studio",
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,

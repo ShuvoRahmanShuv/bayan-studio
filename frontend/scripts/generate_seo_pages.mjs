@@ -14,7 +14,7 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.0.0`;
+const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.1.0`;
 const LASTMOD = "2026-12-14";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
@@ -683,14 +683,14 @@ function renderPage(page) {
         <div class="footer-col">
           <h4>Apps &amp; Community</h4>
           <ul>
-            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v6.2.0</a></li>
+            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.1.0</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
             <li><a href="/contact/">Contact &amp; Feedback</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>Bayan Studio v8.0 — Multilingual Video Caption &amp; Translation Studio.</span>
+        <span>Bayan Studio v8.1 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
         <span>Video decoding and MP4 rendering stay local; Cloud AI processes compact audio chunks under disclosed provider terms.</span>
       </div>
     </div>
@@ -1334,7 +1334,7 @@ const PAGES = [
           </div>
           <div class="card">
             <h3>Windows &amp; Android Native Apps</h3>
-            <p>Download standalone <code>v6.2.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
+            <p>Download standalone <code>v8.1.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
           </div>
           <div class="card">
             <h3>Optional Accounts &amp; Sync</h3>
@@ -1540,9 +1540,9 @@ const PAGES = [
     urlPath: "/changelog/",
     crumbTitle: "Changelog",
     eyebrow: "RELEASE HISTORY · FACTUAL BUILD LOG",
-    title: "Bayan Studio Changelog (V4 to V7) | Bayan Studio",
+    title: "Bayan Studio Changelog (V4 to V8.1) | Bayan Studio",
     description:
-      "Factual release history of Bayan Studio from initial local PWA through mobile Cloud AI, multi-provider routing, V6.3 reliability benchmarks, and V7 accounts and SEO.",
+      "Factual release history of Bayan Studio from initial local PWA through mobile Cloud AI, multi-provider routing, V8.0 Cinema Subtitle Lab redesign, and V8.1 Bangla translation and independent caption background controls.",
     h1: "Bayan Studio Changelog",
     lead: "A factual log of shipped architecture, AI reliability, and product milestones.",
     secondaryCta: { href: RELEASE_V62_URL, label: "Native Releases on GitHub" },
@@ -1551,6 +1551,22 @@ const PAGES = [
       <div class="wrap">
         <div class="grid-2">
           <div class="card highlight">
+            <span class="badge badge-live">V8.1 · December 2026</span>
+            <h3>Any-Language Bangla (বাংলা) Translation &amp; Independent Caption Background</h3>
+            <ul>
+              <li>Fixed Bangla translation routing end-to-end across Web, Worker API, Android, and Windows with strict Bengali Unicode validation (<code>bn</code> / <code>bn-BD</code>), Groq Qwen 3.8 27B primary routing, and Cloudflare ZDR Llama 3.3 70B failover.</li>
+              <li>Added dedicated independent Caption Background controls (enable toggle, color, 0–100% opacity, X/Y padding, corner radius, 5 presets, per-caption override, Apply to All, Undo/Redo) synchronized across live preview, WebCodecs MP4, Android Media3, and FFmpeg/libass exports.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="badge badge-live">V8.0 · December 2026</span>
+            <h3>Cinema Subtitle Lab Redesign &amp; Unified Cross-Platform Pipeline</h3>
+            <ul>
+              <li>Replaced generic dark-SaaS layout with Warm Carbon / Warm Archival Linen editorial interface (32/32 WCAG AA contrast pairs), 10 coordinated signature motion effects, and mobile 1:1 swipe drawer.</li>
+              <li>Shipped synchronized Web PWA, Windows x64 (.exe), and signed lean Android Media3 (.apk / .aab) releases under one versioned pipeline.</li>
+            </ul>
+          </div>
+          <div class="card">
             <span class="badge badge-live">V7.0 · December 2026</span>
             <h3>Public SaaS Foundation, Optional Accounts, Quotas &amp; SEO</h3>
             <ul>
@@ -1633,7 +1649,7 @@ const PAGES = [
             <p>For reproducible technical bugs, native Windows/Android installer issues, or open-source code contributions, please use the GitHub repository.</p>
             <ul>
               <li><strong>Source &amp; Issues:</strong> <a href="${GITHUB_URL}/issues" target="_blank" rel="noopener noreferrer">github.com/ShuvoRahmanShuv/bayan-studio/issues</a></li>
-              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v6.2.0</a></li>
+              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.1.0</a></li>
               <li><strong>Privacy Requests:</strong> Use self-service JSON export or permanent account deletion inside <a href="/studio/">Studio Account Settings</a>, or submit a Privacy Question here.</li>
             </ul>
           </div>
