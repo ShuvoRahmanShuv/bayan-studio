@@ -64,7 +64,7 @@
         "name": "Bayan Studio",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Web, Windows 10/11, Android",
-        "softwareVersion": "8.1.0",
+        "softwareVersion": "8.1.1",
         "url": "https://bayan-studio.pages.dev/",
         "description": "Multilingual video captioning and translation studio with local MP4 burn-in rendering and transparent multi-AI speech routing.",
         "offers": {
@@ -341,8 +341,10 @@
               Five transparent stages from spoken voice to
               <span class="brush-wrap">
                 finished subtitles
-                <svg class="brush-reveal" viewBox="0 0 260 14" preserveAspectRatio="none" aria-hidden="true">
-                  <path d="M3 10.5 C 62 3.5, 185 3.0, 257 9.5" />
+                <svg class="brush-reveal" viewBox="0 0 260 16" preserveAspectRatio="none" aria-hidden="true">
+                  <path class="brush-stroke" pathLength="1" d="M3 11.5 C 58 3.5, 184 2.8, 257 10.5" />
+                  <circle class="brush-tip-halo" cx="3" cy="11.5" r="5" />
+                  <circle class="brush-tip-core" cx="3" cy="11.5" r="2.2" />
                 </svg>
               </span>
             </h2>
@@ -352,36 +354,102 @@
           </div>
 
           <!-- Agentic Build Pipeline Visualizer -->
-          <div id="agentic-pipeline" class="agentic-pipeline">
+          <div id="agentic-pipeline" class="agentic-pipeline" data-pen-drawn="false">
             <div class="pipeline-rail-wrap">
-              <div class="pipeline-rail-track" aria-hidden="true">
-                <div class="pipeline-rail-beam" data-pipeline-beam></div>
-              </div>
-              <div class="pipeline-nodes" role="tablist" aria-label="Pipeline stages">
-                <button type="button" class="pipe-node active" data-pipeline-stage="speech" role="tab" aria-selected="true">
+              <div class="pipeline-nodes" role="tablist" aria-label="Five transparent workflow stages">
+                <button
+                  type="button"
+                  id="pipe-tab-speech"
+                  class="pipe-node active"
+                  data-pipeline-stage="speech"
+                  data-stage-index="0"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="pipeline-inspector-panel"
+                  tabindex="0"
+                >
                   <span class="pipe-num num">01</span>
                   <span class="pipe-name">Audio extract</span>
                 </button>
-                <button type="button" class="pipe-node" data-pipeline-stage="transcribe" role="tab" aria-selected="false">
+                <button
+                  type="button"
+                  id="pipe-tab-transcribe"
+                  class="pipe-node"
+                  data-pipeline-stage="transcribe"
+                  data-stage-index="1"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="pipeline-inspector-panel"
+                  tabindex="-1"
+                >
                   <span class="pipe-num num">02</span>
                   <span class="pipe-name">Speech recognition</span>
                 </button>
-                <button type="button" class="pipe-node" data-pipeline-stage="translate" role="tab" aria-selected="false">
+                <button
+                  type="button"
+                  id="pipe-tab-translate"
+                  class="pipe-node"
+                  data-pipeline-stage="translate"
+                  data-stage-index="2"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="pipeline-inspector-panel"
+                  tabindex="-1"
+                >
                   <span class="pipe-num num">03</span>
                   <span class="pipe-name">Context translation</span>
                 </button>
-                <button type="button" class="pipe-node" data-pipeline-stage="style" role="tab" aria-selected="false">
+                <button
+                  type="button"
+                  id="pipe-tab-style"
+                  class="pipe-node"
+                  data-pipeline-stage="style"
+                  data-stage-index="3"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="pipeline-inspector-panel"
+                  tabindex="-1"
+                >
                   <span class="pipe-num num">04</span>
                   <span class="pipe-name">Word alignment</span>
                 </button>
-                <button type="button" class="pipe-node" data-pipeline-stage="export" role="tab" aria-selected="false">
+                <button
+                  type="button"
+                  id="pipe-tab-export"
+                  class="pipe-node"
+                  data-pipeline-stage="export"
+                  data-stage-index="4"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="pipeline-inspector-panel"
+                  tabindex="-1"
+                >
                   <span class="pipe-num num">05</span>
                   <span class="pipe-name">Local MP4 burn-in</span>
                 </button>
               </div>
+
+              <!-- Continuous Pen-Drawn SVG Workflow Connector (Desktop horizontal rail + Mobile vertical spine) -->
+              <div class="pipeline-connector-layer" aria-hidden="true">
+                <svg id="pipeline-connector-svg" class="pipeline-connector-svg" fill="none" overflow="visible">
+                  <g id="pipeline-ticks-group" class="pipeline-ticks-group"></g>
+                  <path id="pipeline-pen-ghost" class="pipeline-pen-ghost" pathLength="1" />
+                  <path id="pipeline-pen-path" class="pipeline-pen-path" pathLength="1" />
+                  <path id="pipeline-active-path" class="pipeline-active-path" pathLength="1" />
+                  <g id="pipeline-waypoints-group" class="pipeline-waypoints-group"></g>
+                  <circle id="pipeline-pen-halo" class="pipeline-pen-halo" r="7" cx="0" cy="0" opacity="0" />
+                  <circle id="pipeline-pen-tip" class="pipeline-pen-tip" r="3" cx="0" cy="0" opacity="0" />
+                </svg>
+              </div>
             </div>
 
-            <div class="pipeline-inspector">
+            <div
+              id="pipeline-inspector-panel"
+              class="pipeline-inspector"
+              role="tabpanel"
+              aria-labelledby="pipe-tab-speech"
+              tabindex="0"
+            >
               <div class="pipeline-inspector-meta">
                 <h3 id="pipeline-stage-title" class="pipeline-stage-title">Spoken audio extraction</h3>
                 <p id="pipeline-stage-desc" class="pipeline-stage-desc">

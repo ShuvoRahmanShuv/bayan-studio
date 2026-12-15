@@ -786,78 +786,216 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: -4px;
+    bottom: -5px;
     width: 100%;
-    height: 12px;
+    height: 15px;
+    overflow: visible;
     pointer-events: none;
   }
 
   .brush-reveal path {
     fill: none;
     stroke: var(--accent);
-    stroke-width: 2.5;
+    stroke-width: 2.6;
     stroke-linecap: round;
-    stroke-dasharray: 280;
-    stroke-dashoffset: 280;
-    transition: stroke-dashoffset 820ms var(--ease-out);
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
   }
 
-  .brush-reveal[data-drawn="true"] path {
-    stroke-dashoffset: 0;
+  .brush-tip-core {
+    fill: var(--accent);
+    opacity: 0;
   }
 
-  /* Agentic Build Pipeline Visualizer */
+  .brush-tip-halo {
+    fill: var(--accent);
+    opacity: 0;
+  }
+
+  /* Agentic Build Pipeline Visualizer + Continuous Pen-Drawn SVG Workflow Connector */
+  #pipeline {
+    scroll-margin-top: 68px;
+  }
+
   .agentic-pipeline {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 18px;
   }
 
   .pipeline-rail-wrap {
     position: relative;
-  }
-
-  .pipeline-rail-track {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 22px;
-    height: 2px;
-    background: var(--border-strong);
-    z-index: 0;
-  }
-
-  .pipeline-rail-beam {
-    height: 100%;
-    width: var(--beam-progress, 0%);
-    background: var(--accent);
-    transition: width 360ms var(--ease-out);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
 
   .pipeline-nodes {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 12px;
   }
 
+  .pipeline-connector-layer {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 34px;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .pipeline-connector-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .pipeline-pen-ghost {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-dasharray: 3 5;
+    opacity: 0;
+    transition: opacity 400ms var(--ease-out);
+  }
+
+  .pipeline-pen-path {
+    fill: none;
+    stroke: var(--text-muted);
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .pipeline-active-path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .pipeline-anchor-tick {
+    stroke: var(--border-strong);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 260ms var(--ease-out), stroke 220ms var(--ease-out);
+  }
+
+  .pipeline-anchor-tick[data-reached="true"] {
+    opacity: 0.72;
+  }
+
+  .pipeline-waypoint-ring {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scale(0.65);
+    transition: opacity 280ms var(--ease-out), transform 280ms var(--ease-out);
+  }
+
+  .pipeline-waypoint-ring[data-reached="true"][data-active="true"] {
+    opacity: 0.55;
+    transform: scale(1.12);
+  }
+
+  .pipeline-waypoint-dot {
+    fill: var(--bg-surface);
+    stroke: var(--text-muted);
+    stroke-width: 2;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scale(0.5);
+    transition:
+      opacity 240ms var(--ease-out),
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      fill 220ms var(--ease-out),
+      stroke 220ms var(--ease-out);
+  }
+
+  .pipeline-waypoint-dot[data-reached="true"] {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .pipeline-waypoint-dot[data-reached="true"][data-passed="true"] {
+    stroke: var(--accent);
+  }
+
+  .pipeline-waypoint-dot[data-reached="true"][data-active="true"] {
+    fill: var(--accent);
+    stroke: var(--accent);
+    transform: scale(1.18);
+  }
+
+  .pipeline-pen-tip {
+    fill: var(--accent);
+  }
+
+  .pipeline-pen-halo {
+    fill: var(--accent);
+  }
+
   .pipe-node {
-    padding: 12px 14px;
+    position: relative;
+    z-index: 2;
+    padding: 13px 15px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--bg-surface);
     color: var(--text-secondary);
     text-align: start;
     cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    transition: border-color var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+    transition:
+      border-color var(--t-fast),
+      background-color var(--t-fast),
+      color var(--t-fast),
+      opacity 280ms var(--ease-out),
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow var(--t-fast);
+  }
+
+  .agentic-pipeline[data-pen-drawing="true"] .pipe-node:not([data-stage-revealed="true"]) {
+    opacity: 0.68;
+    transform: translateY(3px);
   }
 
   .pipe-node:hover {
     border-color: var(--border-strong);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+  }
+
+  .pipe-node:active {
+    transform: scale(0.985);
+  }
+
+  .pipe-node:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
     color: var(--text-primary);
   }
 
@@ -865,7 +1003,7 @@
     border-color: var(--accent);
     background: var(--bg-surface);
     color: var(--text-primary);
-    box-shadow: inset 0 2px 0 var(--accent);
+    box-shadow: inset 0 2px 0 var(--accent), 0 4px 14px rgba(181, 56, 26, 0.08);
   }
 
   .pipe-num {
@@ -881,6 +1019,26 @@
   .pipe-name {
     font-size: 14px;
     font-weight: 500;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .brush-reveal path,
+    .pipeline-pen-path {
+      stroke-dashoffset: 0 !important;
+    }
+    .brush-tip-core,
+    .brush-tip-halo,
+    .pipeline-pen-tip,
+    .pipeline-pen-halo {
+      display: none !important;
+    }
+    .pipeline-anchor-tick,
+    .pipeline-waypoint-dot,
+    .pipeline-waypoint-ring,
+    .pipeline-active-path,
+    .pipe-node {
+      transition: none !important;
+    }
   }
 
   .pipeline-inspector {
@@ -1772,11 +1930,30 @@
     .mobile-only {
       display: inline-flex;
     }
-    .pipeline-nodes {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .pipeline-rail-wrap {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      align-items: stretch;
+      column-gap: 8px;
     }
-    .pipeline-rail-track {
-      display: none;
+    .pipeline-connector-layer {
+      grid-column: 1;
+      grid-row: 1;
+      width: 32px;
+      height: 100%;
+    }
+    .pipeline-nodes {
+      grid-column: 2;
+      grid-row: 1;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .pipe-node {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 15px;
+      min-height: 48px;
     }
     .arch-split,
     .faq-block,
@@ -1850,6 +2027,35 @@
       grid-template-columns: 1fr;
       gap: 6px;
       padding-block: 16px;
+    }
+  }
+
+  @media (max-width: 400px) {
+    .header-inner {
+      padding-inline: 12px;
+      gap: 8px;
+    }
+    .brand-link {
+      gap: 7px;
+      min-width: 0;
+    }
+    .brand-wordmark {
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .header-actions {
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .header-actions .btn-primary {
+      padding: 0 11px;
+      font-size: 13px;
+      height: 34px;
+      white-space: nowrap;
+    }
+    .header-actions .icon-action-btn {
+      width: 34px;
+      height: 34px;
     }
   }
 }
