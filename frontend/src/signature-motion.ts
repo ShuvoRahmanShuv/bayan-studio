@@ -284,37 +284,368 @@ export function initProductFlip3D(
 }
 
 /* ---------------------------------------------------------------------------
-   4. AGENTIC BUILD VISUALIZATION — Live Signal Packet Beam Along 5 Stages
+   4. AGENTIC BUILD VISUALIZATION — Continuous Pen-Drawn SVG Workflow Line
    --------------------------------------------------------------------------- */
-export function initAgenticPipeline(root: HTMLElement | null): void {
-  if (!root) return;
-  const nodes = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-pipeline-stage]"));
-  const beam = root.querySelector<HTMLElement>("[data-pipeline-beam]");
-  if (!nodes.length) return;
+export interface PipelineMotionController {
+  setActiveIndex(idx: number): void;
+  destroy(): void;
+}
 
-  const updateBeam = (idx: number) => {
-    if (!beam) return;
-    const pct = nodes.length > 1 ? (idx / (nodes.length - 1)) * 100 : 0;
-    beam.style.setProperty("--beam-progress", `${pct}%`);
+function easePenStroke(t: number): number {
+  // Deliberate fountain-pen cadence: smooth start, steady glide, crisp deceleration settle
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped < 0.5
+    ? 4 * clamped * clamped * clamped
+    : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
+}
+
+export function initAgenticPipeline(root: HTMLElement | null): PipelineMotionController {
+  const noop: PipelineMotionController = { setActiveIndex: () => {}, destroy: () => {} };
+  if (!root) return noop;
+
+  const railWrap = root.querySelector<HTMLElement>(".pipeline-rail-wrap");
+  const svg = root.querySelector<SVGSVGElement>("#pipeline-connector-svg");
+  const ghostPath = root.querySelector<SVGPathElement>("#pipeline-pen-ghost");
+  const penPath = root.querySelector<SVGPathElement>("#pipeline-pen-path");
+  const activePath = root.querySelector<SVGPathElement>("#pipeline-active-path");
+  const ticksGroup = root.querySelector<SVGGElement>("#pipeline-ticks-group");
+  const waypointsGroup = root.querySelector<SVGGElement>("#pipeline-waypoints-group");
+  const penHalo = root.querySelector<SVGCircleElement>("#pipeline-pen-halo");
+  const penTip = root.querySelector<SVGCircleElement>("#pipeline-pen-tip");
+  const nodes = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-pipeline-stage]"));
+
+  if (!railWrap || !svg || !ghostPath || !penPath || !activePath || !ticksGroup || !waypointsGroup || !nodes.length) {
+    return noop;
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const reduced = prefersReducedMotion();
+  let activeIndex = 0;
+  let hasTriggered = false;
+  let isDrawComplete = false;
+  let rafId = 0;
+  let stopFractions: number[] = nodes.map((_, i) => (nodes.length > 1 ? i / (nodes.length - 1) : 0));
+  let waypointCircles: SVGCircleElement[] = [];
+  let waypointRings: SVGCircleElement[] = [];
+  let tickLines: SVGLineElement[] = [];
+
+  const updateActivePath = (animate: boolean) => {
+    const frac = stopFractions[Math.max(0, Math.min(stopFractions.length - 1, activeIndex))] ?? 0;
+    activePath.style.transition = animate && !reduced ? "stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+    if (!isDrawComplete && !reduced) {
+      activePath.style.strokeDashoffset = "1";
+    } else {
+      activePath.style.strokeDashoffset = String(Math.max(0, 1 - frac));
+    }
+    waypointCircles.forEach((c, i) => {
+      c.dataset.active = String(i === activeIndex);
+      c.dataset.passed = String(i <= activeIndex);
+    });
+    waypointRings.forEach((r, i) => {
+      r.dataset.active = String(i === activeIndex);
+    });
   };
 
-  nodes.forEach((node, idx) => {
-    node.addEventListener("click", () => updateBeam(idx));
+  const buildGeometry = () => {
+    const isMobileRail = window.innerWidth <= 860;
+    const layerRect = svg.parentElement?.getBoundingClientRect();
+    const wrapRect = railWrap.getBoundingClientRect();
+    if (!layerRect || layerRect.width < 10 || layerRect.height < 10) return;
+
+    const w = Math.max(24, Math.round(layerRect.width));
+    const h = Math.max(24, Math.round(layerRect.height));
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+
+    const pts: Array<{ x: number; y: number; tickX: number; tickY: number }> = [];
+
+    if (!isMobileRail) {
+      // Desktop horizontal pen rail directly beneath the 5 stage cards
+      const baseY = Math.round(h * 0.62);
+      nodes.forEach((node) => {
+        const r = node.getBoundingClientRect();
+        const cx = Math.max(12, Math.min(w - 12, r.left - layerRect.left + r.width / 2));
+        pts.push({ x: cx, y: baseY, tickX: cx, tickY: 2 });
+      });
+    } else {
+      // Mobile vertical editorial pen spine inside the left 34px gutter connecting all 5 stages
+      const spineX = Math.round(w * 0.46);
+      nodes.forEach((node) => {
+        const r = node.getBoundingClientRect();
+        const cy = Math.max(12, Math.min(h - 12, r.top - wrapRect.top + r.height / 2));
+        pts.push({ x: spineX, y: cy, tickX: w - 2, tickY: cy });
+      });
+    }
+
+    if (pts.length < 2) return;
+
+    // Construct continuous calligraphic cubic Bezier path passing smoothly through all 5 stage anchors
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      if (!isMobileRail) {
+        const dx = p1.x - p0.x;
+        const arc = i % 2 === 0 ? -4.5 : 4.2;
+        const c1x = p0.x + dx * 0.34;
+        const c1y = p0.y + arc;
+        const c2x = p0.x + dx * 0.66;
+        const c2y = p1.y - arc * 0.55;
+        d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+      } else {
+        const dy = p1.y - p0.y;
+        const sway = i % 2 === 0 ? -3.4 : 3.4;
+        const c1x = p0.x + sway;
+        const c1y = p0.y + dy * 0.35;
+        const c2x = p1.x - sway * 0.5;
+        const c2y = p0.y + dy * 0.65;
+        d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+      }
+    }
+
+    ghostPath.setAttribute("d", d);
+    penPath.setAttribute("d", d);
+    activePath.setAttribute("d", d);
+
+    // Measure exact normalized arc fractions for each stage waypoint
+    const totalSpan = isMobileRail
+      ? Math.max(1, pts[pts.length - 1].y - pts[0].y)
+      : Math.max(1, pts[pts.length - 1].x - pts[0].x);
+    stopFractions = pts.map((p) => {
+      const delta = isMobileRail ? p.y - pts[0].y : p.x - pts[0].x;
+      return Math.max(0, Math.min(1, delta / totalSpan));
+    });
+
+    // Rebuild anchor ticks and waypoint nodes aligned to exact card coordinates
+    ticksGroup.replaceChildren();
+    waypointsGroup.replaceChildren();
+    tickLines = [];
+    waypointCircles = [];
+    waypointRings = [];
+
+    pts.forEach((p, i) => {
+      const tick = document.createElementNS(SVG_NS, "line");
+      tick.setAttribute("x1", p.x.toFixed(1));
+      tick.setAttribute("y1", p.y.toFixed(1));
+      tick.setAttribute("x2", p.tickX.toFixed(1));
+      tick.setAttribute("y2", p.tickY.toFixed(1));
+      tick.setAttribute("class", "pipeline-anchor-tick");
+      tick.dataset.reached = String(isDrawComplete || reduced);
+      ticksGroup.appendChild(tick);
+      tickLines.push(tick);
+
+      const ring = document.createElementNS(SVG_NS, "circle");
+      ring.setAttribute("cx", p.x.toFixed(1));
+      ring.setAttribute("cy", p.y.toFixed(1));
+      ring.setAttribute("r", "7.5");
+      ring.setAttribute("class", "pipeline-waypoint-ring");
+      ring.dataset.active = String(i === activeIndex);
+      ring.dataset.reached = String(isDrawComplete || reduced);
+      waypointsGroup.appendChild(ring);
+      waypointRings.push(ring);
+
+      const dot = document.createElementNS(SVG_NS, "circle");
+      dot.setAttribute("cx", p.x.toFixed(1));
+      dot.setAttribute("cy", p.y.toFixed(1));
+      dot.setAttribute("r", "3.8");
+      dot.setAttribute("class", "pipeline-waypoint-dot");
+      dot.dataset.active = String(i === activeIndex);
+      dot.dataset.passed = String(i <= activeIndex);
+      dot.dataset.reached = String(isDrawComplete || reduced);
+      waypointsGroup.appendChild(dot);
+      waypointCircles.push(dot);
+    });
+
+    if (isDrawComplete || reduced) {
+      penPath.style.strokeDashoffset = "0";
+      ghostPath.style.opacity = "0.28";
+      if (penTip) penTip.setAttribute("opacity", "0");
+      if (penHalo) penHalo.setAttribute("opacity", "0");
+      nodes.forEach((n) => (n.dataset.stageRevealed = "true"));
+      root.dataset.penDrawn = "true";
+      updateActivePath(false);
+    } else {
+      penPath.style.strokeDashoffset = "1";
+      activePath.style.strokeDashoffset = "1";
+      ghostPath.style.opacity = "0";
+      if (penTip) {
+        penTip.setAttribute("cx", pts[0].x.toFixed(1));
+        penTip.setAttribute("cy", pts[0].y.toFixed(1));
+        penTip.setAttribute("opacity", "0");
+      }
+      if (penHalo) {
+        penHalo.setAttribute("cx", pts[0].x.toFixed(1));
+        penHalo.setAttribute("cy", pts[0].y.toFixed(1));
+        penHalo.setAttribute("opacity", "0");
+      }
+    }
+  };
+
+  const runPenDrawAnimation = () => {
+    if (hasTriggered) return;
+    hasTriggered = true;
+    buildGeometry();
+
+    if (reduced) {
+      isDrawComplete = true;
+      buildGeometry();
+      return;
+    }
+
+    const totalLen = typeof penPath.getTotalLength === "function" ? penPath.getTotalLength() : 0;
+    const durationMs = 1480;
+    const startDelayMs = 260; // Coordinate smoothly right after the heading brush stroke begins
+    const startStamp = performance.now() + startDelayMs;
+    root.dataset.penDrawing = "true";
+
+    const step = (now: number) => {
+      if (now < startStamp) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      const raw = Math.min(1, (now - startStamp) / durationMs);
+      const eased = easePenStroke(raw);
+      penPath.style.strokeDashoffset = String(Math.max(0, 1 - eased));
+      ghostPath.style.opacity = String(Math.min(0.28, raw * 0.45));
+
+      if (totalLen > 0 && penTip && penHalo) {
+        const pt = penPath.getPointAtLength(eased * totalLen);
+        penTip.setAttribute("cx", pt.x.toFixed(1));
+        penTip.setAttribute("cy", pt.y.toFixed(1));
+        penHalo.setAttribute("cx", pt.x.toFixed(1));
+        penHalo.setAttribute("cy", pt.y.toFixed(1));
+        // Fade tip in immediately at stroke start, gently lift off at finish
+        const tipAlpha = raw < 0.06 ? raw / 0.06 : raw > 0.9 ? (1 - raw) / 0.1 : 1;
+        penTip.setAttribute("opacity", tipAlpha.toFixed(3));
+        penHalo.setAttribute("opacity", (tipAlpha * 0.34).toFixed(3));
+      }
+
+      // Light up each stage waypoint & settle its stage card cleanly as the pen stroke reaches it
+      stopFractions.forEach((frac, i) => {
+        if (eased + 0.015 >= frac) {
+          if (waypointCircles[i]) waypointCircles[i].dataset.reached = "true";
+          if (waypointRings[i]) waypointRings[i].dataset.reached = "true";
+          if (tickLines[i]) tickLines[i].dataset.reached = "true";
+          if (nodes[i]) nodes[i].dataset.stageRevealed = "true";
+        }
+      });
+
+      if (raw < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        isDrawComplete = true;
+        root.dataset.penDrawing = "false";
+        root.dataset.penDrawn = "true";
+        penPath.style.strokeDashoffset = "0";
+        if (penTip) penTip.setAttribute("opacity", "0");
+        if (penHalo) penHalo.setAttribute("opacity", "0");
+        nodes.forEach((n) => (n.dataset.stageRevealed = "true"));
+        waypointCircles.forEach((c) => (c.dataset.reached = "true"));
+        waypointRings.forEach((r) => (r.dataset.reached = "true"));
+        tickLines.forEach((t) => (t.dataset.reached = "true"));
+        updateActivePath(true);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+  };
+
+  buildGeometry();
+
+  const ro = new ResizeObserver(() => {
+    buildGeometry();
   });
-  updateBeam(0);
+  ro.observe(railWrap);
+
+  const observeTarget = root.closest("section") || root;
+  let io: IntersectionObserver | null = null;
+  if (reduced) {
+    isDrawComplete = true;
+    hasTriggered = true;
+    buildGeometry();
+  } else if ("IntersectionObserver" in window) {
+    io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io?.disconnect();
+          io = null;
+          runPenDrawAnimation();
+        }
+      },
+      { threshold: 0.22 }
+    );
+    io.observe(observeTarget);
+  } else {
+    runPenDrawAnimation();
+  }
+
+  return {
+    setActiveIndex(idx: number) {
+      activeIndex = Math.max(0, Math.min(nodes.length - 1, idx));
+      updateActivePath(true);
+    },
+    destroy() {
+      cancelAnimationFrame(rafId);
+      io?.disconnect();
+      ro.disconnect();
+    },
+  };
 }
 
 /* ---------------------------------------------------------------------------
-   5. COLOR FLOOD CHAPTERS & 6. BRUSHSTROKE REVEALS
+   5. COLOR FLOOD CHAPTERS & 6. BRUSHSTROKE PEN REVEALS
    --------------------------------------------------------------------------- */
 export function initEditorialReveals(): void {
   const chapters = document.querySelectorAll<HTMLElement>("[data-color-flood]");
-  const brushes = document.querySelectorAll<HTMLElement>(".brush-reveal");
+  const brushes = document.querySelectorAll<SVGSVGElement>(".brush-reveal");
   const reduced = prefersReducedMotion();
+
+  const animateBrush = (svg: SVGSVGElement) => {
+    if (svg.dataset.drawn === "true") return;
+    svg.dataset.drawn = "true";
+    const path = svg.querySelector<SVGPathElement>("path");
+    const core = svg.querySelector<SVGCircleElement>(".brush-tip-core");
+    const halo = svg.querySelector<SVGCircleElement>(".brush-tip-halo");
+    if (!path) return;
+    if (reduced || typeof path.getTotalLength !== "function") {
+      path.style.strokeDashoffset = "0";
+      if (core) core.setAttribute("opacity", "0");
+      if (halo) halo.setAttribute("opacity", "0");
+      return;
+    }
+
+    const len = path.getTotalLength();
+    const start = performance.now();
+    const dur = 860;
+    const frame = (now: number) => {
+      const raw = Math.min(1, (now - start) / dur);
+      const eased = easePenStroke(raw);
+      path.style.strokeDashoffset = String(Math.max(0, 1 - eased));
+      if (core && halo && len > 0) {
+        const pt = path.getPointAtLength(eased * len);
+        core.setAttribute("cx", pt.x.toFixed(1));
+        core.setAttribute("cy", pt.y.toFixed(1));
+        halo.setAttribute("cx", pt.x.toFixed(1));
+        halo.setAttribute("cy", pt.y.toFixed(1));
+        const a = raw < 0.08 ? raw / 0.08 : raw > 0.88 ? (1 - raw) / 0.12 : 1;
+        core.setAttribute("opacity", a.toFixed(3));
+        halo.setAttribute("opacity", (a * 0.35).toFixed(3));
+      }
+      if (raw < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        path.style.strokeDashoffset = "0";
+        if (core) core.setAttribute("opacity", "0");
+        if (halo) halo.setAttribute("opacity", "0");
+      }
+    };
+    requestAnimationFrame(frame);
+  };
 
   if (reduced) {
     chapters.forEach((el) => (el.dataset.flooded = "true"));
-    brushes.forEach((el) => (el.dataset.drawn = "true"));
+    brushes.forEach((svg) => animateBrush(svg));
     return;
   }
 
@@ -325,13 +656,15 @@ export function initEditorialReveals(): void {
         const el = entry.target as HTMLElement;
         if (el.hasAttribute("data-color-flood")) {
           el.dataset.flooded = "true";
+          io.unobserve(el);
         }
         if (el.classList.contains("brush-reveal")) {
-          el.dataset.drawn = "true";
+          animateBrush(el as unknown as SVGSVGElement);
+          io.unobserve(el);
         }
       }
     },
-    { threshold: 0.14 }
+    { threshold: 0.22 }
   );
 
   chapters.forEach((el) => io.observe(el));

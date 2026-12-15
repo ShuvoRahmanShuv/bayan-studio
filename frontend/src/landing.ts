@@ -182,31 +182,31 @@ const PIPELINE_STAGES: PipelineStage[] = [
       "<code>Input: lecture_clip_720p.mp4 (1280×720 · 11.88 s) → Extracted 16,000 Hz mono audio locally; video frames stay on-device.</code>",
   },
   {
-    id: "asr",
+    id: "transcribe",
     title: "2. Multi-AI Speech Recognition",
     summary:
-      "Auto mode routes compact audio chunks (<=60 s) to Groq Whisper Large-v3 / Turbo with Cloudflare Workers AI fallback, or you can manually pick opt-in Gemini Transcribe or desktop Local AI for fully offline recognition.",
+      "Auto mode routes compact audio chunks (<=60 s) to Groq Whisper Large-v3 / Turbo with Cloudflare Workers AI Zero-Data-Retention fallback, or you can manually pick opt-in Gemini Transcribe or desktop Local AI for fully offline recognition.",
     outputLabel: "Detected: Arabic MSA (ar) · Word & Segment Timestamps",
     outputHtml:
-      '<p class="rtl-text" style="margin:0;font-size:1.12rem;">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة ثم انتقل مع أسرته إلى دمشق حيث طلب العلم وحفظ القرآن الكريم</p>',
+      '<p class="rtl-text" dir="rtl" lang="ar" style="margin:0;font-size:1.12rem;">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة ثم انتقل مع أسرته إلى دمشق حيث طلب العلم وحفظ القرآن الكريم</p>',
   },
   {
     id: "translate",
-    title: "3. Contextual Translation + Scholarly Glossary",
+    title: "3. Contextual Translation (English & Bangla) + Glossary",
     summary:
-      "Independent translation models (Groq Qwen 3.8, Cloudflare Llama 4 Scout, opt-in Gemini Flash-Lite or OpenRouter Free, or local Opus-MT / NLLB) translate with dialect awareness while your custom glossary locks proper names and Hijri dates.",
-    outputLabel: "Glossary Applied: ابن تيمية → Ibn Taymiyyah · 661 للهجرة → 661 AH",
+      "Independent translation models (Groq Qwen 3.8 27B / GPT-OSS, Cloudflare Llama 3.3 70B & Llama 4 Scout ZDR, opt-in Gemini Flash-Lite or OpenRouter Free) translate accurately into natural English or Bangladeshi Bangla (বাংলা) while your target-scoped glossary locks names and Hijri dates.",
+    outputLabel: "Target: English & Bangla (বাংলা) · Glossary Applied",
     outputHtml:
-      '<p style="margin:0;">Imam Ibn Taymiyyah was born in the city of Harran, 661 AH. Then he moved with his family to Damascus where he sought knowledge and preserved the Noble Qur\'an.</p>',
+      '<p style="margin:0 0 0.45rem;">Imam Ibn Taymiyyah was born in the city of Harran, 661 AH. Then he moved with his family to Damascus where he sought knowledge and preserved the Noble Qur\'an.</p><p lang="bn" style="margin:0;color:var(--text-secondary);">ইমাম ইবনে তাইমিয়া (রহ.) ৬৬১ হিজরি সালে হরান শহরে জন্মগ্রহণ করেন।</p>',
   },
   {
     id: "style",
-    title: "4. Live Timeline & Broadcast Styling",
+    title: "4. Live Timeline, Styling & Independent Caption Background",
     summary:
-      "Edit any line, split or merge cues, adjust timestamps, monitor reading speed (CPS), and choose from six curated presets—including non-overlapping Bilingual RTL stacking and TikTok Karaoke highlights.",
-    outputLabel: "Balanced 2-Line Wrap · Zero Overlap · HarfBuzz RTL",
+      "Edit any line with 0.01 s timing precision, split or merge cues, adjust independent Caption Background controls (color, opacity, X/Y padding, corner radius, per-caption override), and switch between six curated presets including non-overlapping Bilingual RTL.",
+    outputLabel: "Balanced 2-Line Wrap · Tight Background Box · HarfBuzz RTL",
     outputHtml:
-      '<div style="text-align:center;"><div class="rtl-text" style="color:var(--accent);font-weight:600;margin-bottom:0.35rem;">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة</div><div style="font-weight:700;">Imam Ibn Taymiyyah was born<br/>in the city of Harran, 661 AH.</div></div>',
+      '<div style="text-align:center;"><div class="rtl-text" dir="rtl" lang="ar" style="color:var(--accent);font-weight:600;margin-bottom:0.35rem;">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة</div><div style="display:inline-block;padding:6px 14px;border-radius:8px;background:rgba(0,0,0,0.65);color:#fff;font-weight:700;">Imam Ibn Taymiyyah was born<br/>in the city of Harran, 661 AH.</div></div>',
   },
   {
     id: "export",
@@ -988,24 +988,68 @@ function initLanding(): void {
   }
   renderShowcase();
 
-  // 5-Stage Pipeline tabs
+  // 5-Stage Pipeline tabs (accessible tablist + synced continuous SVG pen connector)
+  const pipelineRoot = document.getElementById("agentic-pipeline");
+  const pipelineCtrl = initAgenticPipeline(pipelineRoot);
   const stageTabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-pipeline-stage]"));
+  const stagePanel = document.getElementById("pipeline-inspector-panel");
   const stageTitle = document.getElementById("pipeline-stage-title");
   const stageDesc = document.getElementById("pipeline-stage-desc");
   const stageOutLabel = document.getElementById("pipeline-output-label");
   const stageOutBody = document.getElementById("pipeline-output-body");
 
-  function renderPipelineStage(stageId: string): void {
-    const found = PIPELINE_STAGES.find((s) => s.id === stageId) ?? PIPELINE_STAGES[0];
-    stageTabs.forEach((t) => t.classList.toggle("active", t.dataset.pipelineStage === found.id));
+  const STAGE_ID_ALIASES: Record<string, string> = {
+    asr: "transcribe",
+  };
+
+  function renderPipelineStage(rawStageId: string): void {
+    const normalizedId = STAGE_ID_ALIASES[rawStageId] || rawStageId;
+    const foundIdx = PIPELINE_STAGES.findIndex((s) => s.id === normalizedId);
+    const safeIdx = foundIdx >= 0 ? foundIdx : 0;
+    const found = PIPELINE_STAGES[safeIdx];
+
+    stageTabs.forEach((tab, idx) => {
+      const isActive = idx === safeIdx;
+      tab.classList.toggle("active", isActive);
+      tab.setAttribute("aria-selected", String(isActive));
+      tab.tabIndex = isActive ? 0 : -1;
+      if (isActive && stagePanel && tab.id) {
+        stagePanel.setAttribute("aria-labelledby", tab.id);
+      }
+    });
+
+    if (stagePanel) {
+      stagePanel.dataset.activeStage = found.id;
+    }
     if (stageTitle) stageTitle.textContent = found.title;
     if (stageDesc) stageDesc.textContent = found.summary;
     if (stageOutLabel) stageOutLabel.textContent = found.outputLabel;
     if (stageOutBody) stageOutBody.innerHTML = found.outputHtml;
+    pipelineCtrl.setActiveIndex(safeIdx);
   }
 
-  stageTabs.forEach((tab) => {
-    tab.addEventListener("click", () => renderPipelineStage(tab.dataset.pipelineStage || "speech"));
+  stageTabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => {
+      renderPipelineStage(tab.dataset.pipelineStage || PIPELINE_STAGES[idx]?.id || "speech");
+    });
+    tab.addEventListener("keydown", (ev) => {
+      let nextIdx: number | null = null;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (idx + 1) % stageTabs.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (idx - 1 + stageTabs.length) % stageTabs.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = stageTabs.length - 1;
+      }
+      if (nextIdx !== null) {
+        ev.preventDefault();
+        const targetTab = stageTabs[nextIdx];
+        targetTab.focus();
+        renderPipelineStage(targetTab.dataset.pipelineStage || PIPELINE_STAGES[nextIdx]?.id || "speech");
+      }
+    });
   });
   renderPipelineStage("speech");
 
@@ -1067,7 +1111,6 @@ function initLanding(): void {
     document.getElementById("hero-flip-card"),
     document.querySelectorAll<HTMLButtonElement>("[data-flip-stage]"),
   );
-  initAgenticPipeline(document.getElementById("agentic-pipeline"));
   initEditorialReveals();
   initSpatialFlythrough3D();
   initClickMomentum();

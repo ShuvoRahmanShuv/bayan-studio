@@ -197,7 +197,7 @@ function showAboutDialog() {
   void dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "About Bayan Studio",
-    message: "Bayan Studio v8.1.0",
+    message: "Bayan Studio v8.1.1",
     detail:
       "Independent Zero-Cost AI Video Captioning, Bangla (বাংলা) & Multilingual Translation Studio.\n\n" +
       "• Local Video Privacy: Original video files & MP4 rendering stay 100% local on your device\n" +
@@ -251,7 +251,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v8.1 — AI Video Caption & Translation Studio",
+    title: "Bayan Studio v8.1.1 — AI Video Caption & Translation Studio",
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
