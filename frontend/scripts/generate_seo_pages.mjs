@@ -14,8 +14,8 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.1.1`;
-const LASTMOD = "2026-12-14";
+const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.2.0`;
+const LASTMOD = "2026-12-16";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
@@ -683,14 +683,14 @@ function renderPage(page) {
         <div class="footer-col">
           <h4>Apps &amp; Community</h4>
           <ul>
-            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.1.1</a></li>
+            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.2.0</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
             <li><a href="/contact/">Contact &amp; Feedback</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>Bayan Studio v8.1 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
+        <span>Bayan Studio v8.2 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
         <span>Video decoding and MP4 rendering stay local; Cloud AI processes compact audio chunks under disclosed provider terms.</span>
       </div>
     </div>
@@ -1334,7 +1334,7 @@ const PAGES = [
           </div>
           <div class="card">
             <h3>Windows &amp; Android Native Apps</h3>
-            <p>Download standalone <code>v8.1.1</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
+            <p>Download standalone <code>v8.2.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
           </div>
           <div class="card">
             <h3>Optional Accounts &amp; Sync</h3>
@@ -1540,9 +1540,9 @@ const PAGES = [
     urlPath: "/changelog/",
     crumbTitle: "Changelog",
     eyebrow: "RELEASE HISTORY · FACTUAL BUILD LOG",
-    title: "Bayan Studio Changelog (V4 to V8.1) | Bayan Studio",
+    title: "Bayan Studio Changelog (V4 to V8.2) | Bayan Studio",
     description:
-      "Factual release history of Bayan Studio from initial local PWA through mobile Cloud AI, multi-provider routing, V8.0 Cinema Subtitle Lab redesign, and V8.1 Bangla translation and independent caption background controls.",
+      "Factual release history of Bayan Studio from initial local PWA through mobile Cloud AI, multi-provider routing, V8.0 Cinema Subtitle Lab redesign, V8.1 Bangla translation and independent caption background controls, and V8.2 full-page motion experience.",
     h1: "Bayan Studio Changelog",
     lead: "A factual log of shipped architecture, AI reliability, and product milestones.",
     secondaryCta: { href: RELEASE_V62_URL, label: "Native Releases on GitHub" },
@@ -1551,6 +1551,14 @@ const PAGES = [
       <div class="wrap">
         <div class="grid-2">
           <div class="card highlight">
+            <span class="badge badge-live">V8.2.0 · December 2026</span>
+            <h3>Full Website Motion &amp; Transition Experience</h3>
+            <ul>
+              <li>Built an art-directed opening-to-footer motion language with zero new dependencies: 3-line masked editorial Hero reveal, 35mm cinema aperture stage, scroll-responsive header with <code>2px</code> Vermilion progress playhead, and magnetic fine-pointer CTAs.</li>
+              <li>Added interactive RTL/LTR script assembly stage (Arabic, Bangla, Urdu, Persian, English→Bangla), animated SVG Hybrid Privacy Data-Boundary schematic (<code>Cloud AI (ZDR)</code> ↔ <code>Desktop Offline</code>), <code>2px</code> Caption Monitor A/B wipe beam, spring Monthly/Annual billing pill, smooth WAAPI FAQ accordions, and pen-drawn Closing CTA flourish while preserving the v8.1.1 5-stage SVG workflow pen stroke and Step 2 interaction.</li>
+            </ul>
+          </div>
+          <div class="card">
             <span class="badge badge-live">V8.1.1 · December 2026</span>
             <h3>Pen-Drawn SVG Workflow Connector, Step 2 Fix &amp; Mobile Polish</h3>
             <ul>
@@ -1657,7 +1665,7 @@ const PAGES = [
             <p>For reproducible technical bugs, native Windows/Android installer issues, or open-source code contributions, please use the GitHub repository.</p>
             <ul>
               <li><strong>Source &amp; Issues:</strong> <a href="${GITHUB_URL}/issues" target="_blank" rel="noopener noreferrer">github.com/ShuvoRahmanShuv/bayan-studio/issues</a></li>
-              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.1.1</a></li>
+              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.2.0</a></li>
               <li><strong>Privacy Requests:</strong> Use self-service JSON export or permanent account deletion inside <a href="/studio/">Studio Account Settings</a>, or submit a Privacy Question here.</li>
             </ul>
           </div>
