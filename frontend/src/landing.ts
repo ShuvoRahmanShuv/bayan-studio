@@ -5,12 +5,21 @@ import {
   initAgenticPipeline,
   initClickMomentum,
   initEditorialReveals,
+  initHeroParallaxDesktop,
   initHeroParticleSignal,
   initHyperspaceLaunch,
+  initLanguageAssemblyStage,
   initLiquidCursorReveal,
+  initMagneticButtons,
+  initOpeningChoreography,
+  initPrivacyFlowDiagram,
   initProductFlip3D,
+  initScrollHeaderAndProgress,
+  initSectionChoreography,
+  initSmoothAccordions,
   initSpatialFlythrough3D,
   triggerGrainDissolve,
+  triggerMonitorWipe,
 } from "./signature-motion";
 import { initThemeToggle } from "./theme";
 
@@ -636,6 +645,15 @@ function initLanding(): void {
       featuredStage.classList.toggle("is-portrait", spec.aspect === "portrait");
       if (opts.userInitiated) {
         triggerGrainDissolve(featuredStage);
+        const notesPanel = document.getElementById("screening-notes-panel");
+        if (notesPanel && !reduceMotion) {
+          notesPanel.dataset.noteSwitching = "false";
+          void notesPanel.offsetWidth;
+          notesPanel.dataset.noteSwitching = "true";
+          window.setTimeout(() => {
+            notesPanel.dataset.noteSwitching = "false";
+          }, 260);
+        }
       }
     }
 
@@ -947,6 +965,7 @@ function initLanding(): void {
 
   toggleBeforeAfterBtn?.addEventListener("click", () => {
     showSubtitles = !showSubtitles;
+    triggerMonitorWipe(document.getElementById("monitor-canvas"));
     renderShowcase();
   });
 
@@ -1002,6 +1021,7 @@ function initLanding(): void {
     asr: "transcribe",
   };
 
+  let pipelineInitialized = false;
   function renderPipelineStage(rawStageId: string): void {
     const normalizedId = STAGE_ID_ALIASES[rawStageId] || rawStageId;
     const foundIdx = PIPELINE_STAGES.findIndex((s) => s.id === normalizedId);
@@ -1020,12 +1040,21 @@ function initLanding(): void {
 
     if (stagePanel) {
       stagePanel.dataset.activeStage = found.id;
+      if (pipelineInitialized && !reduceMotion) {
+        stagePanel.dataset.stageSwitching = "false";
+        void stagePanel.offsetWidth;
+        stagePanel.dataset.stageSwitching = "true";
+        window.setTimeout(() => {
+          stagePanel.dataset.stageSwitching = "false";
+        }, 260);
+      }
     }
     if (stageTitle) stageTitle.textContent = found.title;
     if (stageDesc) stageDesc.textContent = found.summary;
     if (stageOutLabel) stageOutLabel.textContent = found.outputLabel;
     if (stageOutBody) stageOutBody.innerHTML = found.outputHtml;
     pipelineCtrl.setActiveIndex(safeIdx);
+    pipelineInitialized = true;
   }
 
   stageTabs.forEach((tab, idx) => {
@@ -1053,28 +1082,52 @@ function initLanding(): void {
   });
   renderPipelineStage("speech");
 
-  // V7 Homepage Pricing Preview Monthly / Annual Toggle
+  // V8.2 Homepage Pricing Preview Monthly / Annual Sliding Pill + Price Roll
+  const cycleSwitch = document.getElementById("pricing-cycle-switch");
+  const cycleThumb = cycleSwitch?.querySelector<HTMLElement>(".cycle-thumb") ?? null;
   const billingBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-billing-cycle]"));
+
+  const syncCycleThumb = () => {
+    if (!cycleSwitch || !cycleThumb) return;
+    const activeBtn = billingBtns.find((b) => b.classList.contains("active")) || billingBtns[0];
+    if (!activeBtn) return;
+    cycleThumb.style.width = `${activeBtn.offsetWidth}px`;
+    cycleThumb.style.transform = `translate3d(${activeBtn.offsetLeft - 4}px, 0, 0)`;
+  };
+
   if (billingBtns.length > 0) {
     billingBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         const cycle = btn.dataset.billingCycle === "annual" ? "annual" : "monthly";
+        if (cycleSwitch) cycleSwitch.dataset.cycle = cycle;
         billingBtns.forEach((b) => {
           const active = b.dataset.billingCycle === cycle;
           b.classList.toggle("active", active);
           b.setAttribute("aria-pressed", String(active));
         });
+        syncCycleThumb();
         document.querySelectorAll<HTMLElement>("[data-price-monthly]").forEach((el) => {
           const amount = cycle === "annual" ? el.dataset.priceAnnual : el.dataset.priceMonthly;
           const span = el.querySelector<HTMLElement>("[data-period-monthly]");
           const period = span ? (cycle === "annual" ? span.dataset.periodAnnual : span.dataset.periodMonthly) : "";
+          const prevText = el.firstChild?.textContent?.trim();
           if (amount && el.firstChild && el.firstChild.nodeType === Node.TEXT_NODE) {
             el.firstChild.textContent = `${amount} `;
           }
           if (span && period) span.textContent = period;
+          if (!reduceMotion && amount && prevText !== amount) {
+            el.dataset.rolling = "false";
+            void el.offsetWidth;
+            el.dataset.rolling = "true";
+            window.setTimeout(() => {
+              el.dataset.rolling = "false";
+            }, 320);
+          }
         });
       });
     });
+    requestAnimationFrame(syncCycleThumb);
+    window.addEventListener("resize", syncCycleThumb, { passive: true });
   }
 
   // V8.0 Coordinated Signature Motion Engine
@@ -1111,7 +1164,15 @@ function initLanding(): void {
     document.getElementById("hero-flip-card"),
     document.querySelectorAll<HTMLButtonElement>("[data-flip-stage]"),
   );
+  initOpeningChoreography();
+  initScrollHeaderAndProgress();
+  initHeroParallaxDesktop();
+  initMagneticButtons();
   initEditorialReveals();
+  initSectionChoreography();
+  initPrivacyFlowDiagram();
+  initLanguageAssemblyStage();
+  initSmoothAccordions();
   initSpatialFlythrough3D();
   initClickMomentum();
   initHyperspaceLaunch();

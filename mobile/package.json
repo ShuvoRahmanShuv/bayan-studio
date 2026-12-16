@@ -1,8 +1,8 @@
 {
   "name": "bayan-studio-android",
-  "version": "8.1.1",
+  "version": "8.2.0",
   "private": true,
-  "description": "Bayan Studio v8.1 Android App — Bangla & Multilingual Cloud AI Router, Independent Caption Background & Native AndroidX Media3 Video Export",
+  "description": "Bayan Studio v8.2 Android App — Bangla & Multilingual Cloud AI Router, Independent Caption Background & Native AndroidX Media3 Video Export",
   "scripts": {
     "sync": "cap sync android",
     "copy": "cap copy android"
