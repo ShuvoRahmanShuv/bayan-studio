@@ -10,6 +10,23 @@
 
 ---
 
+## Interface Preview
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://bayan-studio.pages.dev/"><img src="./docs/assets/bayan-home-v8.jpg" alt="Bayan Studio v8.2 Landing and Real-Time Arabic/English Subtitle Stage" width="100%" /></a>
+      <br /><sub><strong>Landing &amp; Signal Stage</strong> — Bilingual subtitle preview and waveform assembly</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://bayan-studio.pages.dev/studio/"><img src="./docs/assets/bayan-studio-ui-v8.jpg" alt="Bayan Studio Workstation with Multi-Provider ZDR AI Routing" width="100%" /></a>
+      <br /><sub><strong>Studio Workstation</strong> — Multi-provider ZDR AI engine selector and consent gate</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## What's New in v8.2.0
 
 - **Full-Page Motion & Transition Experience (`v8.2.0`):** Art-directed opening choreography (instant-safe 3-line baseline-masked editorial headline, 35mm cinema aperture hero reveal, scroll-elevated header with `2px` Vermilion progress playhead, magnetic fine-pointer CTAs), distinct section-by-section choreography across every homepage chapter, `2px` Vermilion Before/After caption monitor curtain wipe, **Interactive Multilingual RTL/LTR Script Assembly Stage** (`العربية`, `বাংলা`, `اردو`, `فارسی`, `English → বাংলা`), **Interactive Animated SVG Hybrid Privacy Data-Boundary Schematic** (`Cloud AI (ZDR)` ↔ `Desktop Offline`), spring-eased sliding Monthly/Annual billing pill with price roll, smooth WAAPI FAQ accordions, and a Closing Aperture CTA band with a pen-drawn `pathLength="1"` SVG flourish — zero new npm dependencies and full `prefers-reduced-motion` support (`0 px` overflow across `360px`–`1440px`).
