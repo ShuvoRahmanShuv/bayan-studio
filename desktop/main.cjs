@@ -184,7 +184,7 @@ function createSplashWindow(iconPath) {
       <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#FAF9F6" fill-opacity="0.92"/>
     </svg>
     <div class="title">Bayan Studio</div>
-    <div class="sub">Version 6.2 · Hybrid Cloud &amp; Local AI</div>
+    <div class="sub">Version 8.2 · Hybrid Cloud &amp; Local AI</div>
     <div class="bar"><i></i></div>
     <div class="note">Initializing local studio workspace…</div>
   </body></html>`;
@@ -197,7 +197,7 @@ function showAboutDialog() {
   void dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "About Bayan Studio",
-    message: "Bayan Studio v8.1.1",
+    message: "Bayan Studio v8.2.0",
     detail:
       "Independent Zero-Cost AI Video Captioning, Bangla (বাংলা) & Multilingual Translation Studio.\n\n" +
       "• Local Video Privacy: Original video files & MP4 rendering stay 100% local on your device\n" +
@@ -251,7 +251,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v8.1.1 — AI Video Caption & Translation Studio",
+    title: "Bayan Studio v8.2.0 — AI Video Caption & Translation Studio",
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,

@@ -768,3 +768,460 @@ export function initHyperspaceLaunch(): void {
     }, 340);
   });
 }
+
+/* ---------------------------------------------------------------------------
+   11. V8.2 OPENING CHOREOGRAPHY — Non-Blocking First-Frame Reveal
+   --------------------------------------------------------------------------- */
+export function initOpeningChoreography(): void {
+  const root = document.documentElement;
+  if (prefersReducedMotion()) {
+    root.classList.remove("motion-armed");
+    root.classList.add("motion-ready");
+    return;
+  }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      root.classList.add("motion-ready");
+    });
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   12. SCROLL-RESPONSIVE HEADER + 2PX VERMILION PLAYHEAD PROGRESS BAR
+   --------------------------------------------------------------------------- */
+export function initScrollHeaderAndProgress(): void {
+  const header = document.getElementById("site-header");
+  const bar = document.getElementById("scroll-progress-bar");
+  if (!header && !bar) return;
+
+  let scheduled = false;
+  const update = () => {
+    scheduled = false;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    if (header) {
+      header.dataset.scrolled = scrollY > 18 ? "true" : "false";
+    }
+    if (bar) {
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const ratio = docHeight > 0 ? Math.max(0, Math.min(1, scrollY / docHeight)) : 0;
+      bar.style.setProperty("--scroll-progress", ratio.toFixed(4));
+    }
+  };
+
+  const onScroll = () => {
+    if (!scheduled) {
+      scheduled = true;
+      requestAnimationFrame(update);
+    }
+  };
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  update();
+}
+
+/* ---------------------------------------------------------------------------
+   13. SUBTLE HERO DEPTH PARALLAX (Desktop Only, Non-Blocking)
+   --------------------------------------------------------------------------- */
+export function initHeroParallaxDesktop(): void {
+  if (prefersReducedMotion() || isCoarsePointer() || window.innerWidth < 1024) return;
+  const hero = document.getElementById("hero");
+  const stage = document.getElementById("hero-stage-parallax");
+  if (!hero || !stage) return;
+
+  let scheduled = false;
+  const update = () => {
+    scheduled = false;
+    const rect = hero.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+    const progress = Math.max(0, Math.min(1, -rect.top / Math.max(1, rect.height)));
+    const offset = progress * 18;
+    stage.style.transform = `translate3d(0, ${offset.toFixed(1)}px, 0)`;
+  };
+
+  const onScroll = () => {
+    if (!scheduled) {
+      scheduled = true;
+      requestAnimationFrame(update);
+    }
+  };
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  update();
+}
+
+/* ---------------------------------------------------------------------------
+   14. MAGNETIC PRIMARY CTA MICRO-INTERACTION (Fine Pointer Desktop Only)
+   --------------------------------------------------------------------------- */
+export function initMagneticButtons(): void {
+  if (prefersReducedMotion() || isCoarsePointer()) return;
+  const buttons = Array.from(document.querySelectorAll<HTMLElement>("[data-magnetic]"));
+  for (const btn of buttons) {
+    btn.addEventListener("pointermove", (ev: PointerEvent) => {
+      if (ev.pointerType !== "mouse") return;
+      const rect = btn.getBoundingClientRect();
+      const dx = (ev.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+      const dy = (ev.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+      const mx = Math.max(-5, Math.min(5, dx * 5));
+      const my = Math.max(-4, Math.min(4, dy * 4));
+      btn.style.transform = `translate3d(${mx.toFixed(1)}px, ${my.toFixed(1)}px, 0)`;
+    });
+    btn.addEventListener("pointerleave", () => {
+      btn.style.transform = "";
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   15. SECTION-BY-SECTION ONE-SHOT CHOREOGRAPHY + CLOSING PEN FLOURISH
+   --------------------------------------------------------------------------- */
+export function initSectionChoreography(): void {
+  const reduced = prefersReducedMotion();
+  const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal], [data-reveal-stagger]"));
+  const flourishSvg = document.getElementById("closing-flourish-svg") as SVGSVGElement | null;
+
+  const animateFlourish = (svg: SVGSVGElement | null) => {
+    if (!svg || svg.dataset.drawn === "true") return;
+    svg.dataset.drawn = "true";
+    const path = svg.querySelector<SVGPathElement>(".closing-flourish-path");
+    const tip = svg.querySelector<SVGCircleElement>(".closing-flourish-tip");
+    const halo = svg.querySelector<SVGCircleElement>(".closing-flourish-halo");
+    if (!path) return;
+    if (reduced || typeof path.getTotalLength !== "function") {
+      path.style.strokeDashoffset = "0";
+      if (tip) tip.setAttribute("opacity", "0");
+      if (halo) halo.setAttribute("opacity", "0");
+      return;
+    }
+
+    const totalLen = path.getTotalLength();
+    const start = performance.now();
+    const dur = 920;
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - start) / dur);
+      const eased = easePenStroke(raw);
+      path.style.strokeDashoffset = String(Math.max(0, 1 - eased));
+      if (tip && halo && totalLen > 0) {
+        const pt = path.getPointAtLength(eased * totalLen);
+        tip.setAttribute("cx", pt.x.toFixed(1));
+        tip.setAttribute("cy", pt.y.toFixed(1));
+        halo.setAttribute("cx", pt.x.toFixed(1));
+        halo.setAttribute("cy", pt.y.toFixed(1));
+        const alpha = raw < 0.08 ? raw / 0.08 : raw > 0.88 ? (1 - raw) / 0.12 : 1;
+        tip.setAttribute("opacity", alpha.toFixed(3));
+        halo.setAttribute("opacity", (alpha * 0.34).toFixed(3));
+      }
+      if (raw < 1) {
+        requestAnimationFrame(step);
+      } else {
+        path.style.strokeDashoffset = "0";
+        if (tip) tip.setAttribute("opacity", "0");
+        if (halo) halo.setAttribute("opacity", "0");
+      }
+    };
+    requestAnimationFrame(step);
+  };
+
+  if (reduced || !("IntersectionObserver" in window)) {
+    targets.forEach((el) => (el.dataset.inview = "true"));
+    animateFlourish(flourishSvg);
+    return;
+  }
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const el = entry.target as HTMLElement;
+        el.dataset.inview = "true";
+        if (flourishSvg && el.contains(flourishSvg)) {
+          window.setTimeout(() => animateFlourish(flourishSvg), 180);
+        }
+        io.unobserve(el);
+      }
+    },
+    { threshold: 0.14, rootMargin: "0px 0px -32px 0px" }
+  );
+
+  targets.forEach((el) => io.observe(el));
+}
+
+/* ---------------------------------------------------------------------------
+   16. INTERACTIVE ANIMATED SVG HYBRID PRIVACY DATA-BOUNDARY SCHEMATIC
+   --------------------------------------------------------------------------- */
+export function initPrivacyFlowDiagram(): void {
+  const card = document.getElementById("privacy-flow-card");
+  if (!card) return;
+  const statusEl = document.getElementById("privacy-flow-status");
+  const modeBtns = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-privacy-mode]"));
+  const reduced = prefersReducedMotion();
+
+  const setMode = (mode: "cloud" | "offline") => {
+    card.dataset.flowMode = mode;
+    modeBtns.forEach((btn) => {
+      const active = btn.dataset.privacyMode === mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    if (statusEl) {
+      statusEl.textContent =
+        mode === "cloud"
+          ? "0 bytes video uploaded · Consented 16 kHz mono audio only"
+          : "100% Offline Desktop Mode · Zero network audio · Local Whisper + NLLB";
+    }
+  };
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setMode(btn.dataset.privacyMode === "offline" ? "offline" : "cloud");
+    });
+  });
+
+  if (reduced || !("IntersectionObserver" in window)) {
+    card.dataset.drawn = "true";
+    return;
+  }
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        card.dataset.drawn = "true";
+        io.disconnect();
+      }
+    },
+    { threshold: 0.2 }
+  );
+  io.observe(card);
+}
+
+/* ---------------------------------------------------------------------------
+   17. INTERACTIVE MULTILINGUAL RTL/LTR SCRIPT ASSEMBLY STAGE
+   --------------------------------------------------------------------------- */
+interface LangPreviewSpec {
+  id: string;
+  sourceLabel: string;
+  sourceText: string;
+  sourceLang: string;
+  sourceDir: "rtl" | "ltr";
+  targetLabel: string;
+  targetText: string;
+  targetLang: string;
+  targetDir: "rtl" | "ltr";
+  meta: string;
+  shapingNote: string;
+  statusLabel: string;
+  statusClass: "status-ok" | "status-warn";
+}
+
+const LANG_PREVIEWS: Record<string, LangPreviewSpec> = {
+  ar: {
+    id: "ar",
+    sourceLabel: "Source transcript · Modern Standard Arabic",
+    sourceText: "ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة",
+    sourceLang: "ar",
+    sourceDir: "rtl",
+    targetLabel: "Subtitle output · English & Bangla ready",
+    targetText: "Imam Ibn Taymiyyah was born in the city of Harran in 661 AH.",
+    targetLang: "en",
+    targetDir: "ltr",
+    meta: "RTL HarfBuzz · 00:04.20 · 14.8 CPS",
+    shapingNote: "Zero letter-spacing drift · Connected Arabic ligatures preserved on Canvas & Android Media3",
+    statusLabel: "Verified primary",
+    statusClass: "status-ok",
+  },
+  bn: {
+    id: "bn",
+    sourceLabel: "Source transcript · Bengali (বাংলা)",
+    sourceText: "আধুনিক বাংলা ভিডিওর জন্য নির্ভুল সাবটাইটেল ও ইংরেজি অনুবাদ",
+    sourceLang: "bn",
+    sourceDir: "ltr",
+    targetLabel: "Subtitle output · Natural English",
+    targetText: "Accurate subtitles and natural English translation for modern Bengali video.",
+    targetLang: "en",
+    targetDir: "ltr",
+    meta: "Bangla Script Guard · 00:06.10 · 15.2 CPS",
+    shapingNote: "Native Bengali Unicode verification prevents Devanagari drift on noisy audio",
+    statusLabel: "Benchmarked",
+    statusClass: "status-ok",
+  },
+  ur: {
+    id: "ur",
+    sourceLabel: "Source transcript · Urdu (اردو)",
+    sourceText: "اردو ویڈیو کے لیے درست انگریزی سب ٹائٹلز اور وقت کی ہم آہنگی",
+    sourceLang: "ur",
+    sourceDir: "rtl",
+    targetLabel: "Subtitle output · Natural English",
+    targetText: "Accurate English subtitles and tight timing alignment for Urdu video.",
+    targetLang: "en",
+    targetDir: "ltr",
+    meta: "RTL Urdu Guard · 00:08.40 · 14.4 CPS",
+    shapingNote: "Explicit Urdu decoding keeps Perso-Arabic script distinct from Hindi",
+    statusLabel: "Benchmarked",
+    statusClass: "status-ok",
+  },
+  fa: {
+    id: "fa",
+    sourceLabel: "Source transcript · Persian (فارسی)",
+    sourceText: "زیرنویس دقیق فارسی و ترجمه طبیعی انگلیسی روی دستگاه شما",
+    sourceLang: "fa",
+    sourceDir: "rtl",
+    targetLabel: "Subtitle output · Natural English",
+    targetText: "Clean Persian captions and natural English translation rendered on your device.",
+    targetLang: "en",
+    targetDir: "ltr",
+    meta: "RTL Persian · 00:11.05 · 15.6 CPS",
+    shapingNote: "True RTL glyph shaping with human-review guidance for fast colloquial speech",
+    statusLabel: "Review advised",
+    statusClass: "status-warn",
+  },
+  en: {
+    id: "en",
+    sourceLabel: "Source transcript · English",
+    sourceText: "Keep your original video on your device while generating natural Bangla subtitles.",
+    sourceLang: "en",
+    sourceDir: "ltr",
+    targetLabel: "Subtitle output · Bangladeshi Bangla (বাংলা)",
+    targetText: "মূল ভিডিও আপনার ডিভাইসেই রাখুন এবং স্বাভাবিক বাংলা সাবটাইটেল তৈরি করুন।",
+    targetLang: "bn",
+    targetDir: "ltr",
+    meta: "EN → বাংলা · 00:03.80 · 13.9 CPS",
+    shapingNote: "Direct any-language → Bangla (bn-BD) pipeline with Bengali font shaping on Web, Android & Windows",
+    statusLabel: "Live in v8.2",
+    statusClass: "status-ok",
+  },
+};
+
+export function initLanguageAssemblyStage(): void {
+  const stage = document.getElementById("lang-assembly-stage");
+  if (!stage) return;
+
+  const tabs = Array.from(stage.querySelectorAll<HTMLButtonElement>("[data-lang-preview]"));
+  const metaEl = document.getElementById("lang-stage-meta");
+  const srcLabel = document.getElementById("lang-source-label");
+  const srcViewport = document.getElementById("lang-source-viewport");
+  const srcText = document.getElementById("lang-source-text");
+  const tgtLabel = document.getElementById("lang-target-label");
+  const tgtViewport = document.getElementById("lang-target-viewport");
+  const tgtText = document.getElementById("lang-target-text");
+  const shapingNote = document.getElementById("lang-shaping-note");
+  const statusPill = document.getElementById("lang-status-pill");
+  const reduced = prefersReducedMotion();
+
+  const triggerWipe = (viewport: HTMLElement | null, dir: "rtl" | "ltr") => {
+    if (!viewport || reduced) return;
+    viewport.removeAttribute("data-wiping");
+    void viewport.offsetWidth;
+    viewport.dataset.wiping = dir;
+  };
+
+  const selectScript = (id: string, animate: boolean) => {
+    const spec = LANG_PREVIEWS[id] || LANG_PREVIEWS.ar;
+    stage.dataset.activeScript = spec.id;
+
+    tabs.forEach((t) => {
+      const active = t.dataset.langPreview === spec.id;
+      t.classList.toggle("active", active);
+      t.setAttribute("aria-selected", String(active));
+    });
+
+    if (metaEl) metaEl.textContent = spec.meta;
+    if (srcLabel) srcLabel.textContent = spec.sourceLabel;
+    if (srcText) {
+      srcText.textContent = spec.sourceText;
+      srcText.lang = spec.sourceLang;
+      srcText.dir = spec.sourceDir;
+    }
+    if (tgtLabel) tgtLabel.textContent = spec.targetLabel;
+    if (tgtText) {
+      tgtText.textContent = spec.targetText;
+      tgtText.lang = spec.targetLang;
+      tgtText.dir = spec.targetDir;
+    }
+    if (shapingNote) shapingNote.textContent = spec.shapingNote;
+    if (statusPill) {
+      statusPill.textContent = spec.statusLabel;
+      statusPill.className = `status-tag ${spec.statusClass}`;
+    }
+
+    if (animate) {
+      triggerWipe(srcViewport, spec.sourceDir);
+      triggerWipe(tgtViewport, spec.targetDir);
+    }
+  };
+
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      selectScript(tab.dataset.langPreview || "ar", true);
+    });
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   18. SMOOTH WAAPI ACCORDION HEIGHT & OPACITY ANIMATION (#faq)
+   --------------------------------------------------------------------------- */
+export function initSmoothAccordions(): void {
+  const detailsList = Array.from(document.querySelectorAll<HTMLDetailsElement>("#faq details"));
+  if (!detailsList.length || prefersReducedMotion()) return;
+
+  for (const details of detailsList) {
+    const summary = details.querySelector<HTMLElement>("summary");
+    const content = details.querySelector<HTMLElement>(".faq-answer");
+    if (!summary || !content || typeof content.animate !== "function") continue;
+
+    let anim: Animation | null = null;
+    let isClosing = false;
+    let isExpanding = false;
+
+    summary.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      if (isClosing || !details.open) {
+        if (anim) anim.cancel();
+        isClosing = false;
+        isExpanding = true;
+        details.open = true;
+        const endH = content.scrollHeight;
+        anim = content.animate(
+          [
+            { height: "0px", opacity: 0 },
+            { height: `${endH}px`, opacity: 1 },
+          ],
+          { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        );
+        anim.onfinish = () => {
+          isExpanding = false;
+          anim = null;
+        };
+      } else if (isExpanding || details.open) {
+        if (anim) anim.cancel();
+        isExpanding = false;
+        isClosing = true;
+        const startH = content.offsetHeight;
+        anim = content.animate(
+          [
+            { height: `${startH}px`, opacity: 1 },
+            { height: "0px", opacity: 0 },
+          ],
+          { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        );
+        anim.onfinish = () => {
+          details.open = false;
+          isClosing = false;
+          anim = null;
+        };
+      }
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   19. 2PX VERMILION MONITOR BEFORE/AFTER CURTAIN WIPE
+   --------------------------------------------------------------------------- */
+export function triggerMonitorWipe(canvasEl: HTMLElement | null): void {
+  if (!canvasEl || prefersReducedMotion()) return;
+  canvasEl.dataset.wiping = "false";
+  void canvasEl.offsetWidth;
+  canvasEl.dataset.wiping = "true";
+  window.setTimeout(() => {
+    canvasEl.dataset.wiping = "false";
+  }, 440);
+}

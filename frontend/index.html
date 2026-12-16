@@ -53,6 +53,14 @@
             if (m) m.content = s;
           }
           document.documentElement.dataset.resolvedTheme = eff;
+          if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            document.documentElement.classList.add("motion-armed");
+            window.setTimeout(function () {
+              if (!document.documentElement.classList.contains("motion-ready")) {
+                document.documentElement.classList.add("motion-ready");
+              }
+            }, 1400);
+          }
         } catch (e) {}
       })();
     </script>
@@ -64,7 +72,7 @@
         "name": "Bayan Studio",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Web, Windows 10/11, Android",
-        "softwareVersion": "8.1.1",
+        "softwareVersion": "8.2.0",
         "url": "https://bayan-studio.pages.dev/",
         "description": "Multilingual video captioning and translation studio with local MP4 burn-in rendering and transparent multi-AI speech routing.",
         "offers": {
@@ -80,10 +88,10 @@
   <body class="landing-body">
     <a class="skip-link" href="#main-content">Skip to main content</a>
 
-    <!-- FLUSH EDITORIAL TOP RAIL (56px, quiet chrome, zero floating pill collision) -->
-    <header class="site-header" role="banner">
+    <!-- FLUSH EDITORIAL TOP RAIL (56px, quiet chrome, scroll-responsive + 2px progress playhead) -->
+    <header id="site-header" class="site-header" role="banner" data-scrolled="false">
       <div class="header-inner">
-        <a href="/" class="brand-link" aria-label="Bayan Studio home">
+        <a href="/" class="brand-link" aria-label="Bayan Studio home" data-nav-stagger="0">
           <img
             src="/brand/bayan-icon-dark.svg"
             alt=""
@@ -102,15 +110,15 @@
         </a>
 
         <nav class="site-nav" aria-label="Primary navigation">
-          <a href="#showreel">Screening room</a>
-          <a href="#pipeline">Pipeline</a>
-          <a href="#languages">Languages</a>
-          <a href="/pricing/">Pricing</a>
-          <a href="#privacy">Privacy</a>
-          <a href="/arabic-video-subtitles/">Guides</a>
+          <a href="#showreel" data-nav-stagger="1">Screening room</a>
+          <a href="#pipeline" data-nav-stagger="2">Pipeline</a>
+          <a href="#languages" data-nav-stagger="3">Languages</a>
+          <a href="/pricing/" data-nav-stagger="4">Pricing</a>
+          <a href="#privacy" data-nav-stagger="5">Privacy</a>
+          <a href="/arabic-video-subtitles/" data-nav-stagger="6">Guides</a>
         </nav>
 
-        <div class="header-actions">
+        <div class="header-actions" data-nav-stagger="7">
           <button
             type="button"
             id="landing-theme-toggle"
@@ -127,7 +135,7 @@
             </svg>
           </button>
 
-          <a href="/studio/" class="btn-primary nav-cta" data-hyperspace-launch data-momentum>
+          <a href="/studio/" class="btn-primary nav-cta" data-hyperspace-launch data-momentum data-magnetic>
             Open Studio
           </a>
 
@@ -144,6 +152,7 @@
           </button>
         </div>
       </div>
+      <div id="scroll-progress-bar" class="scroll-progress-bar" aria-hidden="true"></div>
     </header>
 
     <!-- MOBILE NAVIGATION DRAWER -->
@@ -176,27 +185,30 @@
       <!-- =================================================================
            CHAPTER 1: ASYMMETRIC CINEMA SIGNAL HERO (WARM CARBON)
            ================================================================= -->
-      <section class="hero-chapter" aria-labelledby="hero-heading">
+      <section id="hero" class="hero-chapter" aria-labelledby="hero-heading">
+        <div class="hero-ambient-grain" aria-hidden="true"></div>
         <div class="container hero-grid">
           <!-- Calm left column: editorial voice + 1 primary / 1 secondary action + particle signal strip -->
           <div class="hero-copy">
-            <p class="hero-cue-meta">
+            <p class="hero-cue-meta" data-hero-stagger="0">
               <span class="cue-tick" aria-hidden="true"></span>
               <span>Web, Android, and Windows · Free tier with guest access</span>
             </p>
 
             <h1 id="hero-heading" class="hero-title">
-              Subtitle Arabic and world video right on your device
+              <span class="mask-line"><span class="mask-line-inner" style="--line-idx: 0">Subtitle Arabic</span></span>
+              <span class="mask-line"><span class="mask-line-inner" style="--line-idx: 1">and world video</span></span>
+              <span class="mask-line"><span class="mask-line-inner" style="--line-idx: 2">right on your device</span></span>
             </h1>
 
-            <p class="hero-lead">
-              Transcribe Arabic dialects, Bengali, Urdu, and Persian, translate into natural English, refine word timings to 0.01s, and burn clean H.264 MP4 subtitles without uploading source video.
+            <p class="hero-lead" data-hero-stagger="1">
+              Transcribe Arabic dialects, Bengali, Urdu, and Persian, translate into natural English or Bangla, refine word timings to 0.01s, and burn clean H.264 MP4 subtitles without uploading source video.
             </p>
 
-            <div class="hero-actions">
-              <a href="/studio/" class="btn-primary btn-lg" data-hyperspace-launch data-momentum>
+            <div class="hero-actions" data-hero-stagger="2">
+              <a href="/studio/" class="btn-primary btn-lg" data-hyperspace-launch data-momentum data-magnetic>
                 Open Studio
-                <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="ui-ico btn-arrow" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 12h14m-6-6 6 6-6 6"></path>
                 </svg>
               </a>
@@ -206,7 +218,7 @@
             </div>
 
             <!-- Interactive Particle Assembly Strip: Audio Waveform -> Arabic -> Bengali -> Subtitles -->
-            <div class="signal-strip" aria-label="Interactive signal-to-subtitle particle visualization">
+            <div class="signal-strip" data-hero-stagger="3" aria-label="Interactive signal-to-subtitle particle visualization">
               <div class="signal-strip-head">
                 <span class="mono-meta">Signal assembly</span>
                 <div class="signal-mode-tabs" role="tablist" aria-label="Particle formation stage">
@@ -220,8 +232,8 @@
             </div>
           </div>
 
-          <!-- Right bright product moment (>55% width): Liquid Cursor Reveal + 3D Product Flip -->
-          <div class="hero-stage-col">
+          <!-- Right bright product moment (>55% width): 35mm Aperture Reveal + Liquid Cursor + 3D Product Flip -->
+          <div id="hero-stage-parallax" class="hero-stage-col" data-hero-aperture>
             <div id="hero-flip-card" class="flip-stage" data-flipped="false">
               <div class="flip-stage-inner">
                 <!-- FRONT FACE: Real Video + Liquid Cursor Reveal (Raw Audio vs Translated Subtitles) -->
@@ -449,6 +461,7 @@
               role="tabpanel"
               aria-labelledby="pipe-tab-speech"
               tabindex="0"
+              data-reveal="mask-y"
             >
               <div class="pipeline-inspector-meta">
                 <h3 id="pipeline-stage-title" class="pipeline-stage-title">Spoken audio extraction</h3>
@@ -479,7 +492,7 @@
            ================================================================= -->
       <section id="showreel" class="chapter-carbon-deep" aria-labelledby="showreel-heading">
         <div class="container">
-          <div class="section-head-row">
+          <div class="section-head-row" data-reveal="mask-x">
             <div>
               <span class="chapter-index">02 · Screening room</span>
               <h2 id="showreel-heading" class="section-heading">Real videos rendered by Bayan Studio</h2>
@@ -491,7 +504,7 @@
 
           <!-- Single Commanding Screening Stage (Zero Dead Whitespace, Zero Title-over-Subtitle Overlap) -->
           <div class="screening-layout" data-flythrough>
-            <div class="screening-monitor-col">
+            <div class="screening-monitor-col" data-reveal="shutter">
               <div id="featured-video-stage" class="screening-viewport" data-dissolving="false">
                 <video
                   id="featured-demo-video"
@@ -513,7 +526,7 @@
               </div>
             </div>
 
-            <aside class="screening-notes" aria-label="Selected output details">
+            <aside id="screening-notes-panel" class="screening-notes" aria-label="Selected output details" data-reveal="slide-end">
               <div class="screening-meta-row">
                 <span id="featured-lang-badge" class="mono-meta accent-text">Arabic MSA → English</span>
                 <span id="featured-preset-badge" class="mono-meta">Documentary Serif</span>
@@ -549,7 +562,7 @@
           </div>
 
           <!-- 5-Reel Horizontal Filmstrip Selector (Uniform Proportion, Zero Masonry Holes) -->
-          <div class="filmstrip-bar" role="tablist" aria-label="Select screening room reel">
+          <div class="filmstrip-bar" role="tablist" aria-label="Select screening room reel" data-reveal-stagger="filmstrip">
             <button type="button" class="filmstrip-btn active" data-select-demo="demo1-arabic-doc" data-demo-card="demo1-arabic-doc">
               <img src="/media/demo1-arabic-doc-poster.jpg?v=511" alt="Arabic documentary thumbnail" width="160" height="90" loading="lazy" />
               <span class="filmstrip-info">
@@ -598,19 +611,20 @@
            ================================================================= -->
       <section id="interactive-studio" class="chapter-carbon" aria-labelledby="monitor-heading">
         <div class="container">
-          <div class="section-head-row">
+          <div class="section-head-row" data-reveal="mask-x">
             <div>
               <span class="chapter-index">03 · Interactive caption monitor</span>
               <h2 id="monitor-heading" class="section-heading">Test subtitle presets and live cue synchronization</h2>
             </div>
-            <button type="button" id="demo-before-after-btn" class="btn-secondary" aria-pressed="true">
+            <button type="button" id="demo-before-after-btn" class="btn-secondary" aria-pressed="true" data-momentum>
               Viewing: After (With Subtitles)
             </button>
           </div>
 
           <div class="monitor-shell" data-flythrough>
-            <div class="monitor-stage">
-              <div class="monitor-canvas">
+            <div class="monitor-stage" data-reveal="shutter">
+              <div id="monitor-canvas" class="monitor-canvas">
+                <div id="monitor-wipe-beam" class="monitor-wipe-beam" aria-hidden="true"></div>
                 <div class="monitor-top-meta">
                   <span class="mono-meta">Monitor · 1920×1080 · 30 fps</span>
                   <span class="mono-meta">RTL HarfBuzz shaping</span>
@@ -634,7 +648,7 @@
               </div>
             </div>
 
-            <div class="monitor-inspector">
+            <div class="monitor-inspector" data-reveal="slide-end">
               <div class="inspector-block">
                 <span class="mono-meta">Caption style preset</span>
                 <div class="preset-switch-grid">
@@ -647,7 +661,7 @@
 
               <div class="inspector-block">
                 <span class="mono-meta">Live cue sheet</span>
-                <div class="cue-mini-list">
+                <div class="cue-mini-list" data-reveal-stagger="cues">
                   <div class="cue-mini-item active" data-inspect-cue="0">
                     <div class="cue-mini-time num">00:00.00 → 00:04.10 · 14.8 CPS</div>
                     <div class="cue-mini-ar" dir="rtl" lang="ar">ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة</div>
@@ -670,7 +684,7 @@
            ================================================================= -->
       <section id="languages" class="chapter-linen" data-color-flood="linen" aria-labelledby="languages-heading">
         <div class="container">
-          <div class="section-head-row">
+          <div class="section-head-row" data-reveal="mask-x">
             <div>
               <span class="chapter-index">04 · Verified script &amp; dialect coverage</span>
               <h2 id="languages-heading" class="section-heading">Built for Arabic dialects and South Asian scripts</h2>
@@ -680,7 +694,50 @@
             </p>
           </div>
 
-          <div class="specimen-ledger" role="table" aria-label="Supported languages and verified dialects">
+          <!-- Interactive RTL/LTR Directional Script Assembly Stage -->
+          <div id="lang-assembly-stage" class="lang-assembly-stage" data-reveal="mask-y" data-active-script="ar">
+            <div class="lang-stage-bar">
+              <div class="lang-stage-tabs" role="tablist" aria-label="Interactive script shaping preview">
+                <button type="button" class="lang-tab active" role="tab" aria-selected="true" data-lang-preview="ar" lang="ar" dir="rtl">العربية · RTL</button>
+                <button type="button" class="lang-tab" role="tab" aria-selected="false" data-lang-preview="bn" lang="bn">বাংলা · Bangla</button>
+                <button type="button" class="lang-tab" role="tab" aria-selected="false" data-lang-preview="ur" lang="ur" dir="rtl">اردو · RTL</button>
+                <button type="button" class="lang-tab" role="tab" aria-selected="false" data-lang-preview="fa" lang="fa" dir="rtl">فارسی · RTL</button>
+                <button type="button" class="lang-tab" role="tab" aria-selected="false" data-lang-preview="en">English → বাংলা</button>
+              </div>
+              <span id="lang-stage-meta" class="mono-meta">RTL HarfBuzz · 00:04.20 · 14.8 CPS</span>
+            </div>
+
+            <div class="lang-stage-grid">
+              <div class="lang-stage-pane">
+                <span id="lang-source-label" class="mono-meta">Source transcript · Modern Standard Arabic</span>
+                <div id="lang-source-viewport" class="lang-wipe-viewport" data-wipe-dir="rtl">
+                  <p id="lang-source-text" class="lang-specimen-primary" dir="rtl" lang="ar">
+                    ولد الإمام ابن تيمية في مدينة حران عام 661 للهجرة
+                  </p>
+                </div>
+              </div>
+              <div class="lang-stage-divider" aria-hidden="true">
+                <svg class="lang-arrow-svg" viewBox="0 0 36 16" fill="none">
+                  <path d="M2 8h30m-6-5 6 5-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <div class="lang-stage-pane">
+                <span id="lang-target-label" class="mono-meta">Subtitle output · English &amp; Bangla ready</span>
+                <div id="lang-target-viewport" class="lang-wipe-viewport" data-wipe-dir="ltr">
+                  <p id="lang-target-text" class="lang-specimen-secondary">
+                    Imam Ibn Taymiyyah was born in the city of Harran in 661 AH.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="lang-stage-foot">
+              <span id="lang-shaping-note" class="mono-meta">Zero letter-spacing drift · Connected Arabic ligatures preserved on Canvas &amp; Android Media3</span>
+              <span id="lang-status-pill" class="status-tag status-ok">Verified primary</span>
+            </div>
+          </div>
+
+          <div class="specimen-ledger" role="table" aria-label="Supported languages and verified dialects" data-reveal-stagger="ledger">
             <div class="specimen-row specimen-head" role="row">
               <span role="columnheader">Language / Dialect</span>
               <span role="columnheader">Native specimen</span>
@@ -688,42 +745,42 @@
               <span role="columnheader">Status</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="rtl">
               <strong role="cell">Modern Standard Arabic</strong>
               <span class="specimen-script" role="cell" dir="rtl" lang="ar">العربية الفصحى · ابن تيمية في حران</span>
               <span role="cell">True RTL shaping, scholarly glossary support</span>
               <span class="status-tag status-ok" role="cell">Verified primary</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="rtl">
               <strong role="cell">Egyptian, Gulf &amp; Levantine Arabic</strong>
               <span class="specimen-script" role="cell" dir="rtl" lang="ar">المصرية · الخليجية · الشامية</span>
               <span role="cell">Dialect-hinted decoding with manual selector</span>
               <span class="status-tag status-ok" role="cell">Benchmarked</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="ltr">
               <strong role="cell">Bengali (Bangla)</strong>
               <span class="specimen-script" role="cell" lang="bn">বাংলা সাবটাইটেল ও ইংরেজি অনুবাদ</span>
               <span role="cell">Native Bengali script validation (prevents Devanagari drift)</span>
               <span class="status-tag status-ok" role="cell">Benchmarked</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="rtl">
               <strong role="cell">Urdu</strong>
               <span class="specimen-script" role="cell" dir="rtl" lang="ur">اردو ویڈیو کے لیے درست انگریزی سب ٹائٹلز</span>
               <span role="cell">Explicit Urdu selector separates Urdu from Hindi</span>
               <span class="status-tag status-ok" role="cell">Benchmarked</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="rtl">
               <strong role="cell">Persian (Farsi) &amp; Moroccan Darija</strong>
               <span class="specimen-script" role="cell" dir="rtl" lang="fa">فارسی · الدارجة المغربية</span>
               <span role="cell">Supported with review recommended for fast slang</span>
               <span class="status-tag status-warn" role="cell">Review advised</span>
             </div>
 
-            <div class="specimen-row" role="row">
+            <div class="specimen-row" role="row" data-dir="ltr">
               <strong role="cell">English, Turkish, Indonesian &amp; French</strong>
               <span class="specimen-script" role="cell">Direct captioning and cross-translation</span>
               <span role="cell">Word-level timestamps + SRT, VTT, ASS, MP4 export</span>
@@ -738,15 +795,100 @@
            ================================================================= -->
       <section id="features" class="chapter-carbon" aria-labelledby="architecture-heading">
         <div class="container">
-          <div class="section-head-row" id="privacy">
+          <div class="section-head-row" id="privacy" data-reveal="mask-x">
             <div>
               <span class="chapter-index">05 · Privacy &amp; architecture</span>
               <h2 id="architecture-heading" class="section-heading">Video stays local. Audio routing stays transparent.</h2>
             </div>
+            <div class="privacy-mode-switch" role="group" aria-label="Inspect privacy routing mode">
+              <button type="button" class="privacy-mode-btn active" data-privacy-mode="cloud" aria-pressed="true">Cloud AI (ZDR)</button>
+              <button type="button" class="privacy-mode-btn" data-privacy-mode="offline" aria-pressed="false">Desktop Offline</button>
+            </div>
+          </div>
+
+          <!-- Interactive Animated SVG Hybrid Data-Boundary Diagram -->
+          <div id="privacy-flow-card" class="privacy-flow-card" data-flow-mode="cloud" data-drawn="false">
+            <div class="privacy-flow-head">
+              <span class="mono-meta">Live signal boundary schematic</span>
+              <span id="privacy-flow-status" class="status-tag status-ok">0 bytes video uploaded · Consented 16 kHz mono audio only</span>
+            </div>
+
+            <div class="privacy-flow-canvas">
+              <svg id="privacy-flow-svg" class="privacy-flow-svg" viewBox="0 0 880 218" role="img" aria-label="Bayan Studio hybrid data boundary diagram showing local video processing and optional cloud audio routing">
+                <!-- Local Device Sandbox Frame -->
+                <rect class="pf-zone pf-zone-local" x="14" y="14" width="470" height="190" rx="12" />
+                <text class="pf-zone-label" x="30" y="36">YOUR DEVICE SANDBOX · VIDEO NEVER LEAVES</text>
+
+                <!-- Local Nodes -->
+                <g class="pf-node">
+                  <rect x="30" y="56" width="132" height="58" rx="8" />
+                  <text class="pf-node-title" x="44" y="80">Source Video</text>
+                  <text class="pf-node-sub" x="44" y="99">MP4 / MOV / MKV</text>
+                </g>
+
+                <g class="pf-node">
+                  <rect x="198" y="56" width="136" height="58" rx="8" />
+                  <text class="pf-node-title" x="212" y="80">Audio Extract</text>
+                  <text class="pf-node-sub" x="212" y="99">16 kHz mono WAV</text>
+                </g>
+
+                <g class="pf-node pf-node-burn">
+                  <rect x="198" y="136" width="268" height="52" rx="8" />
+                  <text class="pf-node-title" x="214" y="159">Local Hardware MP4 Burn-In</text>
+                  <text class="pf-node-sub" x="214" y="177">WebCodecs H.264 · Android Media3</text>
+                </g>
+
+                <!-- Offline Local Engine Badge (Illuminates in Desktop Offline Mode) -->
+                <g class="pf-node pf-node-offline">
+                  <rect x="30" y="136" width="132" height="52" rx="8" />
+                  <text class="pf-node-title" x="44" y="159">Local Weights</text>
+                  <text class="pf-node-sub" x="44" y="177">Whisper + NLLB</text>
+                </g>
+
+                <!-- Continuous Pen-Drawn Local Sandbox Paths (Routed cleanly around boxes) -->
+                <path class="pf-path pf-path-local" pathLength="1" d="M 162 80 L 198 80" />
+                <path class="pf-path pf-path-local" pathLength="1" d="M 162 98 L 180 98 L 180 154 L 198 154" />
+                <path class="pf-path pf-path-offline-loop" pathLength="1" d="M 266 114 L 266 125 L 96 125 L 96 136" />
+                <path class="pf-path pf-path-offline-loop" pathLength="1" d="M 162 170 L 198 170" />
+
+                <!-- Zero Video Upload Boundary Wall -->
+                <line class="pf-wall" x1="518" y1="16" x2="518" y2="202" />
+                <rect class="pf-wall-pill" x="488" y="12" width="60" height="20" rx="4" />
+                <text class="pf-wall-text" x="518" y="26" text-anchor="middle">0 B VIDEO</text>
+
+                <!-- Consented Outbound Cloud Audio Signal Path (Retracts in Offline Mode) -->
+                <path class="pf-path pf-path-cloud-out" pathLength="1" d="M 334 85 C 420 85, 480 85, 566 85" />
+                <path class="pf-path pf-path-cloud-in" pathLength="1" d="M 566 162 C 510 162, 495 162, 466 162" />
+
+                <!-- Animated Signal Dots along Cloud Path -->
+                <circle class="pf-pulse pf-pulse-out" cx="334" cy="85" r="4" />
+                <circle class="pf-pulse pf-pulse-in" cx="566" cy="162" r="3.5" />
+
+                <!-- Cloud Routing Zone -->
+                <g class="pf-cloud-group">
+                  <rect class="pf-zone pf-zone-cloud" x="552" y="14" width="314" height="190" rx="12" />
+                  <text class="pf-zone-label" x="568" y="36">CONSENTED AI ROUTING · AUDIO ONLY</text>
+
+                  <g class="pf-node pf-node-cloud">
+                    <rect x="568" y="56" width="282" height="58" rx="8" />
+                    <text class="pf-node-title" x="584" y="80">Groq Primary + Cloudflare ZDR</text>
+                    <text class="pf-node-sub" x="584" y="99">Whisper Large-v3 · Llama 4 Scout</text>
+                  </g>
+
+                  <g class="pf-node pf-node-cloud">
+                    <rect x="568" y="136" width="282" height="52" rx="8" />
+                    <text class="pf-node-title" x="584" y="159">JSON Cues &amp; Word Timestamps</text>
+                    <text class="pf-node-sub" x="584" y="177">Zero silent paid fallback · Opt-in Gemini</text>
+                  </g>
+
+                  <path class="pf-path pf-path-cloud-mid" pathLength="1" d="M 709 114 L 709 136" />
+                </g>
+              </svg>
+            </div>
           </div>
 
           <div class="arch-split">
-            <div class="arch-col">
+            <div class="arch-col" data-reveal="split-left">
               <h3 class="arch-col-title">Always local on your device</h3>
               <ul class="arch-list">
                 <li>
@@ -764,7 +906,7 @@
               </ul>
             </div>
 
-            <div class="arch-col">
+            <div class="arch-col" data-reveal="split-right">
               <h3 class="arch-col-title">User-controlled Cloud AI routing</h3>
               <ul class="arch-list">
                 <li>
@@ -790,18 +932,19 @@
            ================================================================= -->
       <section id="pricing" class="chapter-carbon-deep" aria-labelledby="pricing-heading">
         <div class="container">
-          <div class="section-head-row">
+          <div class="section-head-row" data-reveal="mask-x">
             <div>
               <span class="chapter-index">06 · Free now, honest limits</span>
               <h2 id="pricing-heading" class="section-heading">Start free with zero card required</h2>
             </div>
-            <div class="cycle-switch" role="group" aria-label="Billing cycle preview">
+            <div id="pricing-cycle-switch" class="cycle-switch" role="group" aria-label="Billing cycle preview" data-cycle="monthly">
+              <span class="cycle-thumb" aria-hidden="true"></span>
               <button type="button" class="cycle-btn active" data-billing-cycle="monthly" aria-pressed="true">Monthly</button>
               <button type="button" class="cycle-btn" data-billing-cycle="annual" aria-pressed="false">Annual (−22%)</button>
             </div>
           </div>
 
-          <div class="tier-ledger">
+          <div class="tier-ledger" data-reveal-stagger="pricing">
             <article class="tier-item tier-live">
               <div class="tier-head">
                 <span class="status-tag status-ok">Live now</span>
@@ -860,25 +1003,78 @@
           </div>
 
           <!-- FAQ Accordion -->
-          <div id="faq" class="faq-block">
+          <div id="faq" class="faq-block" data-reveal="mask-y">
             <h3 class="faq-title">Questions</h3>
             <div class="faq-list">
               <details>
-                <summary>Does Bayan Studio upload my full video file to a server?</summary>
-                <p>No. Original video files and burned-in H.264 MP4 rendering remain on your device. Only compact mono audio chunks are routed to your selected Cloud AI speech provider when you grant consent.</p>
+                <summary>
+                  <span>Does Bayan Studio upload my full video file to a server?</span>
+                  <span class="faq-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="faq-answer">
+                  <p>No. Original video files and burned-in H.264 MP4 rendering remain on your device. Only compact mono audio chunks are routed to your selected Cloud AI speech provider when you grant consent.</p>
+                </div>
               </details>
               <details>
-                <summary>Does it work on budget Android phones with 3–4 GB RAM?</summary>
-                <p>Yes. Cloud AI speech routing avoids loading gigabyte-sized Whisper weights into phone memory, and the Android app uses native AndroidX MediaExtractor and Media3 hardware export.</p>
+                <summary>
+                  <span>Does it work on budget Android phones with 3–4 GB RAM?</span>
+                  <span class="faq-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="faq-answer">
+                  <p>Yes. Cloud AI speech routing avoids loading gigabyte-sized Whisper weights into phone memory, and the Android app uses native AndroidX MediaExtractor and Media3 hardware export.</p>
+                </div>
               </details>
               <details>
-                <summary>Can I run Windows or Android apps with the same V8.1 Studio?</summary>
-                <p>Yes. Bayan Studio ships synchronized Web PWA, Android APK/AAB, and Windows x64 installer builds sharing the same editor, bilingual RTL rendering, and export workflow.</p>
+                <summary>
+                  <span>Can I run Windows or Android apps with the same V8.2 Studio?</span>
+                  <span class="faq-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="faq-answer">
+                  <p>Yes. Bayan Studio ships synchronized Web PWA, Android APK/AAB, and Windows x64 installer builds sharing the same editor, bilingual RTL/Bangla rendering, caption background studio, and export workflow.</p>
+                </div>
               </details>
               <details>
-                <summary>What happens if shared free Cloud AI quota runs out?</summary>
-                <p>Studio never switches silently to a paid service. You see the exact UTC reset timestamp and can wait for reset, enter your own session-only free Groq/Gemini/OpenRouter key (BYOK), or run local desktop weights.</p>
+                <summary>
+                  <span>What happens if shared free Cloud AI quota runs out?</span>
+                  <span class="faq-plus" aria-hidden="true"></span>
+                </summary>
+                <div class="faq-answer">
+                  <p>Studio never switches silently to a paid service. You see the exact UTC reset timestamp and can wait for reset, enter your own session-only free Groq/Gemini/OpenRouter key (BYOK), or run local desktop weights.</p>
+                </div>
               </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           CHAPTER 8: CLOSING APERTURE CTA BAND + PEN-DRAWN CLOSING FLOURISH
+           ================================================================= -->
+      <section id="closing-cta" class="closing-cta-chapter" aria-labelledby="closing-cta-heading">
+        <div class="container">
+          <div class="closing-cta-frame" data-reveal="aperture">
+            <span class="chapter-index">07 · Ready in seconds</span>
+            <h2 id="closing-cta-heading" class="closing-cta-heading">
+              Bring Arabic, Bangla, Urdu, and world video to every viewer
+            </h2>
+            <svg id="closing-flourish-svg" class="closing-flourish-svg" viewBox="0 0 320 22" fill="none" aria-hidden="true">
+              <path class="closing-flourish-path" pathLength="1" d="M6 14 C 82 4, 212 3, 314 13" />
+              <circle class="closing-flourish-halo" cx="6" cy="14" r="5" opacity="0" />
+              <circle class="closing-flourish-tip" cx="6" cy="14" r="2.4" opacity="0" />
+            </svg>
+            <p class="closing-cta-sub">
+              Open the web Studio immediately in Guest Mode with zero credit card, or download the native Windows and Android builds.
+            </p>
+            <div class="closing-cta-actions">
+              <a href="/studio/" class="btn-primary btn-lg" data-hyperspace-launch data-momentum data-magnetic>
+                Open Bayan Studio
+                <svg class="ui-ico btn-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14m-6-6 6 6-6 6"></path>
+                </svg>
+              </a>
+              <a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-lg" data-momentum>
+                Download Windows &amp; Android
+              </a>
             </div>
           </div>
         </div>
@@ -886,10 +1082,11 @@
     </main>
 
     <!-- QUIET EDITORIAL FOOTER -->
-    <footer class="site-footer" role="contentinfo">
+    <footer class="site-footer" role="contentinfo" data-reveal="footer">
+      <div class="footer-top-rule" aria-hidden="true"></div>
       <div class="container footer-grid">
         <div class="footer-brand">
-          <span class="brand-wordmark">Bayan Studio v8.1</span>
+          <span class="brand-wordmark">Bayan Studio v8.2</span>
           <p class="footer-note">
             Multilingual video captioning and translation studio. Local video rendering, transparent multi-AI routing, built for Web, Android, and Windows.
           </p>
