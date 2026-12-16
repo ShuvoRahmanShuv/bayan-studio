@@ -1,7 +1,7 @@
 # Bayan Studio v8.1 — Free Multilingual & Bangla (বাংলা) AI Video Captioning, Translation & Local MP4 Studio
 
 [![Live Web Studio](https://img.shields.io/badge/Live%20Web%20Studio-bayan--studio.pages.dev-EC6A45?style=flat-square)](https://bayan-studio.pages.dev/)
-[![Latest Release](https://img.shields.io/badge/Release-v8.1.0-161513?style=flat-square)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.1.0)
+[![Latest Release](https://img.shields.io/badge/Release-v8.1.1-161513?style=flat-square)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.1.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](THIRD_PARTY_NOTICES.md)
 
 **Bayan Studio** is a free, transparent, cross-platform AI video captioning, multilingual subtitle translation (including **Any Language → Bangla (`বাংলা`, `bn-BD`)** and **English**), and local burned-in MP4 export studio built for **Web**, **Installable PWA**, **Windows x64 (`BayanStudio-Setup.exe`)**, and **Signed Android (`BayanStudio-Android.apk` & `.aab`)**.
@@ -10,24 +10,25 @@
 
 ---
 
-## What's New in v8.1.0
+## What's New in v8.1.1
 
+- **Pen-Drawn SVG Workflow Connector & Step 2 Interaction Fix:** Replaced the static homepage workflow bar with a continuous, viewport-triggered `pathLength="1"` SVG pen-stroke line (horizontal beneath all 5 stages on desktop, continuous vertical spine on mobile, moving pen-tip highlight, active-stage trace, `prefers-reduced-motion` support), fixed the Step 2 (`Speech recognition`) click/tap bug (`transcribe` stage ID parity + ARIA tablist + keyboard arrow navigation), and eliminated mobile header overflow down to `360px` screens.
 - **Any-Language → Bangla (`বাংলা`, `bn-BD`) Translation:** Independent Source Language (including Auto-Detect) and Target Language (`Bangla (বাংলা)`, `English`, `Arabic`, `Urdu`, `Persian`, `Hindi`, `Turkish`, `Indonesian`, `French`, `Spanish`) powered by strict Bengali Unicode validation, Bangladeshi standard Bangla phrasing, target-scoped scholarly glossary filtering, and verified multi-provider routing (`Groq Qwen 3.8 27B / GPT-OSS-120B` → `Cloudflare Workers AI ZDR Llama 3.3 70B / Mistral Small 3.1`, plus opt-in `Gemini 3.5 Flash-Lite` and `OpenRouter :free`).
 - **Dedicated Independent Caption Background Controls:** Standalone **Caption Background** section in the Studio inspector (`On/Off` toggle, Background Color, canonical `0–100%` Opacity, Horizontal & Vertical Padding, Corner Radius, 5 quick presets, `All Captions` vs `Selected Caption` per-cue overrides, `Apply to All Captions`, and full Undo/Redo). Tightly wraps each caption's actual text bounding box across live preview, WebCodecs/Canvas MP4 burn-in, AndroidX Media3 OpenGL export, FFmpeg/libass desktop export, and ASS/VTT sidecars — strictly independent of font, outline, shadow, alignment, and animation.
 - **Cinema Subtitle Lab Interface (v8.0+):** Warm Carbon & Warm Archival Linen editorial workstation (`32/32` WCAG AA contrast pairs), flush 56px navigation, mobile 1:1 swipe-to-dismiss drawer, inline `0.01 s` timing & single-segment AI re-translation, optional PBKDF2-SHA256 accounts (Guest Mode remains 100% usable without sign-in), and opt-in D1 subtitle-only project sync.
 
 ---
 
-## Four Distributions — Unified v8.1.0 (`versionCode 810`)
+## Four Distributions — Unified v8.1.1 (`versionCode 811`)
 
 | Platform | Download / Access | AI & Video Engine | Operating Cost |
 | --- | --- | --- | --- |
 | **Public Website** | [https://bayan-studio.pages.dev](https://bayan-studio.pages.dev/) ([Open Studio](https://bayan-studio.pages.dev/studio/)) | Multi-Provider Free Cloud AI Router (Groq + Cloudflare Workers AI ZDR + opt-in Gemini / OpenRouter) + Local WebCodecs H.264/AAC MP4 Burn-In | **$0 / month** (Cloudflare Pages + Workers + D1 Free) |
-| **Installable PWA** | Chrome / Edge **Install App** (`manifest.webmanifest` + `sw.js` `v8.1`) | Offline cached shell + IndexedDB local project workspace + optional Desktop Local ONNX (`@huggingface/transformers`) | **$0** |
-| **Windows Desktop** | [BayanStudio-Setup.exe (v8.1.0)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Setup.exe) (`x64` NSIS) | Standalone Electron 35 desktop app + automatic detection of optional local Python/FFmpeg Intel QSV turbo backend (`START_BAYAN_STUDIO.bat`) | **$0** (GitHub Releases) |
-| **Android App** | [BayanStudio-Android.apk (v8.1.0)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Android.apk) · [.aab](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/BayanStudio-Android.aab) | Capacitor 7 native Android app (`com.bayanstudio.app`, minSdk 23, `versionCode 810`) with Zero-RAM Cloud AI streaming + hardware AndroidX Media3 `Transformer` MP4 export + HarfBuzz RTL/Bengali shaping | **$0** (GitHub Releases) |
+| **Installable PWA** | Chrome / Edge **Install App** (`manifest.webmanifest` + `sw.js` `v8.1.1`) | Offline cached shell + IndexedDB local project workspace + optional Desktop Local ONNX (`@huggingface/transformers`) | **$0** |
+| **Windows Desktop** | [BayanStudio-Setup.exe (v8.1.1)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.1/BayanStudio-Setup.exe) (`x64` NSIS) | Standalone Electron 35 desktop app + automatic detection of optional local Python/FFmpeg Intel QSV turbo backend (`START_BAYAN_STUDIO.bat`) | **$0** (GitHub Releases) |
+| **Android App** | [BayanStudio-Android.apk (v8.1.1)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.1/BayanStudio-Android.apk) · [.aab](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.1/BayanStudio-Android.aab) | Capacitor 7 native Android app (`com.bayanstudio.app`, minSdk 23, `versionCode 811`) with Zero-RAM Cloud AI streaming + hardware AndroidX Media3 `Transformer` MP4 export + HarfBuzz RTL/Bengali shaping | **$0** (GitHub Releases) |
 
-Verify binary integrity against [SHA256SUMS.txt](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.0/SHA256SUMS.txt) on every release. All prior releases (`v4.0.0` through `v8.0.0`) remain archived on [GitHub Releases](https://github.com/ShuvoRahmanShuv/bayan-studio/releases).
+Verify binary integrity against [SHA256SUMS.txt](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.1.1/SHA256SUMS.txt) on every release. All prior releases (`v4.0.0` through `v8.1.0`) remain archived on [GitHub Releases](https://github.com/ShuvoRahmanShuv/bayan-studio/releases).
 
 ---
 
@@ -62,7 +63,7 @@ cd frontend; npm run build
 cd worker; npm run typecheck; npx wrangler dev
 
 # 3. Build synchronized Web + Signed Android (APK/AAB) + Windows NSIS (.exe) candidates
-.\scripts\build-release-candidates.ps1 -Version "8.1.0" -VersionCode 810 -PreviewBranch "v8-1-preview"
+.\scripts\build-release-candidates.ps1 -Version "8.1.1" -VersionCode 811 -PreviewBranch "v8-1-1-preview"
 
 # 4. Optional local Windows Python/FFmpeg Intel QSV turbo backend
 .\START_BAYAN_STUDIO.bat

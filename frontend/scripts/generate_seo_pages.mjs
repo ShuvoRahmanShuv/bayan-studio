@@ -14,7 +14,7 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.1.0`;
+const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.1.1`;
 const LASTMOD = "2026-12-14";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
@@ -683,7 +683,7 @@ function renderPage(page) {
         <div class="footer-col">
           <h4>Apps &amp; Community</h4>
           <ul>
-            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.1.0</a></li>
+            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.1.1</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
             <li><a href="/contact/">Contact &amp; Feedback</a></li>
           </ul>
@@ -1334,7 +1334,7 @@ const PAGES = [
           </div>
           <div class="card">
             <h3>Windows &amp; Android Native Apps</h3>
-            <p>Download standalone <code>v8.1.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
+            <p>Download standalone <code>v8.1.1</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
           </div>
           <div class="card">
             <h3>Optional Accounts &amp; Sync</h3>
@@ -1551,7 +1551,15 @@ const PAGES = [
       <div class="wrap">
         <div class="grid-2">
           <div class="card highlight">
-            <span class="badge badge-live">V8.1 · December 2026</span>
+            <span class="badge badge-live">V8.1.1 · December 2026</span>
+            <h3>Pen-Drawn SVG Workflow Connector, Step 2 Fix &amp; Mobile Polish</h3>
+            <ul>
+              <li>Replaced the static homepage workflow bar with a continuous viewport-triggered <code>pathLength="1"</code> SVG pen-stroke line (horizontal desktop rail + vertical mobile spine with moving highlight tip and reduced-motion bypass).</li>
+              <li>Fixed Step 2 (<em>Speech recognition</em>) click/tap interaction (<code>transcribe</code> stage ID parity, ARIA tablist linkage, keyboard arrow navigation) and eliminated mobile header overflow at 360px.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="badge badge-live">V8.1.0 · December 2026</span>
             <h3>Any-Language Bangla (বাংলা) Translation &amp; Independent Caption Background</h3>
             <ul>
               <li>Fixed Bangla translation routing end-to-end across Web, Worker API, Android, and Windows with strict Bengali Unicode validation (<code>bn</code> / <code>bn-BD</code>), Groq Qwen 3.8 27B primary routing, and Cloudflare ZDR Llama 3.3 70B failover.</li>
@@ -1649,7 +1657,7 @@ const PAGES = [
             <p>For reproducible technical bugs, native Windows/Android installer issues, or open-source code contributions, please use the GitHub repository.</p>
             <ul>
               <li><strong>Source &amp; Issues:</strong> <a href="${GITHUB_URL}/issues" target="_blank" rel="noopener noreferrer">github.com/ShuvoRahmanShuv/bayan-studio/issues</a></li>
-              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.1.0</a></li>
+              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.1.1</a></li>
               <li><strong>Privacy Requests:</strong> Use self-service JSON export or permanent account deletion inside <a href="/studio/">Studio Account Settings</a>, or submit a Privacy Question here.</li>
             </ul>
           </div>
