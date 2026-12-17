@@ -1,0 +1,9 @@
+{
+  "_comment": "Populate these exact values from Microsoft Partner Center -> Apps and games -> Bayan Studio -> Product management -> Product Identity. Never invent or guess Publisher GUIDs. scripts/build-msix.ps1 -Mode Store refuses to emit a Store upload package until verifiedFromPartnerCenter is true and all placeholders are replaced.",
+  "verifiedFromPartnerCenter": false,
+  "appDisplayName": "Bayan Studio",
+  "appDescription": "Professional multilingual AI-powered video captions, Bangla and Arabic subtitle translation, and local burned-in MP4 export.",
+  "identityName": "UNSET_REPLACE_FROM_PARTNER_CENTER",
+  "publisher": "CN=UNSET_REPLACE_FROM_PARTNER_CENTER",
+  "publisherDisplayName": "UNSET_REPLACE_FROM_PARTNER_CENTER"
+}

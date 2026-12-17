@@ -39,6 +39,14 @@ mobile/android/capacitor-cordova-android-plugins/build/
 *.apk
 *.aab
 *.exe
+*.msix
+*.msixbundle
+*.msixupload
+*.appx
+*.appxbundle
+*.cer
+*.crt
+*.pvk
 *.log
 
 releases/

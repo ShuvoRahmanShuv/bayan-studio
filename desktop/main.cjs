@@ -29,6 +29,18 @@ let staticPort = 0;
 let sidecarProc = null;
 let sidecarBaseUrl = "";
 
+function isStorePackage() {
+  if (process.windowsStore) return true;
+  if (process.env.BAYAN_STORE_BUILD === "1") return true;
+  try {
+    const marker = path.join(process.resourcesPath || "", "msix-store-package.json");
+    if (fs.existsSync(marker)) return true;
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 function resolveWebRoot() {
   const packaged = path.join(__dirname, "web");
   if (fs.existsSync(path.join(packaged, "index.html"))) return packaged;
@@ -107,6 +119,11 @@ function probeHealth(url) {
  * using the built-in On-Device WebGPU/WASM + WebCodecs H.264 engine.
  */
 async function maybeStartLocalTurboSidecar() {
+  // Microsoft Store MSIX packages run 100% standalone (Cloud AI + On-Device WebGPU/WASM AI)
+  // without probing local dev ports or spawning external Python interpreters unless explicitly opted in.
+  if (isStorePackage() && process.env.BAYAN_ENABLE_SIDECAR !== "1") {
+    return;
+  }
   // Check if local engine already running on default port
   if (await probeHealth("http://127.0.0.1:8000")) {
     sidecarBaseUrl = "http://127.0.0.1:8000";
@@ -184,9 +201,9 @@ function createSplashWindow(iconPath) {
       <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#FAF9F6" fill-opacity="0.92"/>
     </svg>
     <div class="title">Bayan Studio</div>
-    <div class="sub">Version 8.2 · Hybrid Cloud &amp; Local AI</div>
+    <div class="sub">Version 8.2 Â· Hybrid Cloud &amp; Local AI</div>
     <div class="bar"><i></i></div>
-    <div class="note">Initializing local studio workspace…</div>
+    <div class="note">Initializing local studio workspaceâ€¦</div>
   </body></html>`;
   void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`);
   return splash;
@@ -199,26 +216,40 @@ function showAboutDialog() {
     title: "About Bayan Studio",
     message: "Bayan Studio v8.2.0",
     detail:
-      "Independent Zero-Cost AI Video Captioning, Bangla (বাংলা) & Multilingual Translation Studio.\n\n" +
-      "• Local Video Privacy: Original video files & MP4 rendering stay 100% local on your device\n" +
-      "• Cloud AI Router: Groq primary + Cloudflare Workers AI ZDR failover + opt-in Gemini 3.5 / OpenRouter Free & BYOK\n" +
-      "• Independent Caption Background: Tight text-wrapping box with color, opacity, padding, radius & per-caption overrides\n" +
-      "• Local Offline Mode: On-Device Whisper (WebGPU / WASM & Local CTranslate2) + NLLB-200 / Opus-MT\n" +
-      "• Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4 + ASS / VTT / SRT / TXT\n" +
-      "• Backend & Sync: Cloudflare Workers + D1 Free (zero user video storage)\n" +
-      "• Website: https://bayan-studio.pages.dev\n" +
-      "• License: MIT (Zero Subscriptions · $0 Core Forever)",
+      "Independent Zero-Cost AI Video Captioning, Bangla (à¦¬à¦¾à¦‚à¦²à¦¾) & Multilingual Translation Studio.\n\n" +
+      "â€¢ Local Video Privacy: Original video files & MP4 rendering stay 100% local on your device\n" +
+      "â€¢ Cloud AI Router: Groq primary + Cloudflare Workers AI ZDR failover + opt-in Gemini 3.5 / OpenRouter Free & BYOK\n" +
+      "â€¢ Independent Caption Background: Tight text-wrapping box with color, opacity, padding, radius & per-caption overrides\n" +
+      "â€¢ Local Offline Mode: On-Device Whisper (WebGPU / WASM & Local CTranslate2) + NLLB-200 / Opus-MT\n" +
+      "â€¢ Export: WebCodecs H.264 / Intel Quick Sync QSV Burned-In MP4 + ASS / VTT / SRT / TXT\n" +
+      "â€¢ Backend & Sync: Cloudflare Workers + D1 Free (zero user video storage)\n" +
+      "â€¢ Website: https://bayan-studio.pages.dev\n" +
+      "â€¢ License: MIT (original source code); third-party libraries & optional AI models (including CC-BY-NC-4.0 NLLB-200) remain under their own licenses (see THIRD_PARTY_NOTICES.md)",
     buttons: ["OK"],
   });
 }
 
 async function createMainWindow() {
+  const storeBuild = isStorePackage();
   const iconPath = path.join(__dirname, "icon.ico");
   splashWindow = createSplashWindow(iconPath);
 
   const webRoot = resolveWebRoot();
   const port = await startStaticServer(webRoot);
   await maybeStartLocalTurboSidecar();
+
+  const helpSubmenu = [
+    { label: "Bayan Studio Website", click: () => void shell.openExternal("https://bayan-studio.pages.dev/") },
+    { label: "Privacy & Data Handling", click: () => void shell.openExternal("https://bayan-studio.pages.dev/privacy/") },
+    { label: "Support & Contact", click: () => void shell.openExternal("https://bayan-studio.pages.dev/contact/") },
+  ];
+  if (!storeBuild) {
+    helpSubmenu.push({
+      label: "GitHub Releases",
+      click: () => void shell.openExternal("https://github.com/ShuvoRahmanShuv/bayan-studio/releases"),
+    });
+  }
+  helpSubmenu.push({ type: "separator" }, { label: "About Bayan Studio", click: () => showAboutDialog() });
 
   const menu = Menu.buildFromTemplate([
     {
@@ -235,12 +266,7 @@ async function createMainWindow() {
     },
     {
       label: "Help",
-      submenu: [
-        { label: "Bayan Studio Website", click: () => void shell.openExternal("https://bayan-studio.pages.dev/") },
-        { label: "GitHub Releases", click: () => void shell.openExternal("https://github.com/ShuvoRahmanShuv/bayan-studio/releases") },
-        { type: "separator" },
-        { label: "About Bayan Studio", click: () => showAboutDialog() },
-      ],
+      submenu: helpSubmenu,
     },
   ]);
   Menu.setApplicationMenu(menu);
@@ -251,7 +277,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v8.2.0 — AI Video Caption & Translation Studio",
+    title: "Bayan Studio v8.2.0 â€” AI Video Caption & Translation Studio",
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
@@ -288,7 +314,31 @@ async function createMainWindow() {
     return { action: "deny" };
   });
 
-  const query = sidecarBaseUrl ? `?sidecar=${encodeURIComponent(sidecarBaseUrl)}` : "";
+  mainWindow.webContents.on("render-process-gone", (_ev, details) => {
+    if (details.reason === "clean-exit") return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      void dialog
+        .showMessageBox(mainWindow, {
+          type: "warning",
+          title: "Bayan Studio â€” Workspace Reload Needed",
+          message: "The Bayan Studio rendering process stopped unexpectedly.",
+          detail: "Click Reload to restore your workspace. Saved projects stay safely in local storage.",
+          buttons: ["Reload Workspace", "Close"],
+          defaultId: 0,
+        })
+        .then(({ response }) => {
+          if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.reload();
+          }
+        });
+    }
+  });
+
+  const searchParams = new URLSearchParams();
+  if (sidecarBaseUrl) searchParams.set("sidecar", sidecarBaseUrl);
+  if (storeBuild) searchParams.set("store", "1");
+  const queryString = searchParams.toString();
+  const query = queryString ? `?${queryString}` : "";
   const entryRoute = fs.existsSync(path.join(webRoot, "studio", "index.html")) ? "/studio/" : "/";
   await mainWindow.loadURL(`http://127.0.0.1:${port}${entryRoute}${query}`);
 }
@@ -316,10 +366,20 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    void createMainWindow();
+    createMainWindow().catch((err) => {
+      if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.close();
+        splashWindow = null;
+      }
+      dialog.showErrorBox(
+        "Bayan Studio Startup Error",
+        `Bayan Studio could not start its local workspace.\n\n${err && err.message ? err.message : String(err)}`,
+      );
+      app.quit();
+    });
   });
 
-  app.on("window-all-closed", () => {
+  function cleanupBackgroundResources() {
     if (sidecarProc && !sidecarProc.killed) {
       try {
         sidecarProc.kill();
@@ -334,6 +394,12 @@ if (!gotLock) {
         /* ignore */
       }
     }
+  }
+
+  app.on("before-quit", cleanupBackgroundResources);
+
+  app.on("window-all-closed", () => {
+    cleanupBackgroundResources();
     if (process.platform !== "darwin") app.quit();
   });
 }
