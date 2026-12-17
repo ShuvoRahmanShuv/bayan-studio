@@ -139,6 +139,12 @@ foreach ($req in $RequiredAssets) {
     throw "Missing Store visual asset '$req' in $AssetsSrcDir. Run scripts/generate-store-assets.cjs first."
   }
 }
+# Enforce Microsoft Store / WACK App Resources 204,800-byte per-image limit
+$Oversized = Get-ChildItem (Join-Path $AssetsSrcDir "*.png") | Where-Object { $_.Length -ge 204800 }
+if ($Oversized) {
+  $list = ($Oversized | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }) -join ", "
+  throw "MSIX visual assets exceed Microsoft Store's 204,800-byte limit: $list"
+}
 
 # 5. Optionally rebuild frontend/dist
 $FrontendDist = Join-Path $RepoRoot "frontend\dist"
