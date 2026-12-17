@@ -108,16 +108,35 @@ Output:
 ### Step 4 — Complete Submission in Partner Center
 Use the copy-paste kit in **`desktop/store/STORE_LISTING_COPY.md`**:
 1. **Pricing and availability:** Free (`$0`), all markets.
-2. **Properties:** Category `Photo & video`, Privacy Policy URL `https://bayan-studio.pages.dev/privacy/`, Website `https://bayan-studio.pages.dev/`, Support `https://bayan-studio.pages.dev/contact/`.
-3. **Age ratings:** Complete IARC questionnaire (utility/video tool, no user-to-user social chat, no purchases -> Everyone / PEGI 3).
+2. **Properties:** Category `Photo + video`, Privacy Policy URL `https://bayan-studio.pages.dev/privacy/`, Website `https://bayan-studio.pages.dev/`, Support `https://bayan-studio.pages.dev/contact/`.
+3. **Age ratings:** Complete IARC questionnaire (All Other App Types -> Everyone / PEGI 3+ / IARC 3+) and personally check the IARC Terms of Use / age-of-majority attestation.
 4. **Packages:** Upload `dist-desktop\BayanStudio-v8.2.0.0-x64-Store.msix` (Partner Center validates manifest identity and queues Microsoft Store signing).
-5. **Store listings (English):** Paste title, short/full descriptions, features, search terms, and upload brand artwork (`desktop/store/listing-assets/`) + genuine Windows app screenshots (`desktop/store/screenshots/`).
-6. **Submission options -> Notes for certification:** Paste the reviewer notes from `STORE_LISTING_COPY.md` explaining Guest Mode testing, `runFullTrust`, and optional `microphone` usage.
-7. Click **Submit to the Store** and monitor certification in Partner Center.
+5. **Store listings (English (United States)):** Paste title, short/full descriptions, features, search terms, and upload brand artwork (`desktop/store/listing-assets/`) + genuine Windows app screenshots (`desktop/store/screenshots/`).
+6. **Submission options:**
+   - Enable **Publish this submission as soon as it passes certification**.
+   - Fill **Restricted capabilities (`runFullTrust`)** justification (Partner Center surfaces this field once the MSIX package is validated).
+   - Paste **Notes for certification** under **Additional Testing Information** explaining Guest Mode testing, `runFullTrust`, and optional `microphone` usage.
+7. Click **Submit for certification** and monitor certification in Partner Center.
 
 ---
 
-## 6. Future Release Workflow (Version Updates)
+## 6. Verified Production Store Record (`v8.2.0.0`)
+
+- **App Name:** `Bayan Studio`
+- **Microsoft Store Product ID:** `9MZNZZ27GZFW`
+- **Public Store URL (live upon certification & publication):** `https://apps.microsoft.com/detail/9MZNZZ27GZFW`
+- **Windows Store Protocol URI:** `ms-windows-store://pdp/?productid=9MZNZZ27GZFW`
+- **Package Identity Name:** `ShuvoRahmanShuv.BayanStudio`
+- **Package Publisher:** `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`
+- **Publisher Display Name:** `Shuvo Rahman Shuv`
+- **Package Family Name (PFN):** `ShuvoRahmanShuv.BayanStudio_ftmqw0g3hzhtc`
+- **Initial Submission:** `Submission 1` (ID `1152921505702744132`, submitted `2026-12-17`)
+- **Uploaded Package:** `BayanStudio-v8.2.0.0-x64-Store.msix` (`120.96 MB`, unsigned for Store signing, `v8.2.0.0`, `x64`, SHA-256 `00de54f2b74bfa7158ac3351390f8081986941e2d4f65fc951c5c84bd56df6d5`)
+- **Local WACK Verification (`appcert.exe`):** `OVERALL RESULT: PASS` (all 45 MSIX assets enforced `< 204,800` bytes; sideload install, AUMID launch, and clean uninstall verified).
+
+---
+
+## 7. Future Release Workflow (Version Updates)
 
 For every new release (e.g., `8.3.0`):
 1. Bump version across `frontend/package.json`, `desktop/package.json`, `mobile/android/app/build.gradle`, and `desktop/main.cjs` (`8.3.0` -> MSIX 4-part version auto-derives `8.3.0.0`).
