@@ -28,6 +28,12 @@ fs.mkdirSync(listingDir, { recursive: true });
 const darkSvg = fs.readFileSync(darkSvgPath, "utf8");
 const lightSvg = fs.readFileSync(lightSvgPath, "utf8");
 
+// Flatten per-pixel SVG linear gradients to exact Bayan Studio brand colors for MSIX tile assets
+// so high-DPI 1240x1240 PNGs stay well under Microsoft Store's 204,800-byte per-asset limit.
+const darkSvgFlat = darkSvg
+  .replace(/fill="url\(#bg-dark\)"/g, 'fill="#0F1624"')
+  .replace(/fill="url\(#gold-grad\)"/g, 'fill="#E2BE5B"');
+
 function findBrowserExecutable() {
   const candidates = [
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -100,8 +106,9 @@ const ASSETS = [
 
 const payloadJson = JSON.stringify({
   darkSvg,
+  darkSvgFlat,
   lightSvg,
-  assets: ASSETS.map((a, idx) => ({ ...a, idx })),
+  assets: ASSETS.map((a, idx) => ({ ...a, idx, isMsixAsset: a.outDir === assetsDir })),
 });
 
 const renderHtml = `<!doctype html>
@@ -139,6 +146,7 @@ function drawRadialBg(ctx, w, h) {
 (async function run() {
   try {
     const darkImg = await loadSvgImage(PAYLOAD.darkSvg);
+    const darkFlatImg = await loadSvgImage(PAYLOAD.darkSvgFlat);
     const lightImg = await loadSvgImage(PAYLOAD.lightSvg);
 
     for (const spec of PAYLOAD.assets) {
@@ -148,7 +156,7 @@ function drawRadialBg(ctx, w, h) {
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      const iconImg = spec.theme === "light" ? lightImg : darkImg;
+      const iconImg = spec.theme === "light" ? lightImg : (spec.isMsixAsset ? darkFlatImg : darkImg);
 
       if (spec.mode === "icon") {
         ctx.clearRect(0, 0, spec.w, spec.h);
@@ -156,13 +164,16 @@ function drawRadialBg(ctx, w, h) {
         const sz = spec.w - pad * 2;
         ctx.drawImage(iconImg, pad, pad, sz, sz);
       } else if (spec.mode === "tile-square") {
-        drawRadialBg(ctx, spec.w, spec.h);
+        // Solid obsidian slate compresses cleanly well below Microsoft Store's 204,800-byte tile limit
+        ctx.fillStyle = "#0D1320";
+        ctx.fillRect(0, 0, spec.w, spec.h);
         const pad = Math.round(spec.w * (spec.pad || 0.2));
         const sz = spec.w - pad * 2;
         const dy = Math.round(spec.h * (spec.offsetY || 0));
         ctx.drawImage(iconImg, Math.round((spec.w - sz) / 2), Math.round((spec.h - sz) / 2) + dy, sz, sz);
       } else if (spec.mode === "tile-wide") {
-        drawRadialBg(ctx, spec.w, spec.h);
+        ctx.fillStyle = "#0D1320";
+        ctx.fillRect(0, 0, spec.w, spec.h);
         const iconSz = Math.round(spec.h * 0.48);
         const iconX = Math.round(spec.w * 0.085);
         const iconY = Math.round((spec.h - iconSz) / 2);
@@ -289,8 +300,15 @@ async function main() {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
+        const buf = Buffer.concat(chunks);
         const outPath = path.join(spec.outDir, spec.file);
-        fs.writeFileSync(outPath, Buffer.concat(chunks));
+        if (spec.outDir === assetsDir && buf.length >= 204800) {
+          res.writeHead(400);
+          res.end(`Asset ${spec.file} is ${buf.length} bytes (exceeds 204,800-byte Microsoft Store limit).`);
+          finish(1, `[generate-store-assets] ERROR: ${spec.file} is ${buf.length} bytes (>= 204800 limit).`);
+          return;
+        }
+        fs.writeFileSync(outPath, buf);
         written += 1;
         res.writeHead(200);
         res.end("ok");

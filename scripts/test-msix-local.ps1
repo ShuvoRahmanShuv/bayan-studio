@@ -16,15 +16,23 @@
 param(
   [switch]$SkipWack,
   [switch]$KeepInstalled,
-  [switch]$KeepCertTrust
+  [switch]$KeepCertTrust,
+  [string]$LogPath
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($LogPath) {
+  $logDir = Split-Path -Parent $LogPath
+  if ($logDir) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
+  Start-Transcript -Path $LogPath -Force | Out-Null
+}
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator
 )
 if (-not $IsAdmin) {
+  if ($LogPath) { Stop-Transcript | Out-Null }
   throw "Administrator privileges are required to trust the local test certificate and run Windows App Certification Kit (appcert.exe). Right-click PowerShell -> 'Run as administrator' and re-run .\scripts\test-msix-local.ps1."
 }
 
@@ -73,6 +81,14 @@ try {
   Start-Sleep -Seconds 2
 
   if (-not $SkipWack) {
+    Write-Host "=== 4b. Uninstalling sideloaded test package before WACK -appxpackagepath run ==="
+    Get-AppxPackage -Name "BayanStudio.LocalTest" -ErrorAction SilentlyContinue | Remove-AppxPackage
+    $PreWackLeft = Get-AppxPackage -Name "BayanStudio.LocalTest" -ErrorAction SilentlyContinue
+    if ($PreWackLeft) {
+      throw "Package remained installed after Remove-AppxPackage before WACK."
+    }
+    Write-Host "[OK] Clean uninstall verified before WACK."
+
     if (-not (Test-Path $WackExe)) {
       Write-Warning "Windows App Certification Kit (appcert.exe) not found at $WackExe. Skipping WACK."
     } else {
@@ -88,14 +104,17 @@ try {
         $Overall = $Xml.REPORT.OVERALL_RESULT
         Write-Host "=== WACK OVERALL RESULT: $Overall ==="
         $Xml.REPORT.REQUIREMENTS.REQUIREMENT | ForEach-Object {
-          Write-Host ("  [{0}] {1}" -f $_.RESULT, $_.TITLE)
+          Write-Host ("  REQ [{0}] {1}" -f $_.NUMBER, $_.TITLE)
+          $_.TEST | ForEach-Object {
+            Write-Host ("    [{0}] {1}" -f $_.RESULT.InnerText.Trim(), $_.NAME)
+          }
         }
       }
     }
   }
 } finally {
   if (-not $KeepInstalled) {
-    Write-Host "=== 6. Verifying clean uninstall ==="
+    Write-Host "=== 6. Verifying clean final uninstall state ==="
     Get-AppxPackage -Name "BayanStudio.LocalTest" -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
     $StillThere = Get-AppxPackage -Name "BayanStudio.LocalTest" -ErrorAction SilentlyContinue
     if ($StillThere) {
@@ -108,5 +127,8 @@ try {
     Write-Host "=== 7. Cleaning up temporary LocalMachine\TrustedPeople test certificate ==="
     Remove-Item "Cert:\LocalMachine\TrustedPeople\$($ImportedCert.Thumbprint)" -ErrorAction SilentlyContinue
     Write-Host "[OK] Temporary test certificate removed from LocalMachine\TrustedPeople."
+  }
+  if ($LogPath) {
+    try { Stop-Transcript | Out-Null } catch { }
   }
 }
