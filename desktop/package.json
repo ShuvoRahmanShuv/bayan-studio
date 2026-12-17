@@ -7,7 +7,10 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis --x64 --publish never"
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:win:dir": "electron-builder --win dir --x64 --publish never",
+    "build:msix:test": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-msix.ps1 -Mode LocalTest",
+    "build:msix:store": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-msix.ps1 -Mode Store"
   },
   "devDependencies": {
     "electron": "^35.0.0",

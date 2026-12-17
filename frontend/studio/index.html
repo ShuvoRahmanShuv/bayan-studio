@@ -88,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v8.1 Studio</span>
+              <span class="brand-subtitle">v8.2 Studio</span>
             </div>
           </a>
           <button
@@ -998,13 +998,14 @@
                 <button type="submit" class="btn btn-secondary btn-sm">Save Folder</button>
               </form>
               <div class="privacy-box">
-                <h3>Transparent Hybrid Privacy (Local Video · Zero-Retention Cloud Audio)</h3>
+                <h3>Transparent Hybrid Privacy (Local Video · Disclosed Cloud Audio)</h3>
                 <p id="privacy-status-text">
                   <strong>Local video vs. cloud audio:</strong> Your original video files, caption editing, and final
                   burned-in MP4 export stay 100% local on your device (0 bytes of video uploaded; Cloudflare R2 is
-                  disabled). In Cloud AI mode (default on phones), only compact extracted audio chunks (&le;60 s) are
-                  sent over HTTPS to Zero-Data-Retention providers with your consent. Optional Desktop Local Mode
-                  (&ge;8 GB PCs) runs speech recognition and translation 100% offline on-device.
+                  disabled). In Cloud AI mode, only compact extracted audio chunks (&le;60 s) are sent over HTTPS to
+                  your selected Cloud AI provider (Groq Speech API primary, Cloudflare Workers AI ZDR failover, or
+                  opt-in Gemini/OpenRouter only if explicitly enabled) with your consent. Optional Desktop Local Mode
+                  (&ge;8 GB PCs) runs speech recognition and translation offline on-device.
                 </p>
               </div>
 
@@ -1084,7 +1085,7 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v8.1.0</h3>
+                    <h3 style="margin: 0">About Bayan Studio v8.2.0</h3>
                     <span class="mono-badge" style="margin-top: 0.2rem">Bangla (বাংলা) Translation · Caption Background · Multi-AI Free Tier</span>
                   </div>
                 </div>
