@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EXPANSION_PAGES } from "./seo_pages_expansion.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
@@ -15,7 +16,7 @@ const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
 const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.2.0`;
-const LASTMOD = "2026-12-16";
+const LASTMOD = "2026-12-18";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
@@ -265,8 +266,8 @@ h3 { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; l
 .section { padding: 34px 0; border-bottom: 1px solid var(--border); }
 .section:last-of-type { border-bottom: none; }
 .section p { color: var(--muted); max-width: 74ch; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 18px; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 18px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 18px; }
 .pricing-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-top: 12px; }
 .pricing-grid-4 .card { padding: 15px 16px; }
 .pricing-grid-4 .card p { font-size: 0.82rem; margin: 0 0 6px; line-height: 1.45; }
@@ -371,6 +372,22 @@ code {
 .article-body h3 { margin-top: 20px; color: var(--text); }
 .article-body ul, .article-body ol { color: var(--muted); padding-left: 20px; max-width: 72ch; }
 .article-body li { margin-bottom: 6px; }
+.demo-figure {
+  margin: 22px 0; padding: 12px; border-radius: var(--radius-lg);
+  background: var(--surface); border: 1px solid var(--border-strong);
+}
+.demo-figure img {
+  display: block; width: 100%; max-height: 460px; object-fit: cover;
+  border-radius: var(--radius-md); background: #0d0c0b;
+}
+.demo-figure figcaption {
+  margin-top: 10px; font-size: 0.84rem; color: var(--muted);
+}
+html[lang="bn"] body { font-family: "Noto Sans Bengali", "Instrument Sans", system-ui, sans-serif; }
+html[lang="bn"] .eyebrow { margin-bottom: 14px; line-height: 1.5; }
+html[lang="bn"] h1 { font-family: "Noto Sans Bengali", sans-serif; font-weight: 600; line-height: 1.28; letter-spacing: 0; font-size: clamp(1.75rem, 3.4vw, 2.75rem); max-width: 28ch; }
+html[lang="bn"] h2 { font-family: "Noto Sans Bengali", sans-serif; font-weight: 600; line-height: 1.32; letter-spacing: 0; }
+html[lang="bn"] h3 { font-family: "Noto Sans Bengali", sans-serif; font-weight: 600; letter-spacing: 0; line-height: 1.38; }
 
 .site-footer {
   border-top: 1px solid var(--border); background: var(--footer-bg);
@@ -396,6 +413,9 @@ code {
 @media (max-width: 860px) {
   .nav-links { display: none; }
   .mobile-menu-btn { display: inline-flex; }
+}
+@media (max-width: 720px) {
+  .grid-2 { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .site-header { padding: 0; }
@@ -442,13 +462,17 @@ function buildJsonLd(page) {
       headline: page.h1,
       description: page.description,
       url: canonical,
+      inLanguage: page.lang === "bn" ? "bn-BD" : "en",
       datePublished: LASTMOD,
       dateModified: LASTMOD,
-      author: { "@type": "Organization", name: "Bayan Studio", url: `${SITE_ORIGIN}/` },
+      author: page.authorName
+        ? { "@type": "Person", name: page.authorName }
+        : { "@type": "Organization", name: "Bayan Studio", url: `${SITE_ORIGIN}/` },
       publisher: {
         "@type": "Organization",
         name: "Bayan Studio",
         url: `${SITE_ORIGIN}/`,
+        sameAs: [GITHUB_URL],
         logo: { "@type": "ImageObject", url: `${SITE_ORIGIN}/icons/icon-512.png` },
       },
       image: `${SITE_ORIGIN}/brand/og-image.png`,
@@ -460,7 +484,18 @@ function buildJsonLd(page) {
       name: page.title,
       description: page.description,
       url: canonical,
-      isPartOf: { "@type": "WebSite", name: "Bayan Studio", url: `${SITE_ORIGIN}/` },
+      inLanguage: page.lang === "bn" ? "bn-BD" : "en",
+      isPartOf: {
+        "@type": "WebSite",
+        name: "Bayan Studio",
+        url: `${SITE_ORIGIN}/`,
+        publisher: {
+          "@type": "Organization",
+          name: "Bayan Studio",
+          url: `${SITE_ORIGIN}/`,
+          sameAs: [GITHUB_URL],
+        },
+      },
     });
   }
 
@@ -505,8 +540,13 @@ function renderPage(page) {
   const canonical = `${SITE_ORIGIN}${page.urlPath}`;
   const navCurrent = (href) => (page.urlPath === href ? ' aria-current="page"' : "");
   const robotsMeta = page.noindex ? "noindex, follow" : "index, follow";
+  const pageLang = page.lang || "en";
+  const ogLocale = page.ogLocale || "en_US";
+  const hreflangTags = (page.hreflangs || [])
+    .map((h) => `<link rel="alternate" hreflang="${esc(h.lang)}" href="${esc(h.href)}" />`)
+    .join("\n  ");
   return `<!doctype html>
-<html lang="en">
+<html lang="${esc(pageLang)}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -516,8 +556,10 @@ function renderPage(page) {
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4EE" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513" />
   ${page.noindex ? "" : `<link rel="canonical" href="${esc(canonical)}" />`}
+  ${hreflangTags}
   <meta property="og:type" content="${page.schemaType === "Article" ? "article" : "website"}" />
   <meta property="og:site_name" content="Bayan Studio" />
+  <meta property="og:locale" content="${esc(ogLocale)}" />
   <meta property="og:title" content="${esc(page.title)}" />
   <meta property="og:description" content="${esc(page.description)}" />
   <meta property="og:url" content="${esc(canonical)}" />
@@ -542,7 +584,7 @@ function renderPage(page) {
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="/seo.css?v=80" />
+  <link rel="stylesheet" href="/seo.css?v=82" />
   ${page.noindex ? "" : buildJsonLd(page)}
 </head>
 <body>
@@ -555,12 +597,12 @@ function renderPage(page) {
         <span class="brand-wordmark"><strong>Bayan Studio</strong></span>
       </a>
       <ul class="nav-links">
-        <li><a href="/#features">Features</a></li>
+        <li><a href="/video-caption-generator/"${navCurrent("/video-caption-generator/")}>Captions</a></li>
         <li><a href="/languages/"${navCurrent("/languages/")}>Languages</a></li>
         <li><a href="/pricing/"${navCurrent("/pricing/")}>Pricing</a></li>
         <li><a href="/privacy/"${navCurrent("/privacy/")}>Privacy</a></li>
         <li><a href="/guides/"${navCurrent("/guides/")}>Guides</a></li>
-        <li><a href="/docs/"${navCurrent("/docs/")}>Docs &amp; FAQ</a></li>
+        <li><a href="/bn/" lang="bn"${navCurrent("/bn/")}>বাংলা</a></li>
       </ul>
       <div class="header-actions">
         <button type="button" id="seo-theme-toggle" class="icon-btn" aria-label="Toggle color theme" title="Switch light or dark theme">
@@ -594,7 +636,11 @@ function renderPage(page) {
       </div>
       <ul class="drawer-nav">
         <li><a href="/">Home</a></li>
+        <li><a href="/video-caption-generator/">AI Caption Generator</a></li>
+        <li><a href="/video-subtitle-translator/">Subtitle Translator</a></li>
         <li><a href="/arabic-to-english-subtitles/">Arabic→English Subtitles</a></li>
+        <li><a href="/bangla-video-subtitle-generator/">Bangla Subtitles</a></li>
+        <li><a href="/bn/" lang="bn">বাংলা সাবটাইটেল হাব</a></li>
         <li><a href="/languages/">Languages &amp; Benchmarks</a></li>
         <li><a href="/pricing/">Pricing &amp; Quotas</a></li>
         <li><a href="/privacy/">Privacy &amp; Security</a></li>
@@ -658,15 +704,28 @@ function renderPage(page) {
     <div class="wrap">
       <div class="footer-grid">
         <div class="footer-col">
-          <h4>Product</h4>
+          <h4>Tools &amp; Workflows</h4>
           <ul>
             <li><a href="/">Homepage</a></li>
             <li><a href="/studio/">Launch Web Studio</a></li>
+            <li><a href="/video-caption-generator/">AI Video Caption Generator</a></li>
+            <li><a href="/video-subtitle-translator/">Video Subtitle Translator</a></li>
+            <li><a href="/video-to-text/">Video to Text Converter</a></li>
+            <li><a href="/srt-vtt-ass-subtitle-editor/">SRT, VTT &amp; ASS Editor</a></li>
+            <li><a href="/mp4-subtitle-export/">MP4, SRT, VTT &amp; ASS Export</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Languages &amp; Bangla</h4>
+          <ul>
             <li><a href="/arabic-to-english-subtitles/">Arabic→English Subtitles</a></li>
             <li><a href="/arabic-dialect-transcription/">Arabic Dialect Transcription</a></li>
+            <li><a href="/bangla-video-subtitle-generator/">Bangla Subtitle Generator</a></li>
+            <li><a href="/english-to-bangla-subtitles/">English to Bangla Subtitles</a></li>
+            <li><a href="/bn/" lang="bn">বাংলা সাবটাইটেল হাব</a></li>
             <li><a href="/bilingual-rtl-captions/">Bilingual RTL Captions</a></li>
             <li><a href="/bengali-urdu-persian-subtitles/">Bengali, Urdu &amp; Persian</a></li>
-            <li><a href="/mp4-subtitle-export/">MP4, SRT, VTT &amp; ASS Export</a></li>
+            <li><a href="/multilingual-subtitles/">Multilingual Subtitles</a></li>
           </ul>
         </div>
         <div class="footer-col">
@@ -678,6 +737,7 @@ function renderPage(page) {
             <li><a href="/docs/">Documentation &amp; FAQ</a></li>
             <li><a href="/guides/">Guides &amp; Benchmarks</a></li>
             <li><a href="/changelog/">Changelog</a></li>
+            <li><a href="/contact/">Contact &amp; Feedback</a></li>
           </ul>
         </div>
         <div class="footer-col">
@@ -685,7 +745,6 @@ function renderPage(page) {
           <ul>
             <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.2.0</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
-            <li><a href="/contact/">Contact &amp; Feedback</a></li>
           </ul>
         </div>
       </div>
@@ -720,6 +779,33 @@ function renderPage(page) {
     if (drawer && openBtn) openBtn.addEventListener("click", function(){ drawer.showModal(); });
     if (drawer && closeBtn) closeBtn.addEventListener("click", function(){ drawer.close(); });
     if (drawer) drawer.addEventListener("click", function(e){ if (e.target === drawer) drawer.close(); });
+    ${
+      page.noindex
+        ? ""
+        : `try {
+      var refHost = "direct", channel = "direct";
+      if (document.referrer) {
+        var h = new URL(document.referrer).hostname.toLowerCase().replace(/^www\\./, "");
+        if (h && h !== location.hostname.toLowerCase()) {
+          refHost = h.slice(0, 40);
+          if (/google\\.|bing\\.|duckduckgo\\.|yahoo\\.|yandex\\./.test(h)) channel = "organic_search";
+          else if (/chatgpt\\.com|openai\\.com|perplexity\\.ai|gemini\\.google\\.com|claude\\.ai/.test(h)) channel = "ai_search";
+          else if (/github\\.com|youtube\\.com|youtu\\.be|linkedin\\.com|facebook\\.com|t\\.co|x\\.com|reddit\\.com|producthunt\\.com/.test(h)) channel = "referral_social";
+          else channel = "referral";
+        }
+      }
+      var p = location.pathname || "/";
+      sessionStorage.setItem("bayan_entry_page", p);
+      sessionStorage.setItem("bayan_entry_channel", channel);
+      sessionStorage.setItem("bayan_entry_ref", refHost);
+      fetch("${API_ORIGIN}/v1/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ event: "homepage_visit", meta: { page_path: p.slice(0, 48), ref_host: refHost, channel: channel } })
+      }).catch(function(){});
+    } catch (_e) {}`
+    }
   })();
   </script>
   ${page.extraScript || ""}
@@ -733,9 +819,9 @@ const PAGES = [
     urlPath: "/arabic-to-english-subtitles/",
     crumbTitle: "Arabic to English Subtitles",
     eyebrow: "CORE WORKFLOW · ARABIC → ENGLISH",
-    title: "Arabic to English Video Subtitles with Multi-AI & Glossary | Bayan Studio",
+    title: "Arabic to English Video Subtitles & Glossary | Bayan Studio",
     description:
-      "Transcribe Arabic videos and translate them into natural English subtitles with separate ASR and translation models, Hijri/scholarly glossary rules, and local MP4 export.",
+      "Transcribe Arabic videos and translate into natural English subtitles with separate ASR and translation models, Hijri/scholarly glossaries, and local MP4 export.",
     h1: "Arabic to English Video Subtitles That Keep Meaning and Context",
     lead:
       "Bayan Studio separates speech recognition from contextual translation so you can inspect the original Arabic transcript, lock proper names and Hijri dates in your glossary, edit timestamps cleanly, and export burned-in MP4 or SRT/VTT/ASS files.",
@@ -801,7 +887,7 @@ const PAGES = [
     urlPath: "/arabic-dialect-transcription/",
     crumbTitle: "Arabic Dialect Transcription",
     eyebrow: "DIALECT AWARENESS · MSA, EGYPTIAN, GULF, LEVANTINE, MOROCCAN",
-    title: "Arabic Dialect Video Transcription (MSA, Egyptian, Gulf, Levantine, Moroccan) | Bayan Studio",
+    title: "Arabic Dialect Video Transcription Benchmarks | Bayan Studio",
     description:
       "Compare real measured WER and CER across Modern Standard Arabic, Egyptian, Gulf, Levantine, and Moroccan Darija using Bayan Studio's multi-AI provider selector.",
     h1: "Arabic Dialect Transcription Backed by Measured Provider Benchmarks",
@@ -917,9 +1003,9 @@ const PAGES = [
     urlPath: "/bengali-urdu-persian-subtitles/",
     crumbTitle: "Bengali, Urdu & Persian Subtitles",
     eyebrow: "SOUTH ASIAN & PERSIAN LANGUAGES",
-    title: "Bengali, Urdu & Persian to English Video Subtitles | Bayan Studio",
+    title: "Bengali, Urdu & Persian Video Subtitles | Bayan Studio",
     description:
-      "Generate Bengali, Urdu, and Persian subtitles with English translation, native-script validation preventing Devanagari script drift, and honest V6.3 provider benchmarks.",
+      "Generate Bengali, Urdu, and Persian subtitles with English or Bangla translation, native-script validation preventing Devanagari drift, and honest benchmarks.",
     h1: "Bengali, Urdu & Persian Video Subtitles With Script-Safe Validation",
     lead:
       "Whisper models frequently confuse Urdu with Hindi Devanagari or degrade on Bengali speech. Bayan Studio combines explicit language selection, native-script validation, and multi-provider routing so you can pick the right engine for each language.",
@@ -961,9 +1047,9 @@ const PAGES = [
     urlPath: "/mp4-subtitle-export/",
     crumbTitle: "MP4, SRT, VTT & ASS Export",
     eyebrow: "LOCAL VIDEO RENDERING & SUBTITLE FILES",
-    title: "Export Burned-In MP4 Videos & SRT, VTT, ASS Subtitles Locally | Bayan Studio",
+    title: "Export Burned-In MP4 & SRT, VTT, ASS | Bayan Studio",
     description:
-      "Burn styled bilingual subtitles directly into MP4 videos on your own device using WebCodecs, native Android Media3, or FFmpeg, plus export SRT, VTT, ASS, and TXT.",
+      "Burn styled bilingual subtitles and Caption Backgrounds into MP4 locally via WebCodecs, native Android Media3, or FFmpeg, plus export SRT, VTT, ASS, and TXT.",
     h1: "Export Burned-In MP4 Videos — Plus SRT, VTT, ASS & TXT",
     lead:
       "Bayan Studio is a complete video captioning editor, not just a transcript generator. Preview your styled captions over real video frames, fix timing down to 0.01 seconds, and export finished subtitled MP4 files locally without uploading raw video.",
@@ -1021,9 +1107,9 @@ const PAGES = [
     urlPath: "/languages/",
     crumbTitle: "Languages & Benchmarks",
     eyebrow: "HONEST MULTILINGUAL COVERAGE",
-    title: "Supported Languages & Measured V6.3 AI Benchmarks | Bayan Studio",
+    title: "Supported Languages & AI Subtitle Benchmarks | Bayan Studio",
     description:
-      "Honest language support and measured V6.3 WER/CER results across Arabic MSA, Egyptian, Gulf, Levantine, Moroccan, Bengali, Urdu, Persian, and English.",
+      "Honest language support and measured V6.3 WER/CER results across Arabic dialects, Bangla (bn-BD), Urdu, Persian, and English.",
     h1: "Language Support & Measured V6.3 Benchmarks",
     lead:
       "We separate what we have actually benchmarked from general Whisper coverage, and we publish both strengths and weaknesses so you can choose the right AI engine for your language.",
@@ -1075,7 +1161,7 @@ const PAGES = [
     eyebrow: "TRANSPARENT QUOTAS · ZERO SURPRISE BILLING",
     title: "Pricing & Fair-Use Cloud AI Quotas | Bayan Studio",
     description:
-      "Start free in Guest Mode (15 chunks/day) or with a free account (30 Cloud AI minutes/month). Compare Free, planned Creator, Pro Studio, and Team plans with Monthly/Annual views.",
+      "Start free in Guest Mode (15 chunks/day) or Free Account (30 Cloud AI min/month). Compare Free and pre-launch Creator/Pro Studio plans with zero surprise billing.",
     h1: "Transparent Plans, Honest Limits",
     lead:
       "Start immediately in Guest Mode or with an optional Free Account. Paid plans are pre-launch pending Paddle Merchant-of-Record approval—zero charges today.",
@@ -1293,9 +1379,9 @@ const PAGES = [
     urlPath: "/docs/",
     crumbTitle: "Documentation & FAQ",
     eyebrow: "QUICKSTART, AI ROUTING, BYOK & NATIVE APPS",
-    title: "Documentation & FAQ — Multi-AI Routing, Editing & Export | Bayan Studio",
+    title: "Documentation & FAQ — Multi-AI & Export | Bayan Studio",
     description:
-      "Official Bayan Studio documentation covering quickstart workflow, multi-AI provider selection, subtitle editing, BYOK keys, accounts, and Windows/Android apps.",
+      "Official Bayan Studio v8.2 documentation covering multi-AI routing, Bangla & English translation, Caption Background controls, BYOK keys, and native apps.",
     h1: "Bayan Studio Documentation & FAQ",
     lead:
       "Everything you need to transcribe, translate, edit, and export subtitled videos accurately across Web, PWA, Windows, and Android.",
@@ -1371,9 +1457,9 @@ const PAGES = [
     urlPath: "/guides/",
     crumbTitle: "Guides & Benchmarks",
     eyebrow: "EDITORIAL RESOURCE HUB",
-    title: "Video Subtitling Guides & AI Dialect Benchmarks | Bayan Studio",
+    title: "Video Subtitling Guides & AI Benchmarks | Bayan Studio",
     description:
-      "Practical guides and reproducible benchmarks for Arabic-to-English video translation, Arabic dialect ASR accuracy, and bilingual RTL/LTR caption styling.",
+      "Practical guides and reproducible benchmarks for Arabic-to-English, Bangla subtitles, Arabic dialect ASR, SRT/VTT/ASS formats, and local MP4 burn-in.",
     h1: "Guides & Reproducible AI Caption Benchmarks",
     lead:
       "Evidence-based guides written from real engineering benchmarks and production video workflows — not generic AI marketing copy.",
@@ -1381,7 +1467,7 @@ const PAGES = [
     bodyHtml: `
     <section class="section">
       <div class="wrap">
-        <h2>Featured Articles</h2>
+        <h2>Featured Articles &amp; Technical References</h2>
         <div class="grid-3">
           <article class="card">
             <span class="badge badge-optin">Workflow Guide</span>
@@ -1394,9 +1480,24 @@ const PAGES = [
             <p>Measured WER, CER, script integrity, and 92-second chunk-boundary timing across Groq, Cloudflare AI, and opt-in Gemini Transcribe.</p>
           </article>
           <article class="card">
+            <span class="badge badge-optin">Bangla Guide</span>
+            <h3><a href="/guides/how-to-generate-bangla-subtitles-for-videos/">How to Generate Accurate Bangla (বাংলা) Subtitles for Videos</a></h3>
+            <p>Separating spoken Bengali ASR from English/Arabic-to-Bangla translation, Bengali Unicode validation, and readable box styling.</p>
+          </article>
+          <article class="card">
             <span class="badge badge-optin">Typography Guide</span>
             <h3><a href="/guides/bilingual-arabic-english-rtl-captions-guide/">Designing Clean Bilingual Arabic + English RTL Captions for Shorts &amp; Lectures</a></h3>
             <p>Font sizing, safe margins, reading-speed (CPS) targets, BiDi punctuation safety, and karaoke word-timing tips.</p>
+          </article>
+          <article class="card">
+            <span class="badge badge-optin">Format Reference</span>
+            <h3><a href="/guides/srt-vs-vtt-vs-ass-subtitle-formats/">SRT vs VTT vs ASS vs Burned-In MP4: Technical Guide</a></h3>
+            <p>Timestamp syntax, RTL BiDi safety, Caption Background box styling, and choosing the right export per distribution platform.</p>
+          </article>
+          <article class="card">
+            <span class="badge badge-optin">Local Encoding</span>
+            <h3><a href="/guides/how-to-burn-subtitles-into-mp4-locally/">How Local MP4 Subtitle Burn-In Works Across Web, Android &amp; Windows</a></h3>
+            <p>Comparing WebCodecs H.264, native Jetpack Media3 on 4 GB RAM Android phones, and desktop FFmpeg/libass encoding.</p>
           </article>
         </div>
       </div>
@@ -1410,7 +1511,7 @@ const PAGES = [
     crumbTitle: "Translate Arabic Video to English Subtitles",
     schemaType: "Article",
     eyebrow: "WORKFLOW GUIDE · UPDATED DECEMBER 2026",
-    title: "How to Translate Arabic Video to English Subtitles Accurately | Bayan Studio",
+    title: "How to Translate Arabic Video to English | Bayan Studio",
     description:
       "A practical guide to translating Arabic lectures, interviews, and short clips into natural English subtitles using two-stage ASR, glossaries, and local MP4 export.",
     h1: "How to Translate Arabic Video to English Subtitles Without Losing Meaning",
@@ -1451,7 +1552,7 @@ const PAGES = [
     crumbTitle: "2026 Arabic Dialect AI Benchmark",
     schemaType: "Article",
     eyebrow: "ORIGINAL BENCHMARK DATA · V6.3 QA SUITE",
-    title: "2026 Arabic Dialect & South Asian AI Subtitle Benchmark (V6.3) | Bayan Studio",
+    title: "2026 Arabic Dialect AI Subtitle Benchmark | Bayan Studio",
     description:
       "Reproducible V6.3 WER, CER, translation glossary recall, and 92-second multi-chunk timestamp boundary results across Groq, Cloudflare Workers AI, and Gemini.",
     h1: "2026 Arabic Dialect & South Asian AI Subtitle Benchmark",
@@ -1509,7 +1610,7 @@ const PAGES = [
     crumbTitle: "Bilingual RTL Captions Guide",
     schemaType: "Article",
     eyebrow: "TYPOGRAPHY & READABILITY GUIDE",
-    title: "Bilingual Arabic + English RTL Captions Best Practices | Bayan Studio",
+    title: "Bilingual Arabic + English RTL Captions Guide | Bayan Studio",
     description:
       "Practical layout rules for vertical 9:16 Reels/Shorts and 16:9 lectures combining right-to-left Arabic captions with English translations.",
     h1: "Designing Clean Bilingual Arabic + English RTL Captions",
@@ -1542,7 +1643,7 @@ const PAGES = [
     eyebrow: "RELEASE HISTORY · FACTUAL BUILD LOG",
     title: "Bayan Studio Changelog (V4 to V8.2) | Bayan Studio",
     description:
-      "Factual release history of Bayan Studio from initial local PWA through mobile Cloud AI, multi-provider routing, V8.0 Cinema Subtitle Lab redesign, V8.1 Bangla translation and independent caption background controls, and V8.2 full-page motion experience.",
+      "Factual release log of Bayan Studio from initial PWA through Cloud AI routing, V8.0 redesign, V8.1 Bangla & Caption Background, and V8.2 motion.",
     h1: "Bayan Studio Changelog",
     lead: "A factual log of shipped architecture, AI reliability, and product milestones.",
     secondaryCta: { href: RELEASE_V62_URL, label: "Native Releases on GitHub" },
@@ -1750,9 +1851,10 @@ function main() {
   // 1. Write shared SEO stylesheet
   writeUtf8(path.join(DIST_DIR, "seo.css"), SEO_CSS);
 
-  // 2. Write every public SEO/AEO HTML page
+  // 2. Write every public SEO/AEO HTML page (core + expansion)
+  const ALL_PAGES = [...PAGES, ...EXPANSION_PAGES];
   const sitemapUrls = [`${SITE_ORIGIN}/`];
-  for (const page of PAGES) {
+  for (const page of ALL_PAGES) {
     const outPath = path.join(DIST_DIR, ...page.slug.split("/"), "index.html");
     writeUtf8(outPath, renderPage(page));
     sitemapUrls.push(`${SITE_ORIGIN}${page.urlPath}`);
@@ -1761,8 +1863,35 @@ function main() {
   // 3. Write custom 404.html
   writeUtf8(path.join(DIST_DIR, "404.html"), renderPage(NOT_FOUND_PAGE));
 
-  // 4. Write robots.txt (blocking /studio/ app shell, allowing public SEO pages)
+  // 4. Write robots.txt (explicit search & AI retrieval crawler access; /studio/ always disallowed)
   const robotsTxt = [
+    "# Bayan Studio — Search & AI Retrieval Crawler Policy",
+    "# Note: OAI-SearchBot controls ChatGPT Search visibility independently from GPTBot (model training).",
+    "User-agent: Googlebot",
+    "Allow: /",
+    "Disallow: /studio/",
+    "Disallow: /studio",
+    "",
+    "User-agent: Bingbot",
+    "Allow: /",
+    "Disallow: /studio/",
+    "Disallow: /studio",
+    "",
+    "User-agent: OAI-SearchBot",
+    "Allow: /",
+    "Disallow: /studio/",
+    "Disallow: /studio",
+    "",
+    "User-agent: PerplexityBot",
+    "Allow: /",
+    "Disallow: /studio/",
+    "Disallow: /studio",
+    "",
+    "User-agent: Applebot",
+    "Allow: /",
+    "Disallow: /studio/",
+    "Disallow: /studio",
+    "",
     "User-agent: *",
     "Allow: /",
     "Disallow: /studio/",
@@ -1781,8 +1910,8 @@ ${sitemapUrls
     (u, idx) => `  <url>
     <loc>${u}</loc>
     <lastmod>${LASTMOD}</lastmod>
-    <changefreq>${idx === 0 || u.endsWith("/pricing/") || u.endsWith("/changelog/") ? "weekly" : "monthly"}</changefreq>
-    <priority>${idx === 0 ? "1.0" : u.includes("/guides/") ? "0.7" : "0.8"}</priority>
+    <changefreq>${idx === 0 || u.endsWith("/bn/") || u.endsWith("/pricing/") || u.endsWith("/changelog/") ? "weekly" : "monthly"}</changefreq>
+    <priority>${idx === 0 ? "1.0" : u.endsWith("/bn/") || u.includes("arabic-to-english") || u.includes("bangla-video") || u.includes("english-to-bangla") || u.includes("video-caption-generator") || u.includes("video-subtitle-translator") ? "0.9" : u.includes("/guides/") ? "0.7" : "0.8"}</priority>
   </url>`
   )
   .join("\n")}
@@ -1794,7 +1923,7 @@ ${sitemapUrls
   writeUtf8(path.join(DIST_DIR, `${INDEXNOW_KEY}.txt`), INDEXNOW_KEY);
 
   console.log(
-    `[generate_seo_pages] Generated ${PAGES.length} public pages + 404.html + seo.css + robots.txt + sitemap.xml (${sitemapUrls.length} URLs) + ${INDEXNOW_KEY}.txt`
+    `[generate_seo_pages] Generated ${ALL_PAGES.length} public pages + 404.html + seo.css + robots.txt + sitemap.xml (${sitemapUrls.length} URLs) + ${INDEXNOW_KEY}.txt`
   );
 }
 

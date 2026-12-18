@@ -23,8 +23,37 @@ import {
 } from "./signature-motion";
 import { initThemeToggle } from "./theme";
 
-// Privacy-safe first-party funnel ping (event name only; zero PII)
-trackProductEvent("homepage_visit");
+// Privacy-safe first-party funnel & organic referrer attribution (zero PII, zero media)
+(function trackLandingAttribution(): void {
+  try {
+    let refHost = "direct";
+    let channel = "direct";
+    if (document.referrer) {
+      const host = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, "");
+      if (host && host !== window.location.hostname.toLowerCase()) {
+        refHost = host.slice(0, 40);
+        if (/google\.|bing\.|duckduckgo\.|yahoo\.|yandex\.|ecosia\./.test(host)) channel = "organic_search";
+        else if (/chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google\.com|claude\.ai|copilot\.microsoft\.com/.test(host)) channel = "ai_search";
+        else if (/github\.com|youtube\.com|youtu\.be|linkedin\.com|facebook\.com|t\.co|x\.com|reddit\.com|producthunt\.com/.test(host)) channel = "referral_social";
+        else channel = "referral";
+      }
+    }
+    const utmSource = (new URLSearchParams(window.location.search).get("utm_source") || "").slice(0, 32);
+    if (utmSource) channel = `utm_${utmSource.replace(/[^a-z0-9_-]/gi, "")}`.slice(0, 32);
+    sessionStorage.setItem("bayan_entry_page", window.location.pathname || "/");
+    sessionStorage.setItem("bayan_entry_channel", channel);
+    sessionStorage.setItem("bayan_entry_ref", refHost);
+    const seenKey = "bayan_seen_visitor_v1";
+    const returning = Boolean(localStorage.getItem(seenKey));
+    localStorage.setItem(seenKey, "1");
+    trackProductEvent("homepage_visit", { page_path: "/", ref_host: refHost, channel });
+    if (returning) {
+      trackProductEvent("return_visit", { page_path: "/", channel });
+    }
+  } catch {
+    trackProductEvent("homepage_visit", { page_path: "/" });
+  }
+})();
 
 // When launched inside the native Capacitor Android APK, enter the dedicated Studio directly
 const isCapacitorNative = Boolean(

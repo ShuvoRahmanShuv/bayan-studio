@@ -1,11 +1,13 @@
 {
   "name": "bayan-studio-frontend",
   "version": "8.2.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/generate_seo_pages.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/generate_seo_pages.mjs && node scripts/validate_seo.mjs",
+    "seo:validate": "node scripts/validate_seo.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
