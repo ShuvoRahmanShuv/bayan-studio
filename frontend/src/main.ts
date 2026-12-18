@@ -1174,7 +1174,18 @@ class BayanVideoStudio {
 
     this.initByokSettingsUi();
     this.initAccountUi();
-    trackProductEvent("studio_launch");
+    try {
+      const entryPage = (sessionStorage.getItem("bayan_entry_page") || "/studio/").slice(0, 48);
+      const entryChannel = (sessionStorage.getItem("bayan_entry_channel") || "direct").slice(0, 32);
+      const entryRef = (sessionStorage.getItem("bayan_entry_ref") || "direct").slice(0, 40);
+      trackProductEvent("studio_launch", {
+        entry_page: entryPage,
+        channel: entryChannel,
+        ref_host: entryRef,
+      });
+    } catch {
+      trackProductEvent("studio_launch");
+    }
   }
 
   private initAccountUi(): void {
@@ -2253,7 +2264,7 @@ class BayanVideoStudio {
     this.privacyStatusText.textContent = offline
       ? "Strict Offline Lock active: zero outbound network requests permitted. Only cached local desktop AI models and local MP4 rendering run."
       : isCloudActive
-        ? "Local Video vs. Cloud Audio: Your original video file, timeline editing, and final burned-in MP4 export stay 100% local on your device (0 bytes of video uploaded). Only compact extracted audio chunks (<=60 s) are sent over HTTPS to Cloudflare Workers AI (Zero Data Retention — discarded immediately, never used for model training) with your consent. Switch to Desktop Local Mode on >=8 GB PCs for 100% offline speech AI."
+        ? "Local Video vs. Cloud Audio: Your original video file, timeline editing, and final burned-in MP4 export stay 100% local on your device (0 bytes of video uploaded). With your consent, compact extracted audio chunks (<=60 s) are routed over HTTPS through Bayan Studio's Cloudflare Worker to your selected Cloud AI provider (Groq Speech API primary, Cloudflare Workers AI ZDR failover, or opt-in Gemini/OpenRouter only if explicitly enabled). See bayan-studio.pages.dev/privacy for full provider retention terms, or switch to Desktop Local Mode on >=8 GB PCs for offline AI."
         : "Desktop Local AI Mode: Original videos, speech audio, and MP4 rendering stay 100% on your PC. Internet is used only when downloading open-source Whisper/NLLB weights in AI Models.";
   }
 

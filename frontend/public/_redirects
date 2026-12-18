@@ -1,2 +1,17 @@
+# Permanent redirects for previously linked V8.0-V8.2 slugs and anti-cannibalization consolidation
+/arabic-video-subtitles /arabic-to-english-subtitles/ 301
+/arabic-video-subtitles/ /arabic-to-english-subtitles/ 301
+/egyptian-arabic-subtitles /arabic-dialect-transcription/ 301
+/egyptian-arabic-subtitles/ /arabic-dialect-transcription/ 301
+/bengali-to-english-subtitles /bengali-urdu-persian-subtitles/ 301
+/bengali-to-english-subtitles/ /bengali-urdu-persian-subtitles/ 301
+/urdu-to-english-subtitles /bengali-urdu-persian-subtitles/ 301
+/urdu-to-english-subtitles/ /bengali-urdu-persian-subtitles/ 301
+/local-mp4-subtitle-burn-in /mp4-subtitle-export/ 301
+/local-mp4-subtitle-burn-in/ /mp4-subtitle-export/ 301
+/video-subtitle-generator /video-caption-generator/ 301
+/video-subtitle-generator/ /video-caption-generator/ 301
+
+# Dedicated Studio SPA route (strictly noindex via _headers and meta robots)
 /studio /studio/index.html 200
 /studio/* /studio/index.html 200

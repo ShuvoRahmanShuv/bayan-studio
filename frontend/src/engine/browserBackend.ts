@@ -364,7 +364,7 @@ export async function browserSetOfflineMode(offlineMode: boolean): Promise<Offli
     offline_mode: offlineMode,
     privacy_notice: offlineMode
       ? "Strict Offline Lock active: zero outbound requests permitted. Cached local desktop models and app shell run 100% offline."
-      : "Online mode active: original video files and MP4 rendering stay local on your device. Cloud AI sends only compact extracted audio chunks (<=60 s) with Zero Data Retention; Desktop Local Mode fetches cached ONNX weights once.",
+      : "Online mode active: original video files and MP4 rendering stay local on your device. Cloud AI sends only compact extracted audio chunks (<=60 s) under disclosed provider policies; Desktop Local Mode fetches cached ONNX weights once.",
   };
 }
 

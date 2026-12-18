@@ -8,10 +8,16 @@
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
 
 /
-  Cache-Control: no-cache, no-store, must-revalidate
+  Cache-Control: public, max-age=300, must-revalidate
 
 /index.html
-  Cache-Control: no-cache, no-store, must-revalidate
+  Cache-Control: public, max-age=300, must-revalidate
+
+/bn/*
+  Cache-Control: public, max-age=300, must-revalidate
+
+/guides/*
+  Cache-Control: public, max-age=300, must-revalidate
 
 /studio
   Cache-Control: no-cache, no-store, must-revalidate

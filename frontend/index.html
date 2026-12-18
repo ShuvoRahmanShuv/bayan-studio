@@ -7,26 +7,34 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4EE" />
     <meta name="robots" content="index, follow" />
-    <title>Bayan Studio — Arabic &amp; Multilingual Video Caption and Translation Studio</title>
+    <!-- Permanent Google Search Console URL-prefix verification tag — DO NOT REMOVE -->
+    <meta name="google-site-verification" content="iuepT4r-_7xyEVTkhAefT85tP5vPMoj5BGlL0_KNF6s" />
+    <title>Bayan Studio — AI Video Caption &amp; Subtitle Translator</title>
     <meta
       name="description"
-      content="Subtitle Arabic, Bengali, Urdu, Persian, and multilingual videos into natural English. Edit word-level timing, style bilingual RTL captions, and export burned-in MP4 locally on Web, Android, and Windows."
+      content="Transcribe Arabic dialects, Bangla, Urdu, and Persian, translate into English or Bangla, style RTL captions, and burn MP4 locally on Web, Android, Windows."
     />
     <link rel="canonical" href="https://bayan-studio.pages.dev/" />
+    <link rel="alternate" hreflang="en" href="https://bayan-studio.pages.dev/" />
+    <link rel="alternate" hreflang="bn-BD" href="https://bayan-studio.pages.dev/bn/" />
+    <link rel="alternate" hreflang="x-default" href="https://bayan-studio.pages.dev/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Bayan Studio" />
-    <meta property="og:title" content="Bayan Studio — Arabic &amp; Multilingual Video Caption Studio" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="bn_BD" />
+    <meta property="og:title" content="Bayan Studio — AI Video Caption &amp; Subtitle Translator" />
     <meta
       property="og:description"
-      content="Transcribe Arabic dialects, Bengali, Urdu, and Persian, translate into English, edit synchronized cues, and render burned-in MP4 right on your device."
+      content="Transcribe Arabic dialects, Bangla, Urdu, and Persian, translate into English or Bangla, style RTL captions, and burn MP4 locally on Web, Android, Windows."
     />
     <meta property="og:url" content="https://bayan-studio.pages.dev/" />
     <meta property="og:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
+    <meta property="og:image:alt" content="Bayan Studio bilingual Arabic, Bangla, and English video subtitle editor" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Bayan Studio — Arabic &amp; Multilingual Video Caption Studio" />
+    <meta name="twitter:title" content="Bayan Studio — AI Video Caption &amp; Subtitle Translator" />
     <meta
       name="twitter:description"
-      content="Synchronized Arabic RTL, Bengali, Urdu, and English subtitles with local MP4 rendering and transparent multi-AI routing."
+      content="Synchronized Arabic RTL, Bangla, Urdu, and English subtitles with local MP4 burn-in rendering and transparent multi-AI routing."
     />
     <meta name="twitter:image" content="https://bayan-studio.pages.dev/brand/og-image.png" />
 
@@ -68,18 +76,81 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "Bayan Studio",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "Web, Windows 10/11, Android",
-        "softwareVersion": "8.2.0",
-        "url": "https://bayan-studio.pages.dev/",
-        "description": "Multilingual video captioning and translation studio with local MP4 burn-in rendering and transparent multi-AI speech routing.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://bayan-studio.pages.dev/#organization",
+            "name": "Bayan Studio",
+            "url": "https://bayan-studio.pages.dev/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://bayan-studio.pages.dev/icons/icon-512.png",
+              "width": 512,
+              "height": 512
+            },
+            "founder": {
+              "@type": "Person",
+              "name": "Shuvo Rahman"
+            },
+            "sameAs": [
+              "https://github.com/ShuvoRahmanShuv/bayan-studio"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://bayan-studio.pages.dev/#website",
+            "name": "Bayan Studio",
+            "alternateName": ["Bayan Studio AI", "Bayan Subtitle Translator"],
+            "url": "https://bayan-studio.pages.dev/",
+            "inLanguage": ["en", "bn-BD"],
+            "publisher": {
+              "@id": "https://bayan-studio.pages.dev/#organization"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://bayan-studio.pages.dev/#software",
+            "name": "Bayan Studio",
+            "alternateName": ["Bayan Studio AI", "Bayan Studio Video Caption Editor"],
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web, Windows 10/11, Android",
+            "softwareVersion": "8.2.0",
+            "url": "https://bayan-studio.pages.dev/",
+            "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.2.0",
+            "license": "https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/LICENSE",
+            "screenshot": "https://bayan-studio.pages.dev/brand/og-image.png",
+            "featureList": [
+              "Arabic dialect transcription (MSA, Egyptian, Gulf, Levantine, Moroccan)",
+              "Any-language to Bangla (bn-BD) and English subtitle translation",
+              "Bilingual RTL and LTR caption styling with independent Caption Background controls",
+              "Local hardware-accelerated MP4 subtitle burn-in via WebCodecs, AndroidX Media3, and FFmpeg",
+              "SRT, VTT, ASS, and TXT subtitle export"
+            ],
+            "description": "Multilingual AI video captioning and subtitle translation studio with Arabic RTL, Bangla (bn-BD), Urdu, and English support, local MP4 burn-in rendering, and transparent multi-AI speech routing.",
+            "publisher": {
+              "@id": "https://bayan-studio.pages.dev/#organization"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "VideoObject",
+            "@id": "https://bayan-studio.pages.dev/#demo-arabic-doc",
+            "name": "Arabic Historical Lecture to English Documentary Subtitles — Bayan Studio Output",
+            "description": "Real burned-in MP4 subtitle export generated by Bayan Studio showing Modern Standard Arabic speech translated into English Documentary Serif captions with scholarly glossary terms.",
+            "thumbnailUrl": "https://bayan-studio.pages.dev/media/demo1-arabic-doc-poster.jpg",
+            "contentUrl": "https://bayan-studio.pages.dev/media/demo1-arabic-doc.mp4",
+            "uploadDate": "2026-12-09",
+            "duration": "PT12S",
+            "inLanguage": "ar",
+            "publisher": {
+              "@id": "https://bayan-studio.pages.dev/#organization"
+            }
+          }
+        ]
       }
     </script>
     <script type="module" src="/src/landing.ts"></script>
@@ -111,11 +182,11 @@
 
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="#showreel" data-nav-stagger="1">Screening room</a>
-          <a href="#pipeline" data-nav-stagger="2">Pipeline</a>
-          <a href="#languages" data-nav-stagger="3">Languages</a>
-          <a href="/pricing/" data-nav-stagger="4">Pricing</a>
-          <a href="#privacy" data-nav-stagger="5">Privacy</a>
-          <a href="/arabic-video-subtitles/" data-nav-stagger="6">Guides</a>
+          <a href="/languages/" data-nav-stagger="2">Languages</a>
+          <a href="/pricing/" data-nav-stagger="3">Pricing</a>
+          <a href="/privacy/" data-nav-stagger="4">Privacy</a>
+          <a href="/guides/" data-nav-stagger="5">Guides</a>
+          <a href="/bn/" lang="bn" data-nav-stagger="6">বাংলা</a>
         </nav>
 
         <div class="header-actions" data-nav-stagger="7">
@@ -168,12 +239,14 @@
         </div>
         <nav class="mobile-drawer-links" aria-label="Mobile navigation">
           <a href="#showreel">Screening room</a>
-          <a href="#pipeline">How the pipeline works</a>
-          <a href="#interactive-studio">Caption monitor</a>
-          <a href="#languages">Supported languages</a>
+          <a href="/video-caption-generator/">Caption generator</a>
+          <a href="/video-subtitle-translator/">Subtitle translator</a>
+          <a href="/languages/">Languages &amp; benchmarks</a>
+          <a href="/bn/" lang="bn">বাংলা (Bangla Hub)</a>
           <a href="/pricing/">Pricing and quotas</a>
-          <a href="#privacy">Privacy and routing</a>
-          <a href="/arabic-video-subtitles/">Arabic subtitle guide</a>
+          <a href="/privacy/">Privacy and routing</a>
+          <a href="/guides/">Guides &amp; benchmarks</a>
+          <a href="/docs/">Documentation &amp; FAQ</a>
         </nav>
         <div class="mobile-drawer-foot">
           <a href="/studio/" class="btn-primary btn-block">Open Studio</a>
@@ -1096,33 +1169,42 @@
         </div>
 
         <div class="footer-col">
-          <h4>Product</h4>
+          <h4>Tools &amp; Workflows</h4>
           <ul>
             <li><a href="/studio/">Open Web Studio</a></li>
+            <li><a href="/video-caption-generator/">AI Video Caption Generator</a></li>
+            <li><a href="/video-subtitle-translator/">Video Subtitle Translator</a></li>
+            <li><a href="/video-to-text/">Video to Text Converter</a></li>
+            <li><a href="/srt-vtt-ass-subtitle-editor/">SRT, VTT &amp; ASS Editor</a></li>
+            <li><a href="/mp4-subtitle-export/">Local MP4 Burn-In Export</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Languages &amp; Guides</h4>
+          <ul>
+            <li><a href="/arabic-to-english-subtitles/">Arabic to English Subtitles</a></li>
+            <li><a href="/arabic-dialect-transcription/">Arabic Dialect Transcription</a></li>
+            <li><a href="/bangla-video-subtitle-generator/">Bangla Subtitle Generator</a></li>
+            <li><a href="/english-to-bangla-subtitles/">English to Bangla Subtitles</a></li>
+            <li><a href="/bn/" lang="bn">বাংলা সাবটাইটেল হাব</a></li>
+            <li><a href="/bilingual-rtl-captions/">Bilingual RTL Captions</a></li>
+            <li><a href="/bengali-urdu-persian-subtitles/">Bengali, Urdu &amp; Persian</a></li>
+            <li><a href="/multilingual-subtitles/">Multilingual Subtitles</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Trust, Docs &amp; Apps</h4>
+          <ul>
+            <li><a href="/guides/">Editorial Guides &amp; Benchmarks</a></li>
+            <li><a href="/languages/">Language &amp; WER Matrix</a></li>
             <li><a href="/pricing/">Pricing &amp; Quotas</a></li>
-            <li><a href="#showreel">Screening Room</a></li>
-            <li><a href="#languages">Supported Languages</a></li>
-          </ul>
-        </div>
-
-        <div class="footer-col">
-          <h4>Guides</h4>
-          <ul>
-            <li><a href="/arabic-video-subtitles/">Arabic Video Subtitles</a></li>
-            <li><a href="/arabic-to-english-subtitles/">Arabic to English</a></li>
-            <li><a href="/egyptian-arabic-subtitles/">Egyptian Arabic</a></li>
-            <li><a href="/bengali-to-english-subtitles/">Bengali to English</a></li>
-            <li><a href="/urdu-to-english-subtitles/">Urdu to English</a></li>
-          </ul>
-        </div>
-
-        <div class="footer-col">
-          <h4>Platforms</h4>
-          <ul>
-            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">Windows Installer (.exe)</a></li>
-            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">Android App (.apk / .aab)</a></li>
-            <li><a href="/local-mp4-subtitle-burn-in/">Local MP4 Burn-In</a></li>
-            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio" target="_blank" rel="noopener noreferrer">Source Repository</a></li>
+            <li><a href="/privacy/">Privacy &amp; AI Retention</a></li>
+            <li><a href="/docs/">Documentation &amp; FAQ</a></li>
+            <li><a href="/changelog/">Changelog (V4–V8.2)</a></li>
+            <li><a href="/contact/">Contact &amp; Waitlist</a></li>
+            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk)</a></li>
           </ul>
         </div>
       </div>
