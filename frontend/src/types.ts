@@ -1,9 +1,14 @@
 export type JobStatus =
+  | "validating"
+  | "preparing"
   | "queued"
   | "downloading_model"
   | "extracting"
+  | "uploading"
   | "transcribing"
   | "translating"
+  | "validating_translation"
+  | "partial_translation"
   | "completed"
   | "cancelled"
   | "failed";
@@ -12,7 +17,17 @@ export type ModelState = "not_downloaded" | "downloading" | "ready" | "corrupted
 export type CaptionMode = "translated" | "original" | "bilingual";
 export type CaptionAlignment = "bottom" | "middle" | "top";
 export type CaptionAnimation = "none" | "fade" | "pop" | "karaoke";
-export type ExportStatus = "queued" | "rendering" | "completed" | "cancelled" | "failed";
+export type ExportStatus =
+  | "ready"
+  | "queued"
+  | "preparing"
+  | "rendering"
+  | "encoding"
+  | "muxing"
+  | "finalizing"
+  | "completed"
+  | "cancelled"
+  | "failed";
 
 export interface ProviderStatus {
   id: string;
@@ -297,6 +312,10 @@ export interface JobSummary {
   route_reason?: string | null;
   translation_route_reason?: string | null;
   fallback_used?: boolean;
+  fallback_events?: Array<{ stage: string; from_provider: string; to_provider: string; reason: string }>;
+  diagnostic_id?: string | null;
+  missing_translation_ids?: number[];
+  translation_coverage?: { total: number; translated: number; missing: number; complete: boolean } | null;
   source_language: string;
   target_language: string;
   detected_language: string | null;

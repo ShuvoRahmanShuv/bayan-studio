@@ -149,16 +149,67 @@
   .site-nav {
     display: flex;
     align-items: center;
-    gap: 24px;
+    gap: 20px;
   }
 
   .site-nav a {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 14px;
     font-weight: 400;
     color: var(--text-secondary);
     padding-block: 4px;
     transition: color var(--t-fast);
+  }
+
+  .site-nav a.nav-primary-item {
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .site-nav a.nav-install-link {
+    padding: 5px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+    color: var(--text-primary);
+  }
+
+  .site-nav a.nav-install-link::after {
+    display: none;
+  }
+
+  .site-nav a.nav-install-link:hover,
+  .site-nav a.nav-install-link:focus-visible {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .nav-ico {
+    width: 14px;
+    height: 14px;
+  }
+
+  .nav-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+  }
+
+  .nav-mobile-install {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .mobile-drawer-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
   .site-nav a::after {
@@ -3021,13 +3072,444 @@
     }
   }
 
+  /* =====================================================================
+     CHAPTER 8: DEDICATED SOFTWARE DOWNLOAD CENTER (#install)
+     ===================================================================== */
+  #install,
+  #pricing,
+  #showreel {
+    scroll-margin-top: 72px;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .install-chapter {
+    padding-block: 80px 88px;
+    background: var(--bg-canvas);
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .install-center-frame {
+    position: relative;
+    padding: 40px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    min-width: 0;
+    max-width: 100%;
+    transition: border-color 320ms var(--ease-out), box-shadow 420ms var(--ease-out);
+  }
+
+  .install-center-frame.install-target-highlight {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  .install-center-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    margin-bottom: 32px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .install-heading-lockup {
+    display: inline-grid;
+    grid-template-columns: max-content;
+    justify-items: start;
+    max-width: 100%;
+  }
+
+  .install-heading-lockup .section-heading {
+    margin: 0;
+  }
+
+  .install-lead {
+    margin: 12px 0 0;
+    max-width: 60ch;
+    font-size: 16px;
+    color: var(--text-secondary);
+  }
+
+  .install-flourish {
+    display: block;
+    width: 0;
+    min-width: 100%;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 320 / 18;
+    margin-top: 6px;
+    overflow: visible;
+  }
+
+  .install-platform-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+
+  .install-card {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 28px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    min-width: 0;
+    max-width: 100%;
+    transition: border-color var(--t-fast);
+  }
+
+  .install-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  }
+
+  .install-card-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .install-os-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .os-svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .os-svg-android {
+    color: var(--ok);
+  }
+
+  .os-svg-windows {
+    color: var(--text-primary);
+  }
+
+  .install-card-titles {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .install-card-titles h3 {
+    margin: 2px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .install-card-desc {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+
+  .install-spec-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+
+  .install-spec-grid dt {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .install-spec-grid dd {
+    margin: 3px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .install-steps {
+    margin: 0;
+    padding-inline-start: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .install-steps code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .install-suboption {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .install-suboption-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+
+  .ms-store-badge-btn {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 54px;
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: #101010;
+    color: #FFFFFF;
+    text-decoration: none;
+    transition: border-color var(--t-fast), background-color var(--t-fast), transform var(--t-press);
+  }
+
+  .ms-store-badge-btn:hover,
+  .ms-store-badge-btn:focus-visible {
+    border-color: var(--accent);
+    background: #1B1B1B;
+    color: #FFFFFF;
+  }
+
+  .ms-store-badge-btn:active {
+    transform: scale(0.98);
+  }
+
+  .ms-store-logo {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .ms-store-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .ms-store-eyebrow {
+    font-size: 11px;
+    color: #D2CEC6;
+    line-height: 1.2;
+  }
+
+  .ms-store-title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: #FFFFFF;
+    line-height: 1.25;
+  }
+
+  .ms-store-ext {
+    width: 16px;
+    height: 16px;
+    color: #D2CEC6;
+    flex-shrink: 0;
+  }
+
+  .install-store-meta {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .install-store-meta code {
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .install-checksum-row {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .install-checksum-row .mono-meta {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .checksum-code {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .checksum-copy-btn {
+    flex-shrink: 0;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color var(--t-fast), color var(--t-fast);
+  }
+
+  .checksum-copy-btn:hover,
+  .checksum-copy-btn:focus-visible {
+    border-color: var(--accent);
+  }
+
+  .install-web-strip {
+    margin-top: 24px;
+    padding: 24px 28px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .install-web-copy h3 {
+    margin: 4px 0 4px;
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .install-web-copy p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  .install-web-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .install-footer-links {
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .install-footer-links a {
+    color: var(--text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .install-footer-links a:hover,
+  .install-footer-links a:focus-visible {
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 960px) {
+    .install-platform-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .install-center-head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .install-chapter {
+      padding-block: 56px 64px;
+    }
+    .install-center-frame {
+      padding: 22px 16px;
+    }
+    .install-card {
+      padding: 20px 16px;
+    }
+    .install-spec-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+    .install-web-strip {
+      padding: 20px 16px;
+    }
+    .install-web-actions,
+    .install-web-actions .btn-primary,
+    .install-web-actions .btn-secondary {
+      width: 100%;
+    }
+  }
+
   @media (max-width: 400px) {
     .header-inner {
       padding-inline: 12px;
-      gap: 8px;
+      gap: 6px;
     }
     .brand-link {
-      gap: 7px;
+      gap: 6px;
       min-width: 0;
     }
     .brand-wordmark {
@@ -3035,18 +3517,19 @@
       white-space: nowrap;
     }
     .header-actions {
-      gap: 6px;
+      gap: 5px;
       flex-shrink: 0;
     }
-    .header-actions .btn-primary {
-      padding: 0 11px;
-      font-size: 13px;
-      height: 34px;
+    .header-actions .btn-primary,
+    .header-actions .nav-mobile-install {
+      padding: 0 10px;
+      font-size: 12.5px;
+      height: 36px;
       white-space: nowrap;
     }
     .header-actions .icon-action-btn {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
     }
   }
 

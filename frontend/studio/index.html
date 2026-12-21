@@ -88,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v8.3 Studio</span>
+              <span id="studio-version-subtitle" class="brand-subtitle">v8.4 Studio</span>
             </div>
           </a>
           <button
@@ -207,6 +207,16 @@
 
       <!-- MAIN CREATIVE WORKSPACE -->
       <main class="studio-main">
+        <!-- V8.4 NON-DISRUPTIVE UPDATE BANNER (Preserves Active Editing Work) -->
+        <div id="studio-update-banner" class="inline-alert" role="status" aria-live="polite" hidden style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <span id="studio-update-text">A newer version of Bayan Studio is available. Your local projects stay saved.</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" id="studio-update-apply-btn" class="btn btn-primary btn-xs">Save &amp; Reload</button>
+            <a id="studio-update-link-btn" class="btn btn-primary btn-xs" href="https://bayan-studio.pages.dev/#install" target="_blank" rel="noopener noreferrer" hidden>Download Update</a>
+            <button type="button" id="studio-update-dismiss-btn" class="btn btn-ghost btn-xs">Later</button>
+          </div>
+        </div>
+
         <!-- VIEW 1: NEW VIDEO & RECENT PROJECTS -->
         <section id="view-home" class="view-section">
           <div class="studio-hero-card">
@@ -384,6 +394,9 @@
                     <button type="submit" id="submit-job-btn" class="btn btn-primary btn-lg" data-momentum disabled>
                       Generate captions &amp; open editor
                     </button>
+                    <p id="submit-disabled-hint" class="count-label" style="margin:6px 0 0;" aria-live="polite">
+                      Select a video or audio file above to enable caption generation.
+                    </p>
                   </div>
                 </div>
 
@@ -561,6 +574,7 @@
                   Redo
                 </button>
                 <button type="button" id="cancel-job-btn" class="btn btn-danger btn-sm" hidden>Cancel AI</button>
+                <button type="button" id="retry-missing-translations-btn" class="btn btn-primary btn-sm" hidden>Retry Missing Translations</button>
                 <button type="button" id="retry-job-btn" class="btn btn-secondary btn-sm" hidden>Re-generate AI</button>
                 <button type="button" id="delete-job-btn" class="btn btn-ghost btn-sm">Delete</button>
                 <button type="button" id="quick-export-mp4-btn" class="btn btn-primary btn-sm">
@@ -1085,8 +1099,8 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v8.3.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">Customer-First Daily Quotas · Hardened Security · Bangla &amp; Multi-AI</span>
+                    <h3 id="about-version-heading" style="margin: 0">About Bayan Studio v8.4.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">Universal Release · Complete Translation · Hardened Failover &amp; Export</span>
                   </div>
                 </div>
                 <p>

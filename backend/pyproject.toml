@@ -1,7 +1,8 @@
 [project]
 name = "bayan-studio-backend"
 version = "1.0.0"
-description = "Clean-room multilingual speech transcription and Arabic-to-English translation backend"
+license = { text = "MIT" }
+description = "Clean-room multilingual speech transcription and subtitle translation backend"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",

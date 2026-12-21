@@ -944,6 +944,23 @@ export function initSectionChoreography(): void {
   );
 
   targets.forEach((el) => io.observe(el));
+
+  // Dedicated heading-anchored observer so the Get Bayan Studio pen line draws reliably
+  // as soon as the heading enters the viewport on tall mobile or desktop screens.
+  if (flourishSvg) {
+    const flourishTrigger = flourishSvg.closest<HTMLElement>(".install-heading-lockup") || flourishSvg;
+    const fio = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          window.setTimeout(() => animateFlourish(flourishSvg), 140);
+          fio.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.2, rootMargin: "0px 0px -20px 0px" },
+    );
+    fio.observe(flourishTrigger);
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1086,7 +1103,7 @@ const LANG_PREVIEWS: Record<string, LangPreviewSpec> = {
     targetDir: "ltr",
     meta: "EN → বাংলা · 00:03.80 · 13.9 CPS",
     shapingNote: "Direct any-language → Bangla (bn-BD) pipeline with Bengali font shaping on Web, Android & Windows",
-    statusLabel: "Live in v8.3",
+    statusLabel: "Verified live",
     statusClass: "status-ok",
   },
 };

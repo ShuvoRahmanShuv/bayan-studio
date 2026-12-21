@@ -95,7 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Bayan Studio v3 — Local AI Video Captioning & Subtitle Translation Studio",
-        version="3.0.0",
+        version="8.4.0",
         lifespan=lifespan,
     )
     app.state.settings = cfg

@@ -67,3 +67,14 @@
 | **Saved Projects & Subtitles** | Local IndexedDB default; optional D1 `user_projects` only when signed in & sync enabled (`<=256 KB`) | Until user deletes project or deletes account | Per-project Delete + Account JSON Export + Full Account Deletion |
 | **Auth Sessions & Accounts** | Cloudflare D1 (`PBKDF2-SHA256` hash + `SHA-256(token)`) | 14-day session TTL; revoked on logout, password change, or `logout-all` | Self-service `Sign Out All Devices` & `Delete Account Permanently` |
 | **Security & Analytics Telemetry** | Cloudflare D1 (`security_audit_logs`, `product_events`) | Aggregate counters & hashed actor/IP only (zero PII, zero transcripts) | Admin-only aggregate visibility |
+
+---
+
+## 4. V8.4.0 Cross-Platform Packaging & Update-Channel Security Controls
+
+| Surface | Threat Scenario | V8.4.0 Mitigation |
+|---|---|---|
+| **Microsoft Store MSIX (`8.4.0.0`)** | Bundling unsigned elevation helpers (`elevate.exe`) or triggering unapproved self-updaters inside a Store-managed package (violating Microsoft Store Policy 10.2.2) | Automated MSIX post-build verification asserts `elevate.exe` count is `0`, package is unsigned for Partner Center Store signing, identity matches `ShuvoRahmanShuv.BayanStudio`, and `updateChecker.ts` disables in-app installer downloads inside MSIX (directing Store users to Microsoft Store updates). |
+| **Version & Installer Metadata (`/version.json`)** | Serving stale/unverified installer links or spoofed checksums | Single-source `version.json` separates `latestBuildVersion` (`8.4.0`) from `latestApprovedVersion` (`8.3.0`) until owner approval, and publishes full SHA-256 digests with 1-click copy alongside `SHA256SUMS.txt`. |
+| **PWA Service Worker (`sw.js`)** | Force-reloading an active Studio tab mid-transcription or mid-MP4 export | `sw.js` only calls `skipWaiting()` on first install or explicit user-confirmed `SKIP_WAITING` action from the non-disruptive `#studio-update-banner`. |
+| **Worker Failover & Diagnostics** | Leaking raw API keys, auth headers, or user audio/transcripts in `FallbackEvent` or `diagnostic_id` logs | `circuitBreaker.ts` and `router.ts` record only structured provider IDs, HTTP status codes, error category enums, and opaque `diagnostic_id` UUIDs. |

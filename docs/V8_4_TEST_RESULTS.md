@@ -1,0 +1,138 @@
+# Bayan Studio v8.4.0 — End-to-End Verification & Test Results
+
+**Execution Date:** December 21, 2026  
+**Preview Environment Verified:** `https://v8-4-preview.bayan-studio.pages.dev` (latest immutable deployment `https://f0c51534.bayan-studio.pages.dev`)  
+**Candidate Artifacts Directory:** `releases/v8.4.0-candidate/`  
+**Live Production Status:** Unchanged at `v8.3.0` (`https://bayan-studio.pages.dev/`, `https://bayan-studio-api.bayan-studio.workers.dev/`, GitHub Release `v8.3.0`) pending explicit owner approval.
+
+---
+
+## 1. Version Sync, Builds & Static Analysis
+
+| Check | Exact Command | Exit Code | Observed Result |
+|---|---|---:|---|
+| Single-source version sync | `node scripts/sync-version.mjs --check` | `0` | Verified `v8.4.0`, Android `versionCode 840`, MSIX `8.4.0.0` across all config targets |
+| Worker TypeScript check | `cd worker && npm run typecheck` | `0` | `0` TypeScript errors |
+| Frontend build + SEO validation | `cd frontend && npm run build` | `0` | Vite build `3.84 s`, `27` public HTML pages, `27` sitemap URLs, `0` warnings, `0` errors |
+| Python backend regression | `cd backend && pytest tests/test_core_logic.py tests/test_api_workflow.py -q` | `0` | **`12 passed`** |
+| Production dependency audit | `npm audit --omit=dev` (`frontend`, `worker`, `mobile`, `desktop`) | `0` | **`0 critical, 0 high, 0 moderate, 0 low`** across all 4 production dependency trees |
+| Unit & security hygiene suite | `node --experimental-strip-types scratch/v84_unit_security_checks.mts` | `0` | `5/5` translation completeness, `8/8` circuit breaker taxonomy, `0` secrets across `125` files, Partner Center Store identity verified |
+
+---
+
+## 2. Live Preview HTTP Headers, Navigation, Mobile & WebCodecs Export E2E (`PASSED`)
+
+**Command Executed:** `PREVIEW_URL=https://v8-4-preview.bayan-studio.pages.dev node scratch/v84_e2e_qa.mjs`  
+**Exit Code:** `0` (`passed: true`, `errors: []`)
+
+### A. HTTP & Security Headers (`v8-4-preview.bayan-studio.pages.dev`)
+- `/` & `/pricing/`: `200 OK`, CSP present, HSTS `max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `COOP/COEP: null` (crawler-safe).
+- `/studio/`: `200 OK`, CSP present, `COOP: same-origin`, `COEP: credentialless`, `window.crossOriginIsolated === true`.
+- `/version.json`: `200 OK`, `latestBuildVersion: "8.4.0"`, `latestApprovedVersion: "8.3.0"`, `androidVersionCode: 840`, `msixVersion: "8.4.0.0"`.
+- `/sitemap.xml` & `/sitemap.txt`: `200 OK`.
+
+### B. Desktop (`1440×900`) Homepage, Navigation & `#install` Download Center
+- Top navigation visible immediately: `Install (#install)`, `Studio (/studio/)`, `Plans (#pricing)`, `Languages`, `Privacy`, `বাংলা`.
+- Hero `Install Bayan Studio` CTA present; permanent Google Search Console meta tag preserved verbatim (`iuepT4r-_7xyEVTkhAefT85tP5vPMoj5BGlL0_KNF6s`).
+- `0 px` horizontal overflow, `0` page errors, `0` CSP console violations.
+- Clicking `Install` smoothly scrolled to `#install` without reloading (`navCount: 1`, `topRelativeToViewport: 72`, `headingTop: 228`, `headingInView: true`, `activeElId: "install-heading"`).
+- `#install` verified links:
+  - Android direct APK: `.../v8.3.0/BayanStudio-Android.apk` (zero `.aab` consumer links).
+  - Windows Option 1 direct installer: `.../v8.3.0/BayanStudio-Setup.exe`.
+  - Windows Option 2 official Microsoft Store: `https://apps.microsoft.com/detail/9MZNZZ27GZFW`.
+- Plans click + Annual billing toggle updated displayed prices to `$2.25` and `$4.58`.
+
+### C. Mobile Viewports (`360×800`, `390×844`, `430×932`)
+- All 3 widths passed with `0 px` horizontal overflow, **Install** and **Studio** immediately visible in top header, working mobile menu drawer (after fixing the pre-existing `drawer.showModal()` bug on `<div id="mobile-nav-drawer">`), and `0` runtime errors.
+- **Defect Caught & Fixed During Visual QA:** First visual screenshot inspection at `390×844` revealed right-edge clipping of the Android `#install` card caused by `grid-template-columns: 1fr` expanding around the wide SHA-256 hash. Fixed via `minmax(0, 1fr)` + `min-width: 0; max-width: 100%` + `overflow-wrap: anywhere` in `frontend/src/landing.css`, re-deployed to `v8-4-preview`, added automated bounding-box assertions (`maxCardRight <= viewportWidth`, `maxBtnRight <= viewportWidth`), and re-verified visually at `390×844`.
+
+### D. Studio `/studio/` Real WebCodecs Bilingual MP4 Burn-In, Download & FFprobe Validation
+- Loaded `v8.4.0 Studio` with `crossOriginIsolated: true`, actionable Generate button disabled hint, and daily quota display (`0 / 30 min today · Resets 06:00 AM BST (00:00 UTC)`).
+- Rendered a real 4-second `1280×720` H.264/AAC fixture with Arabic + Bangla bilingual subtitles in **`4.48 s`** (`4477 ms`) via browser WebCodecs + `mp4-muxer`.
+- Downloaded exported MP4 via synchronous `<a href="blob:..." download>` link (`1,551,203 bytes`).
+- **Real `ffprobe` Output:**
+  - Container: `mov,mp4,m4a,3gp,3g2,mj2` (`isomavc1mp41`, `probe_score: 100`)
+  - Video: `h264` (`High@L3.2`), `1280×720`, `yuv420p`, `bt709`, `24 fps`, `4.000035 s`
+  - Audio: `aac` (`LC`), `48000 Hz`, mono, `128 kbps`, `4.010667 s`
+- Downloaded `.srt` sidecar (`327 bytes`) via `#download-export-btn` and verified genuine Bangla Unicode text (`ইমাম ইবনে তাইমিয়া`).
+- Extracted `t = 1.2 s` verification frame (`06_v84_exported_mp4_frame_1s2.png`) via `ffmpeg` and inspected burned-in Arabic + Bangla captions visually.
+
+---
+
+## 3. Local V8.4.0 Worker Integration Verification
+
+**Execution:** Isolated `npx wrangler dev --local --port 8789` (`Exit 0`)
+- `GET /v1/health` → `200`, `version: "8.4.0"`
+- `GET /v1/version` → `200`, `api_version: "8.4.0"`, `min_compatible_client: "8.0.0"`, `translation_completeness_enforced: true`
+- `GET /v1/plans` → `200`, `5` plans returned
+- `POST /v1/guest/session` → `200`, HMAC-signed guest token issued
+- `GET /v1/projects` (unauthenticated) → `401`
+- `POST /v1/events` (`installer_download_clicked`) → `200`; non-allowlisted event name → `400`
+
+---
+
+## 4. Universal Native Candidate Builds (`releases/v8.4.0-candidate/`)
+
+**Command Executed:** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candidates.ps1` (**Exit `0`**)
+- `BayanStudio-Android.apk` (`8,846,088 B`, SHA-256 `a21907a7f4dc3589d0c68728e0fe8c7cdd45234f3ce17a884148aae30239de55`): `apksigner verify --verbose` PASS (`v1=true`, `v2=true`, `1 signer`); `com.bayanstudio.app`, `versionCode 840`, `versionName 8.4.0`, `minSdk 23`, `targetSdk 35`.
+- `BayanStudio-Android.aab` (`8,614,165 B`, SHA-256 `029504439a2b1bf32af39b891fdc6def6be2d34fa718321cdd127c37b38b0253`): signed release Play bundle built cleanly (`signReleaseBundle`).
+- **Pipeline Bug Caught & Hardened:** `build-release-candidates.ps1` previously allowed Gradle to fall back to `app-release-unsigned.apk` when signing environment variables were not pre-populated in the calling shell. Hardened `scripts/build-release-candidates.ps1` to securely load `~/.bayan-studio-signing/bayan-release.jks` into process-scoped env vars (cleared in `finally`), exclude `*-unsigned.apk`, and enforce a mandatory `apksigner.jar verify` gate before staging.
+- `BayanStudio-Setup.exe` (`92,929,571 B`, SHA-256 `ea5ac0fca96141881349e2d5a7f307c025b87e9edbfd107339f46bcedc4e0075`): Electron x64 NSIS installer built cleanly.
+- `BayanStudio-v8.4.0.0-x64-Store.msix` (`126,913,595 B`, SHA-256 `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79`): unpacked `AppxManifest.xml` verified exact Partner Center Identity `ShuvoRahmanShuv.BayanStudio`, Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`, Version `8.4.0.0`, `elevate.exe` count `0`, unsigned for Store submission.
+
+---
+
+## 4B. Final Visual QA Pass — `Get Bayan Studio` Pen-Line Fix, 5×2 Viewport/Theme Matrix & Live Upstream Provider Checks (2026-12-21)
+
+### A. Root Cause & Fix of `Get Bayan Studio` Pen-Line Alignment
+- **Before Defect:** `<svg id="closing-flourish-svg">` was placed as a flex sibling inside `.install-center-head { display: flex; justify-content: space-between; }`, pushing the line `954 px` to the right edge on desktop (`H.left=133..689` vs `SVG.left=1087..1307`) and dropping it `109 px` below the lead paragraph on mobile (`H.bot=220` vs `SVG.top=329`).
+- **Fix:** Wrapped `#install-heading` and `#closing-flourish-svg` inside `.install-heading-lockup { display: inline-grid; grid-template-columns: max-content; justify-items: start; }` directly above `.install-lead`, with `.install-flourish { width: 0; min-width: 100%; aspect-ratio: 320 / 18; margin-top: 6px; }` and a dedicated `IntersectionObserver` anchored to `.install-heading-lockup`. Left the 5-stage workflow line (`#pipeline-connector-svg`) completely untouched.
+- **After Matrix (5 Viewports × Light & Dark = 10/10 Passed, `0` overflow, `0` clipped elements, `0` image errors, `0` JS errors, `step2=true/true`):**
+  - `1440×900` (Light & Dark): `H.left=133..446`, `SVG.left=133..446` (`313 px = 313 px`), `6 px` below heading (`H.bot=273/274`, `SVG.top=279/280`).
+  - `1366×768` (Light & Dark): `H.left=96..409`, `SVG.left=96..409` (`313 px = 313 px`), `6 px` below heading.
+  - `430×932`, `390×844`, `360×800` (Light & Dark): `H.left=33..241`, `SVG.left=33..241` (`208 px = 208 px`), `6 px` below heading.
+- **Reduced Motion & Animation Capture:** `prefers-reduced-motion: reduce` confirmed instant completed stroke (`strokeDashoffset: 0px`) on both `#closing-flourish-svg` and `#pipeline-connector-svg`. Recorded `get_bayan_studio_pen_line_animation.mp4` (`39,172 B`, H.264 `yuv420p` `bt709`) + 6-panel progression sheet `pen_line_progression_sheet.png` + side-by-side BEFORE/AFTER PNGs.
+- **Additional Bugs Caught & Fixed:** Fixed `SHA-256` label 2-line wrapping (`white-space: nowrap; flex-shrink: 0`), removed `loading="lazy"` from off-screen horizontal filmstrip thumbs (`imgErr: 3 → 0` on mobile), added explicit live Microsoft Store `Store v8.2.0.0` disclosure in `#install`, updated `/changelog/` to label V8.4.0 as `Release Candidate` and distinguish live Store `8.2.0.0` from candidate `8.4.0.0`, fixed stale `v8.3`/`v8.2`/`v8.1` copy in `/docs/`, `/about/`, `signature-motion.ts`, `subtitleSync.ts`, and `README.md`.
+
+### B. Real Upstream Provider Verification (Live `v8.3.0` Worker API, Real `arabic_msa_history.mp3` Fixture)
+- **Groq Primary (`ar-msa → bn`):** `200 OK` (`5.52 s`), `groq_speech_api / whisper-large-v3-turbo` → `groq_speech_api / qwen/qwen3.8-27b`, `2/2` complete Bangla segments (`"ইমাম ইবনে তাইমিয়া ৬৬১ হিজরি সালে হরান শহরে জন্মগ্রহণ করেছিলেন।"`).
+- **Cloudflare Workers AI ZDR Failover (`ar-msa → bn`):** `200 OK` (`10.88 s`, `zero_data_retention: true`), `cloudflare_workers_ai / @cf/openai/whisper-large-v3-turbo` → `cloudflare_workers_ai / @cf/meta/llama-3.3-70b-instruct-fp8-fast`, `2/2` complete Bangla segments (`"ইমাম ইবনে তাইমিয়ার জন্ম হয়েছিল হিজরি ৬৬১ সালে হারান শহরে"`).
+- **Groq ASR + Cloudflare ZDR (`ar-msa → en`):** `200 OK` (`12.38 s`), `groq_speech_api / whisper-large-v3-turbo` → `cloudflare_workers_ai / @cf/meta/llama-4-scout-17b-16e-instruct`, `2/2` complete English segments (`"Imam Ibn Taymiyyah was born in the city of Harran in 661 AH"`).
+- *(Note: Live Worker remains at `v8.3.0` until V8.4.0 promotion is approved; V8.4.0's new KV circuit-breaker & per-segment recovery code was verified via unit tests and local `wrangler dev`, and live quota-exhaustion failover against real V8.4.0 Worker will be smoke-tested immediately after Worker promotion.)*
+
+---
+
+## 5. V8.4 Worker Focused Local Verification & Windows / Store Readiness Pass (2026-12-21)
+
+### A. Mocked & Local V8.4 Worker Tests (No Production Deployment Touched)
+1. **Focused Router, Circuit-Breaker & Failover Suite (`v84_worker_reliability_test.mts`, Exit `0`, `5/5 PASSED` — Mocked Upstreams):**
+   - `01_circuit_breaker_lifecycle_and_byok_isolation`: Verified BYOK errors never open shared circuits, `5xx` requires `3` consecutive failures to open, `429` (`Retry-After: 90`) immediately opens & persists `cb:open:<provider>` in KV, and `recordProviderSuccess` resets cleanly.
+   - `02_translation_completeness_targeted_recovery_pass`: Simulated primary model dropping cue `#2` of `4`; verified `routeCompleteTextTranslation` re-requested ONLY missing `[2]` and reached `4/4` (`100%`) completeness.
+   - `03_honest_partial_translation_zero_silent_source_copy`: Simulated stubborn untranslated Arabic cue `#2` for Bangla target; verified `coverage.complete === false`, `missing_ids: [2]`, `translated[2] === ""` (zero silent Arabic source echo).
+   - `04_asr_groq_429_to_cloudflare_zdr_failover_and_open_circuit_skip`: Simulated Groq `429` → verified automatic failover to Cloudflare Workers AI ZDR with structured `FallbackEvent`, then verified Chunk 2 fast-skipped the open Groq circuit (`groqCalls: 1`, `cfCalls: 2`).
+   - `05_global_free_quota_exhaustion_zero_paid_fallback`: Simulated all free budgets exhausted (`CF 9200/9200`, `Groq 26000/26000`) → verified hard `QUOTA_EXHAUSTED` with `0` external calls and `0` unconsented Gemini calls.
+   - **Defensive Bug Caught & Fixed:** Guarded `buildTranslationSystemPrompt` in `worker/src/providers/types.ts` against omitted/undefined `glossaryTerms` (`glossaryTerms: GlossaryEntry[] = []`).
+2. **Local Compiled V8.4 Worker HTTP & D1 Quota Suite (`wrangler dev --local` + `v84_worker_http_quota_test.mjs`, Exit `0`):**
+   - Verified `GET /v1/version` (`api_version: "8.4.0"`, `translation_completeness_enforced: true`).
+   - Verified failed upstream WAV chunk (`503 PROVIDER_UNAVAILABLE`) refunded 100% reserved quota (`seconds_charged_after_fail: 0`, `in_flight_after_fail: 0`).
+   - Verified exhausted guest daily quota (`1800/1800 s` in local D1) returned **`429 DAILY_QUOTA_EXHAUSTED`** with `06:00 AM BST (Bangladesh, UTC+6)` reset label.
+   - *(Distinct from real live upstream tests: Groq primary `ar-msa → bn`, Cloudflare ZDR failover `ar-msa → bn`, and Groq+Cloudflare `ar-msa → en` were verified live against the currently deployed `v8.3.0` Worker in Section 4B above; V8.4.0 Worker live smoke testing waits until owner approves promotion.)*
+
+### B. Windows Installer Isolation Check & Release Integrity
+- **Host Isolation Check:** `WindowsSandbox.exe` is `NOT_AVAILABLE` on this machine, and an existing stable installation is present at `C:\Users\HP\AppData\Local\Programs\Bayan Studio\Bayan Studio.exe` (`v4.0.0.0`). To avoid overwriting or modifying the host install, `BayanStudio-Setup.exe` was NOT executed on the host; non-destructive PE/FileVersion inspection confirmed `MZ` PE header (`92,929,571 B`), `FileVersion: 8.4.0`, `ProductName: Bayan Studio`.
+- **Recalculated Candidate SHA-256 Integrity (4/4 Exact Match against `SHA256SUMS.txt` & `RELEASE_MANIFEST.json`):**
+  - `BayanStudio-Android.apk` (`8,846,088 B`): `a21907a7f4dc3589d0c68728e0fe8c7cdd45234f3ce17a884148aae30239de55` (`apksigner` PASS)
+  - `BayanStudio-Android.aab` (`8,614,165 B`): `029504439a2b1bf32af39b891fdc6def6be2d34fa718321cdd127c37b38b0253`
+  - `BayanStudio-Setup.exe` (`92,929,571 B`): `ea5ac0fca96141881349e2d5a7f307c025b87e9edbfd107339f46bcedc4e0075`
+  - `BayanStudio-v8.4.0.0-x64-Store.msix` (`126,913,595 B`): `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79`
+
+---
+
+## 6. Remaining Open Items Before/After Promotion (Honest Status)
+
+1. **Physical Android Feedback (Completed by Owner):** Physical Samsung Galaxy A24 APK testing has already been completed by the owner; any reported issue will be addressed tomorrow.
+2. **Interactive Windows Installer Test (`BayanStudio-Setup.exe`):** Pending manual test in Windows Sandbox, a clean Windows VM, or an alternate install directory on a test account (not executed on host to protect existing install).
+3. **Microsoft Store Partner Center Upload & Certification (`BayanStudio-v8.4.0.0-x64-Store.msix`):** Checklist verified (`PASS`), submission intentionally held pending explicit owner approval (`9MZNZZ27GZFW` stays live on `8.2.0.0` until Microsoft certifies `8.4.0.0`).
+4. **API Key Rotation (`SEC-10` — Deferred to Tomorrow):** Intentionally deferred per owner instruction; rotate exposed keys tomorrow via interactive `npx wrangler secret put`.
+5. **Electron Major Upgrade (`35.7.5 → 42+/45+`):** Deferred to a dedicated post-V8.4 desktop maintenance release (mitigated by `sandbox: true` & loopback containment in V8.4.0).
+6. **Live V8.4.0 Worker Post-Promotion Smoke Test:** Runs immediately after owner approves V8.4.0 production promotion.

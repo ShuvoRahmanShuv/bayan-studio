@@ -1,6 +1,7 @@
 import "./landing.css";
 import { trackProductEvent } from "./engine/accountClient";
 import { initPwaSupport } from "./pwa";
+import { MICROSOFT_STORE_META, PUBLISHED_DOWNLOAD_RELEASE } from "./version";
 import {
   initAgenticPipeline,
   initClickMomentum,
@@ -372,35 +373,195 @@ function initLanding(): void {
   const themeBtn = document.getElementById("landing-theme-toggle") as HTMLButtonElement | null;
   initThemeToggle(themeBtn);
 
-  // Mobile navigation drawer (<dialog>)
-  const drawer = document.getElementById("mobile-nav-drawer") as HTMLDialogElement | null;
+  // Mobile navigation drawer (supports <div hidden> and native <dialog>)
+  const drawer = document.getElementById("mobile-nav-drawer") as HTMLElement | null;
   const openDrawerBtn = document.getElementById("mobile-menu-open") as HTMLButtonElement | null;
   const closeDrawerBtn = document.getElementById("mobile-menu-close") as HTMLButtonElement | null;
 
+  const isDrawerOpen = (): boolean => {
+    if (!drawer) return false;
+    return drawer instanceof HTMLDialogElement ? drawer.open : !drawer.hidden;
+  };
+  const closeDrawer = (restoreFocus = false) => {
+    if (!drawer || !isDrawerOpen()) return;
+    if (drawer instanceof HTMLDialogElement) {
+      drawer.close();
+    } else {
+      drawer.hidden = true;
+      document.body.style.overflow = "";
+    }
+    openDrawerBtn?.setAttribute("aria-expanded", "false");
+    if (restoreFocus) openDrawerBtn?.focus();
+  };
   if (drawer && openDrawerBtn && closeDrawerBtn) {
     openDrawerBtn.addEventListener("click", () => {
-      drawer.showModal();
+      if (drawer instanceof HTMLDialogElement) {
+        drawer.showModal();
+      } else {
+        drawer.hidden = false;
+        document.body.style.overflow = "hidden";
+      }
       openDrawerBtn.setAttribute("aria-expanded", "true");
+      closeDrawerBtn.focus({ preventScroll: true });
     });
-    const closeDrawer = () => {
-      drawer.close();
-      openDrawerBtn.setAttribute("aria-expanded", "false");
-    };
-    closeDrawerBtn.addEventListener("click", closeDrawer);
+    closeDrawerBtn.addEventListener("click", () => closeDrawer(true));
     drawer.addEventListener("click", (ev) => {
-      if (ev.target === drawer) closeDrawer();
+      if (ev.target === drawer) closeDrawer(true);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && isDrawerOpen()) closeDrawer(true);
     });
     drawer.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", closeDrawer);
+      link.addEventListener("click", () => closeDrawer(false));
     });
   }
 
-  // PWA install hook
+  // Smooth programmatic scroll with sticky-header offset & post-scroll highlight (Modern Web Guidance)
+  let currentScrollToken = 0;
+  function scrollIntoViewAsync(element: HTMLElement, behavior: ScrollBehavior): Promise<void> {
+    const res = (element.scrollIntoView as (opts?: ScrollIntoViewOptions) => unknown)({
+      behavior,
+      block: "start",
+    });
+    if (res instanceof Promise) {
+      return res as Promise<void>;
+    }
+    if (behavior === "auto") return Promise.resolve();
+    return new Promise((resolve) => {
+      let tid: number | undefined;
+      const finish = () => {
+        if (tid !== undefined) window.clearTimeout(tid);
+        window.removeEventListener("scrollend", finish);
+        window.removeEventListener("scroll", onScroll);
+        resolve();
+      };
+      const onScroll = () => {
+        if (tid !== undefined) window.clearTimeout(tid);
+        tid = window.setTimeout(finish, 110);
+      };
+      window.addEventListener("scrollend", finish, { once: true });
+      window.addEventListener("scroll", onScroll, { passive: true });
+      tid = window.setTimeout(finish, 160);
+    });
+  }
+
+  const installFrame = document.getElementById("install-center-frame");
+  const installHeading = document.getElementById("install-heading");
+  const installLiveStatus = document.getElementById("install-live-status");
+
+  async function navigateToSection(sectionId: string): Promise<void> {
+    const target = document.getElementById(sectionId);
+    if (!target) return;
+    closeDrawer(false);
+    const token = ++currentScrollToken;
+    installFrame?.classList.remove("install-target-highlight");
+    try {
+      window.history.replaceState(null, "", `#${sectionId}`);
+    } catch {
+      /* ignore history restriction */
+    }
+
+    await scrollIntoViewAsync(target, reduceMotion ? "auto" : "smooth");
+    if (token !== currentScrollToken) return;
+
+    if (sectionId === "install") {
+      installFrame?.classList.add("install-target-highlight");
+      installHeading?.focus({ preventScroll: true });
+      if (installLiveStatus) {
+        installLiveStatus.textContent = "Jumped to Get Bayan Studio download section for Android, Windows, Microsoft Store, and Web Studio.";
+      }
+      window.setTimeout(() => {
+        if (token === currentScrollToken) {
+          installFrame?.classList.remove("install-target-highlight");
+        }
+      }, 1500);
+    } else {
+      const heading = target.querySelector<HTMLElement>("h2, h3");
+      if (heading) {
+        if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  document.querySelectorAll<HTMLAnchorElement>("[data-scroll-target]").forEach((anchor) => {
+    anchor.addEventListener("click", (ev) => {
+      const id = anchor.dataset.scrollTarget;
+      if (!id || !document.getElementById(id)) return;
+      ev.preventDefault();
+      void navigateToSection(id);
+    });
+  });
+
+  // Hydrate #install download center from single-source-of-truth version.ts (approved public artifacts only)
+  const rel = PUBLISHED_DOWNLOAD_RELEASE;
+  const setText = (id: string, val: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  const setHref = (id: string, href: string) => {
+    const el = document.getElementById(id) as HTMLAnchorElement | null;
+    if (el) el.href = href;
+  };
+  setText("install-android-version", `v${rel.version}`);
+  setText("install-android-size", rel.androidApk.sizeLabel);
+  setText("install-android-os", rel.androidApk.minOs);
+  setText("install-android-date", rel.releaseDate);
+  setText("install-android-sha", rel.androidApk.sha256);
+  setHref("install-android-apk-btn", rel.androidApk.downloadUrl);
+
+  setText("install-windows-version", `v${rel.version}`);
+  setText("install-windows-size", rel.windowsInstaller.sizeLabel);
+  setText("install-windows-os", rel.windowsInstaller.minOs);
+  setText("install-windows-date", rel.releaseDate);
+  setText("install-windows-sha", rel.windowsInstaller.sha256);
+  setHref("install-windows-exe-btn", rel.windowsInstaller.downloadUrl);
+
+  setHref("install-ms-store-btn", MICROSOFT_STORE_META.listingUrl);
+  setText("install-ms-store-version", `Store v${MICROSOFT_STORE_META.liveStoreVersion}`);
+  setHref("install-checksums-link", rel.checksumsUrl);
+  setHref("install-all-releases-link", rel.allReleasesUrl);
+
+  // Copy SHA-256 checksum helper
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-sha-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.dataset.copyShaTarget;
+      const shaText = targetId ? document.getElementById(targetId)?.textContent?.trim() : "";
+      if (!shaText) return;
+      try {
+        await navigator.clipboard.writeText(shaText);
+        const orig = btn.textContent || "Copy";
+        btn.textContent = "Copied";
+        window.setTimeout(() => {
+          btn.textContent = orig;
+        }, 1600);
+      } catch {
+        /* clipboard unavailable */
+      }
+    });
+  });
+
+  // Track anonymous platform download button clicks (zero PII)
+  document.querySelectorAll<HTMLAnchorElement>("[data-install-download]").forEach((a) => {
+    a.addEventListener("click", () => {
+      trackProductEvent("installer_download_clicked", {
+        platform: a.dataset.installDownload || "unknown",
+        version: rel.version,
+      });
+    });
+  });
+
+  // PWA install hook (both footer & #install Web Studio strip)
   const pwaBtn = document.getElementById("landing-pwa-install-btn") as HTMLButtonElement | null;
+  const installPwaBtn = document.getElementById("install-pwa-btn") as HTMLButtonElement | null;
   const pwa = initPwaSupport((available) => {
     if (pwaBtn) pwaBtn.hidden = !available;
+    if (installPwaBtn) installPwaBtn.hidden = !available;
   });
   pwaBtn?.addEventListener("click", () => {
+    void pwa.promptInstall();
+  });
+  installPwaBtn?.addEventListener("click", () => {
     void pwa.promptInstall();
   });
 

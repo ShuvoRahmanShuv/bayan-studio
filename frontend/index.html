@@ -114,9 +114,9 @@
             "alternateName": ["Bayan Studio AI", "Bayan Studio Video Caption Editor"],
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web, Windows 10/11, Android",
-            "softwareVersion": "8.3.0",
+            "softwareVersion": "8.4.0",
             "url": "https://bayan-studio.pages.dev/",
-            "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.3.0",
+            "downloadUrl": "https://bayan-studio.pages.dev/#install",
             "license": "https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/LICENSE",
             "screenshot": "https://bayan-studio.pages.dev/brand/og-image.png",
             "featureList": [
@@ -181,11 +181,17 @@
         </a>
 
         <nav class="site-nav" aria-label="Primary navigation">
-          <a href="#showreel" data-nav-stagger="1">Screening room</a>
-          <a href="/languages/" data-nav-stagger="2">Languages</a>
-          <a href="/pricing/" data-nav-stagger="3">Pricing</a>
-          <a href="/privacy/" data-nav-stagger="4">Privacy</a>
-          <a href="/guides/" data-nav-stagger="5">Guides</a>
+          <a href="#install" class="nav-primary-item nav-install-link" data-scroll-target="install" data-nav-stagger="1">
+            <svg class="ui-ico nav-ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+            </svg>
+            <span>Install</span>
+          </a>
+          <a href="/studio/" class="nav-primary-item" data-hyperspace-launch data-nav-stagger="2">Studio</a>
+          <a href="#pricing" class="nav-primary-item" data-scroll-target="pricing" data-nav-stagger="3">Plans</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a href="/languages/" data-nav-stagger="4">Languages</a>
+          <a href="/privacy/" data-nav-stagger="5">Privacy</a>
           <a href="/bn/" lang="bn" data-nav-stagger="6">বাংলা</a>
         </nav>
 
@@ -206,8 +212,12 @@
             </svg>
           </button>
 
+          <a href="#install" class="btn-secondary nav-mobile-install mobile-only" data-scroll-target="install">
+            Install
+          </a>
+
           <a href="/studio/" class="btn-primary nav-cta" data-hyperspace-launch data-momentum data-magnetic>
-            Open Studio
+            Studio
           </a>
 
           <button
@@ -238,18 +248,19 @@
           </button>
         </div>
         <nav class="mobile-drawer-links" aria-label="Mobile navigation">
-          <a href="#showreel">Screening room</a>
-          <a href="/video-caption-generator/">Caption generator</a>
-          <a href="/video-subtitle-translator/">Subtitle translator</a>
+          <a href="#install" data-scroll-target="install"><strong>Install (Android &amp; Windows)</strong></a>
+          <a href="/studio/"><strong>Open Studio</strong></a>
+          <a href="#pricing" data-scroll-target="pricing"><strong>Plans &amp; Daily Quotas</strong></a>
+          <a href="#showreel" data-scroll-target="showreel">Screening room</a>
           <a href="/languages/">Languages &amp; benchmarks</a>
           <a href="/bn/" lang="bn">বাংলা (Bangla Hub)</a>
-          <a href="/pricing/">Pricing and quotas</a>
           <a href="/privacy/">Privacy and routing</a>
           <a href="/guides/">Guides &amp; benchmarks</a>
           <a href="/docs/">Documentation &amp; FAQ</a>
         </nav>
         <div class="mobile-drawer-foot">
-          <a href="/studio/" class="btn-primary btn-block">Open Studio</a>
+          <a href="/studio/" class="btn-primary btn-block">Open Web Studio</a>
+          <a href="#install" class="btn-secondary btn-block" data-scroll-target="install">Install Android &amp; Windows</a>
         </div>
       </div>
     </div>
@@ -285,8 +296,11 @@
                   <path d="M5 12h14m-6-6 6 6-6 6"></path>
                 </svg>
               </a>
-              <a href="#showreel" class="btn-secondary btn-lg" data-momentum>
-                Watch real outputs
+              <a href="#install" class="btn-secondary btn-lg" data-scroll-target="install" data-momentum>
+                <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+                </svg>
+                Install Bayan Studio
               </a>
             </div>
 
@@ -653,7 +667,7 @@
             </button>
 
             <button type="button" class="filmstrip-btn" data-select-demo="demo3-tiktok-karaoke" data-demo-card="demo3-tiktok-karaoke">
-              <img src="/media/demo3-tiktok-karaoke-poster.jpg?v=511" alt="Active word karaoke thumbnail" width="160" height="90" loading="lazy" />
+              <img src="/media/demo3-tiktok-karaoke-poster.jpg?v=511" alt="Active word karaoke thumbnail" width="160" height="90" decoding="async" />
               <span class="filmstrip-info">
                 <strong>Active-word karaoke</strong>
                 <span class="mono-meta">9:16 · Word sync</span>
@@ -661,7 +675,7 @@
             </button>
 
             <button type="button" class="filmstrip-btn" data-select-demo="demo4-bengali-podcast" data-demo-card="demo4-bengali-podcast">
-              <img src="/media/demo4-bengali-podcast-poster.jpg?v=511" alt="Bengali podcast subtitle thumbnail" width="160" height="90" loading="lazy" />
+              <img src="/media/demo4-bengali-podcast-poster.jpg?v=511" alt="Bengali podcast subtitle thumbnail" width="160" height="90" decoding="async" />
               <span class="filmstrip-info">
                 <strong>Bengali podcast</strong>
                 <span class="mono-meta">16:9 · বাংলা → EN</span>
@@ -669,7 +683,7 @@
             </button>
 
             <button type="button" class="filmstrip-btn" data-select-demo="demo5-urdu-short" data-demo-card="demo5-urdu-short">
-              <img src="/media/demo5-urdu-short-poster.jpg?v=511" alt="Urdu vertical reel thumbnail" width="160" height="90" loading="lazy" />
+              <img src="/media/demo5-urdu-short-poster.jpg?v=511" alt="Urdu vertical reel thumbnail" width="160" height="90" decoding="async" />
               <span class="filmstrip-info">
                 <strong>Urdu vertical reel</strong>
                 <span class="mono-meta">9:16 · اردو → EN</span>
@@ -1099,11 +1113,11 @@
               </details>
               <details>
                 <summary>
-                  <span>Can I run Windows or Android apps with the same V8.3 Studio?</span>
+                  <span>Can I run Windows, Microsoft Store, or Android apps with the same Studio?</span>
                   <span class="faq-plus" aria-hidden="true"></span>
                 </summary>
                 <div class="faq-answer">
-                  <p>Yes. Bayan Studio ships synchronized Web PWA, Android APK/AAB, and Windows x64 installer builds sharing the same daily allowances, hardened security controls, bilingual RTL/Bangla rendering, caption background studio, and local export workflow.</p>
+                  <p>Yes. Bayan Studio ships synchronized Web PWA, Android APK/AAB, Windows x64 direct installer, and official Microsoft Store builds sharing the same daily allowances, hardened security controls, bilingual RTL/Bangla rendering, caption background studio, and local export workflow (Microsoft Store updates follow Partner Center certification).</p>
                 </div>
               </details>
               <details>
@@ -1121,32 +1135,206 @@
       </section>
 
       <!-- =================================================================
-           CHAPTER 8: CLOSING APERTURE CTA BAND + PEN-DRAWN CLOSING FLOURISH
+           CHAPTER 8: DEDICATED SOFTWARE DOWNLOAD CENTER (#install)
            ================================================================= -->
-      <section id="closing-cta" class="closing-cta-chapter" aria-labelledby="closing-cta-heading">
+      <section id="install" class="install-chapter" aria-labelledby="install-heading">
         <div class="container">
-          <div class="closing-cta-frame" data-reveal="aperture">
-            <span class="chapter-index">07 · Ready in seconds</span>
-            <h2 id="closing-cta-heading" class="closing-cta-heading">
-              Bring Arabic, Bangla, Urdu, and world video to every viewer
-            </h2>
-            <svg id="closing-flourish-svg" class="closing-flourish-svg" viewBox="0 0 320 22" fill="none" aria-hidden="true">
-              <path class="closing-flourish-path" pathLength="1" d="M6 14 C 82 4, 212 3, 314 13" />
-              <circle class="closing-flourish-halo" cx="6" cy="14" r="5" opacity="0" />
-              <circle class="closing-flourish-tip" cx="6" cy="14" r="2.4" opacity="0" />
-            </svg>
-            <p class="closing-cta-sub">
-              Open the web Studio immediately in Guest Mode with zero credit card, or download the native Windows and Android builds.
-            </p>
-            <div class="closing-cta-actions">
-              <a href="/studio/" class="btn-primary btn-lg" data-hyperspace-launch data-momentum data-magnetic>
-                Open Bayan Studio
-                <svg class="ui-ico btn-arrow" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M5 12h14m-6-6 6 6-6 6"></path>
+          <div id="install-center-frame" class="install-center-frame" data-reveal="aperture">
+            <div class="install-center-head">
+              <span class="chapter-index">07 · Official Downloads &amp; Installers</span>
+              <div class="install-heading-lockup">
+                <h2 id="install-heading" class="section-heading" tabindex="-1">Get Bayan Studio</h2>
+                <svg
+                  id="closing-flourish-svg"
+                  class="closing-flourish-svg install-flourish"
+                  viewBox="0 0 320 18"
+                  preserveAspectRatio="xMinYMid meet"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path class="closing-flourish-path" pathLength="1" d="M4 11 C 78 4, 212 3, 316 11" />
+                  <circle class="closing-flourish-halo" cx="4" cy="11" r="5" opacity="0" />
+                  <circle class="closing-flourish-tip" cx="4" cy="11" r="2.4" opacity="0" />
                 </svg>
+              </div>
+              <p class="install-lead">
+                Choose your platform and start creating. Use Bayan Studio on the web, Android or Windows.
+              </p>
+            </div>
+
+            <div id="install-live-status" class="sr-only" aria-live="polite"></div>
+
+            <!-- PRIMARY PLATFORM GRID: MOBILE (ANDROID) vs PC (WINDOWS) -->
+            <div class="install-platform-grid">
+              <!-- A. MOBILE — ANDROID -->
+              <article class="install-card install-card-android" aria-labelledby="install-android-title">
+                <div class="install-card-head">
+                  <div class="install-os-badge" aria-hidden="true">
+                    <svg class="os-svg os-svg-android" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M17.523 15.341a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5m-11.046 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5m11.405-6.02 1.997-3.46a.416.416 0 0 0-.152-.567.416.416 0 0 0-.568.152L17.122 8.98A11.83 11.83 0 0 0 12 7.825c-1.855 0-3.6.41-5.122 1.155L4.84 5.446a.416.416 0 0 0-.568-.152.416.416 0 0 0-.152.567l1.997 3.46C2.688 11.186.343 14.658 0 18.761h24c-.344-4.103-2.688-7.575-6.118-9.44Z"/>
+                    </svg>
+                  </div>
+                  <div class="install-card-titles">
+                    <span class="mono-meta">Mobile · Android</span>
+                    <h3 id="install-android-title">Bayan Studio for Android</h3>
+                  </div>
+                  <span id="install-android-version" class="status-tag status-ok">v8.3.0</span>
+                </div>
+
+                <p class="install-card-desc">
+                  Native AndroidX Media3 hardware MP4 burn-in and streaming audio extraction built for 3–4 GB RAM phones. Direct signed APK install (upgrades preserve local projects).
+                </p>
+
+                <dl class="install-spec-grid">
+                  <div>
+                    <dt>File size</dt>
+                    <dd id="install-android-size" class="num">8.4 MB</dd>
+                  </div>
+                  <div>
+                    <dt>Requires</dt>
+                    <dd id="install-android-os">Android 6.0+ (API 23)</dd>
+                  </div>
+                  <div>
+                    <dt>Released</dt>
+                    <dd id="install-android-date" class="num">2026-12-21</dd>
+                  </div>
+                </dl>
+
+                <div class="install-primary-action">
+                  <a
+                    id="install-android-apk-btn"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/BayanStudio-Android.apk"
+                    download="BayanStudio-Android.apk"
+                    class="btn-primary btn-lg btn-block"
+                    data-install-download="android-apk"
+                  >
+                    <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+                    </svg>
+                    <span>Download APK</span>
+                  </a>
+                </div>
+
+                <ol class="install-steps">
+                  <li>Tap <strong>Download APK</strong> to save <code>BayanStudio-Android.apk</code> directly.</li>
+                  <li>Open the downloaded APK and allow installs from your browser when Android prompts.</li>
+                  <li>Launch Bayan Studio — original videos and burned-in MP4 exports stay on your phone.</li>
+                </ol>
+
+                <div class="install-checksum-row">
+                  <span class="mono-meta">SHA-256</span>
+                  <code id="install-android-sha" class="checksum-code" title="Full SHA-256 checksum">9db2a743c5ed5ca84471b6ddc2380c67d740f93ef3148e0a119ff5cc568b5e4e</code>
+                  <button type="button" class="checksum-copy-btn" data-copy-sha-target="install-android-sha">Copy</button>
+                </div>
+              </article>
+
+              <!-- B. PC — WINDOWS (OPTION 1 DIRECT + OPTION 2 MICROSOFT STORE) -->
+              <article class="install-card install-card-windows" aria-labelledby="install-windows-title">
+                <div class="install-card-head">
+                  <div class="install-os-badge" aria-hidden="true">
+                    <svg class="os-svg os-svg-windows" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 5.55 10.35 4.5v7.1H3V5.55Zm8.4-1.2L21 3v8.6h-9.6V4.35ZM3 12.65h7.35v7.05L3 18.65v-6Zm8.4 0H21V21l-9.6-1.35v-7Z"/>
+                    </svg>
+                  </div>
+                  <div class="install-card-titles">
+                    <span class="mono-meta">PC · Windows 10 / 11 (64-bit)</span>
+                    <h3 id="install-windows-title">Bayan Studio for Windows</h3>
+                  </div>
+                  <span id="install-windows-version" class="status-tag status-ok">v8.3.0</span>
+                </div>
+
+                <p class="install-card-desc">
+                  Full desktop captioning workstation with WebCodecs H.264 hardware export, optional offline local Whisper + NLLB models, and zero video upload.
+                </p>
+
+                <!-- Option 1: Direct Installer (.exe) -->
+                <div class="install-suboption">
+                  <div class="install-suboption-head">
+                    <strong>Option 1 — Direct Installer</strong>
+                    <span class="mono-meta"><span id="install-windows-size">88.6 MB</span> · <span id="install-windows-os">Windows 10 / 11 x64</span> · <span id="install-windows-date">2026-12-21</span></span>
+                  </div>
+                  <a
+                    id="install-windows-exe-btn"
+                    href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/BayanStudio-Setup.exe"
+                    download="BayanStudio-Setup.exe"
+                    class="btn-primary btn-lg btn-block"
+                    data-install-download="windows-exe"
+                  >
+                    <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+                    </svg>
+                    <span>Download Installer (.exe)</span>
+                  </a>
+                  <div class="install-checksum-row">
+                    <span class="mono-meta">SHA-256</span>
+                    <code id="install-windows-sha" class="checksum-code" title="Full SHA-256 checksum">b8d4cf95a484ac2684a94f538f8759f9dbd830d525a4d637b8c44bb3c13cff64</code>
+                    <button type="button" class="checksum-copy-btn" data-copy-sha-target="install-windows-sha">Copy</button>
+                  </div>
+                </div>
+
+                <!-- Option 2: Official Microsoft Store -->
+                <div class="install-suboption install-suboption-store">
+                  <div class="install-suboption-head">
+                    <strong>Option 2 — Official Microsoft Store</strong>
+                    <span class="status-tag status-ok">Verified Store Listing</span>
+                  </div>
+                  <a
+                    id="install-ms-store-btn"
+                    href="https://apps.microsoft.com/detail/9MZNZZ27GZFW"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="ms-store-badge-btn"
+                    data-install-download="microsoft-store"
+                    aria-label="Get Bayan Studio from Microsoft Store (Official listing 9MZNZZ27GZFW)"
+                  >
+                    <svg class="ms-store-logo" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="2" y="2" width="9" height="9" fill="#F25022" />
+                      <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
+                      <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
+                      <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
+                    </svg>
+                    <span class="ms-store-text">
+                      <span class="ms-store-eyebrow">Official Windows App · Free</span>
+                      <span class="ms-store-title">Get it from Microsoft Store</span>
+                    </span>
+                    <svg class="ui-ico ms-store-ext" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M7 17 17 7M9 7h8v8"></path>
+                    </svg>
+                  </a>
+                  <p class="install-store-meta">
+                    <span id="install-ms-store-version">Store v8.2.0.0</span> · Microsoft-signed MSIX · Automatic Store updates · ID <code>9MZNZZ27GZFW</code>
+                  </p>
+                </div>
+              </article>
+            </div>
+
+            <!-- C. WEB STUDIO COMPANION BAR + ALL RELEASES / CHECKSUMS -->
+            <div class="install-web-strip">
+              <div class="install-web-copy">
+                <span class="mono-meta">Zero installation · Chrome, Edge &amp; Safari</span>
+                <h3>Use Bayan Studio Online</h3>
+                <p>Open the full Studio directly in your browser with Guest Mode (30 min/day free) or install as a PWA.</p>
+              </div>
+              <div class="install-web-actions">
+                <a href="/studio/" class="btn-primary btn-lg" data-hyperspace-launch data-momentum>
+                  Open Web Studio
+                  <svg class="ui-ico btn-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12h14m-6-6 6 6-6 6"></path>
+                  </svg>
+                </a>
+                <button type="button" id="install-pwa-btn" class="btn-secondary btn-lg" hidden>
+                  Install Web App (PWA)
+                </button>
+              </div>
+            </div>
+
+            <div class="install-footer-links">
+              <a id="install-checksums-link" href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">
+                Verify SHA256SUMS.txt
               </a>
-              <a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-lg" data-momentum>
-                Download Windows &amp; Android
+              <span aria-hidden="true">·</span>
+              <a id="install-all-releases-link" href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">
+                View all releases on GitHub
               </a>
             </div>
           </div>
@@ -1159,9 +1347,9 @@
       <div class="footer-top-rule" aria-hidden="true"></div>
       <div class="container footer-grid">
         <div class="footer-brand">
-          <span class="brand-wordmark">Bayan Studio v8.3</span>
+          <span class="brand-wordmark">Bayan Studio v8.4</span>
           <p class="footer-note">
-            Multilingual video captioning and translation studio. Local video rendering, transparent multi-AI routing, built for Web, Android, and Windows.
+            Multilingual video captioning and translation studio. Local video rendering, transparent multi-AI routing, built for Web, Android, Windows, and Microsoft Store.
           </p>
           <button type="button" id="landing-pwa-install-btn" class="stage-bar-btn" hidden>
             Install Web App (PWA)
@@ -1172,6 +1360,7 @@
           <h4>Tools &amp; Workflows</h4>
           <ul>
             <li><a href="/studio/">Open Web Studio</a></li>
+            <li><a href="#install" data-scroll-target="install">Install Android &amp; Windows</a></li>
             <li><a href="/video-caption-generator/">AI Video Caption Generator</a></li>
             <li><a href="/video-subtitle-translator/">Video Subtitle Translator</a></li>
             <li><a href="/video-to-text/">Video to Text Converter</a></li>
@@ -1202,9 +1391,10 @@
             <li><a href="/pricing/">Pricing &amp; Quotas</a></li>
             <li><a href="/privacy/">Privacy &amp; AI Retention</a></li>
             <li><a href="/docs/">Documentation &amp; FAQ</a></li>
-            <li><a href="/changelog/">Changelog (V4–V8.3)</a></li>
+            <li><a href="/changelog/">Changelog (V4–V8.4)</a></li>
             <li><a href="/contact/">Contact &amp; Waitlist</a></li>
-            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk)</a></li>
+            <li><a href="https://apps.microsoft.com/detail/9MZNZZ27GZFW" target="_blank" rel="noopener noreferrer">Microsoft Store (Windows)</a></li>
+            <li><a href="https://github.com/ShuvoRahmanShuv/bayan-studio/releases" target="_blank" rel="noopener noreferrer">GitHub Releases (APK &amp; EXE)</a></li>
           </ul>
         </div>
       </div>

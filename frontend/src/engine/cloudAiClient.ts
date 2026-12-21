@@ -619,20 +619,43 @@ export interface CloudTranscriptCue {
   words: WordTiming[];
 }
 
+export interface CloudFallbackEvent {
+  stage: string;
+  from_provider: string;
+  to_provider: string;
+  reason: string;
+}
+
 export interface CloudJobResult {
   provider: string;
   translationProvider: string | null;
   asrModel: string;
   translationModel: string | null;
   fallbackUsed: boolean;
+  fallbackEvents: CloudFallbackEvent[];
+  diagnosticId: string | null;
   userStatus: CloudUserStatus;
   routeReason: string;
   translationRouteReason?: string;
+  partialTranslation: boolean;
+  missingTranslationCount: number;
+  translationError?: string | null;
   detectedLanguage: string;
   durationSec: number;
   chunkCount: number;
   cues: CloudTranscriptCue[];
   quota?: CloudHealthInfo["quota"];
+}
+
+export interface CloudChunkCheckpoint {
+  chunkIndex: number;
+  cues: CloudTranscriptCue[];
+  detectedLanguage?: string;
+  provider?: string;
+  translationProvider?: string | null;
+  asrModel?: string;
+  translationModel?: string | null;
+  partialTranslation?: boolean;
 }
 
 /**
@@ -964,6 +987,38 @@ function parseWorkerError(status: number, bodyText: string): Error {
   }
 }
 
+function safeParseJson<T>(raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForOnlineOrBackoff(attempt: number, retryAfterSec?: number, isCancelled?: () => boolean): Promise<void> {
+  const baseMs = retryAfterSec ? Math.min(12_000, Math.max(1000, retryAfterSec * 1000)) : Math.min(8000, 1200 * Math.pow(2, attempt));
+  const jitter = Math.floor(Math.random() * 450);
+  const targetMs = baseMs + jitter;
+
+  // If mobile dropped offline, wait briefly for browser online event before counting retry
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        window.removeEventListener("online", done);
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(done, 12_000);
+      window.addEventListener("online", done, { once: true });
+    });
+  }
+  const step = 250;
+  for (let waited = 0; waited < targetMs; waited += step) {
+    if (isCancelled?.()) throw new Error("Job cancelled by user");
+    await new Promise((r) => setTimeout(r, Math.min(step, targetMs - waited)));
+  }
+}
+
 export async function runCloudAiPipeline(opts: {
   jobId: string;
   file?: Blob | null;
@@ -976,6 +1031,8 @@ export async function runCloudAiPipeline(opts: {
   glossary: GlossaryEntry[];
   routingPrefs?: CloudAiRoutingPrefs;
   providersCatalog?: CloudProvidersCatalog | null;
+  savedCheckpoints?: CloudChunkCheckpoint[];
+  onChunkCompleted?: (ckpt: CloudChunkCheckpoint) => Promise<void> | void;
   onProgress: (status: string, pct: number, stageMsg: string) => void;
   isCancelled: () => boolean;
 }): Promise<CloudJobResult> {
@@ -1047,12 +1104,23 @@ export async function runCloudAiPipeline(opts: {
   };
 
   const allCues: CloudTranscriptCue[] = [];
+  const checkpointMap = new Map<number, CloudChunkCheckpoint>();
+  for (const ck of opts.savedCheckpoints || []) {
+    if (typeof ck.chunkIndex === "number" && Array.isArray(ck.cues) && !ck.partialTranslation) {
+      checkpointMap.set(ck.chunkIndex, ck);
+    }
+  }
   let detectedLanguage = opts.sourceLanguage === "auto" ? "ar" : opts.sourceLanguage;
   let providerName = planned.asrProviderId;
   let translationProvider: string | null = needsTranslation ? planned.mtProviderId : "passthrough";
   let asrModel = prefs.asrModel !== "auto" ? prefs.asrModel : "@cf/openai/whisper-large-v3-turbo";
   let translationModel: string | null = null;
   let fallbackUsed = false;
+  const fallbackEvents: CloudFallbackEvent[] = [];
+  let diagnosticId: string | null = null;
+  let partialTranslation = false;
+  let missingTranslationCount = 0;
+  let translationError: string | null = null;
   let userStatus: CloudUserStatus = "cloud_ai_ready";
   let routeReason = "";
   let translationRouteReason = "";
@@ -1073,12 +1141,24 @@ export async function runCloudAiPipeline(opts: {
       for (let i = 0; i < extracted.chunks.length; i++) {
         if (opts.isCancelled()) throw new Error("Job cancelled by user");
         const ch = extracted.chunks[i];
+        const saved = checkpointMap.get(ch.index);
+        if (saved) {
+          if (i === 0 && saved.detectedLanguage) detectedLanguage = saved.detectedLanguage;
+          if (saved.provider) providerName = saved.provider;
+          if (saved.translationProvider !== undefined) translationProvider = saved.translationProvider;
+          if (saved.asrModel) asrModel = saved.asrModel;
+          if (saved.translationModel !== undefined) translationModel = saved.translationModel;
+          allCues.push(...saved.cues);
+          const donePct = 14 + Math.round(((i + 1) / extracted.chunks.length) * 78);
+          opts.onProgress("transcribing", donePct, `Resumed completed chunk ${i + 1}/${extracted.chunks.length} from checkpoint…`);
+          continue;
+        }
         const basePct = 14 + Math.round((i / extracted.chunks.length) * 78);
-        opts.onProgress("transcribing", basePct, buildChunkStageText(i, extracted.chunks.length));
+        opts.onProgress("uploading", basePct, `Uploading chunk ${i + 1}/${extracted.chunks.length} · ${buildChunkStageText(i, extracted.chunks.length)}`);
 
         let resp: { statusCode: number; bodyText: string } | null = null;
         let lastErr: Error | null = null;
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 3; attempt++) {
           if (opts.isCancelled()) throw new Error("Job cancelled by user");
           try {
             const r = await nativeUploadAudioChunk({
@@ -1101,45 +1181,70 @@ export async function runCloudAiPipeline(opts: {
               break;
             }
             const err = parseWorkerError(r.statusCode, r.bodyText);
-            if (r.statusCode >= 500 && attempt === 0) {
+            if ((r.statusCode >= 500 || r.statusCode === 408) && attempt < 2) {
               lastErr = err;
-              await new Promise((res) => setTimeout(res, 1500));
+              await waitForOnlineOrBackoff(attempt, undefined, opts.isCancelled);
               continue;
             }
             throw err;
           } catch (e) {
             lastErr = e instanceof Error ? e : new Error(String(e));
-            if (lastErr instanceof CloudQuotaError || attempt === 1) throw lastErr;
-            await new Promise((res) => setTimeout(res, 1500));
+            if (lastErr instanceof CloudQuotaError || attempt === 2) throw lastErr;
+            await waitForOnlineOrBackoff(attempt, undefined, opts.isCancelled);
           }
         }
         if (!resp) throw lastErr || new Error("Cloud upload failed");
 
-        const data = JSON.parse(resp.bodyText) as {
+        const data = safeParseJson<{
+          status?: "completed" | "partial_translation";
+          diagnostic_id?: string;
           provider?: string;
           translation_provider?: string | null;
           asr_model?: string;
           translation_model?: string | null;
           fallback_used?: boolean;
+          fallback_events?: CloudFallbackEvent[];
           user_status?: CloudUserStatus;
           route_reason?: string;
           translation_route_reason?: string;
+          translation_coverage?: { total: number; translated: number; missing_ids: number[]; complete: boolean };
+          translation_error?: string | null;
           detected_language?: string;
           segments?: CloudTranscriptCue[];
           quota?: CloudHealthInfo["quota"];
-        };
+        }>(resp.bodyText);
+        if (!data) throw new Error("Cloud AI returned an unexpected non-JSON response. Please retry.");
         if (i === 0 && data.detected_language) detectedLanguage = data.detected_language;
+        if (data.diagnostic_id) diagnosticId = data.diagnostic_id;
         if (data.provider) providerName = data.provider;
         if (data.translation_provider !== undefined) translationProvider = data.translation_provider;
         if (data.asr_model) asrModel = data.asr_model;
         if (data.translation_model !== undefined) translationModel = data.translation_model;
         if (data.fallback_used) fallbackUsed = true;
+        if (Array.isArray(data.fallback_events)) fallbackEvents.push(...data.fallback_events);
         if (data.user_status) userStatus = data.user_status;
         if (data.route_reason) routeReason = data.route_reason;
         if (data.translation_route_reason) translationRouteReason = data.translation_route_reason;
         if (data.quota) lastQuota = data.quota;
-        if (Array.isArray(data.segments)) {
-          allCues.push(...data.segments);
+        const isPartial = data.status === "partial_translation" || data.translation_coverage?.complete === false;
+        if (isPartial) {
+          partialTranslation = true;
+          missingTranslationCount += data.translation_coverage?.missing_ids?.length || 0;
+          if (data.translation_error) translationError = data.translation_error;
+        }
+        const segs = Array.isArray(data.segments) ? data.segments : [];
+        allCues.push(...segs);
+        if (!isPartial && opts.onChunkCompleted) {
+          await opts.onChunkCompleted({
+            chunkIndex: ch.index,
+            cues: segs,
+            detectedLanguage: data.detected_language,
+            provider: data.provider,
+            translationProvider: data.translation_provider,
+            asrModel: data.asr_model,
+            translationModel: data.translation_model,
+            partialTranslation: false,
+          });
         }
         const donePct = 14 + Math.round(((i + 1) / extracted.chunks.length) * 78);
         const actualAsrLabel = formatModelDisplayName(providerName, asrModel);
@@ -1148,11 +1253,11 @@ export async function runCloudAiPipeline(opts: {
             ? formatModelDisplayName(translationProvider, translationModel)
             : null;
         opts.onProgress(
-          "translating",
+          "validating_translation",
           donePct,
           actualMtLabel
-            ? `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel} · Translated with ${actualMtLabel}`
-            : `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel}`,
+            ? `${fallbackUsed ? "Failover · " : ""}Chunk ${i + 1}/${extracted.chunks.length}: ${actualAsrLabel} → ${actualMtLabel}`
+            : `${fallbackUsed ? "Failover · " : ""}Chunk ${i + 1}/${extracted.chunks.length}: ${actualAsrLabel}`,
         );
       }
     } finally {
@@ -1176,24 +1281,43 @@ export async function runCloudAiPipeline(opts: {
     for (let i = 0; i < extracted.chunks.length; i++) {
       if (opts.isCancelled()) throw new Error("Job cancelled by user");
       const ch = extracted.chunks[i];
+      const saved = checkpointMap.get(ch.index);
+      if (saved) {
+        ch.blob = new Blob([]);
+        if (i === 0 && saved.detectedLanguage) detectedLanguage = saved.detectedLanguage;
+        if (saved.provider) providerName = saved.provider;
+        if (saved.translationProvider !== undefined) translationProvider = saved.translationProvider;
+        if (saved.asrModel) asrModel = saved.asrModel;
+        if (saved.translationModel !== undefined) translationModel = saved.translationModel;
+        allCues.push(...saved.cues);
+        const donePct = 16 + Math.round(((i + 1) / extracted.chunks.length) * 76);
+        opts.onProgress("transcribing", donePct, `Resumed completed chunk ${i + 1}/${extracted.chunks.length} from checkpoint…`);
+        continue;
+      }
       const basePct = 16 + Math.round((i / extracted.chunks.length) * 76);
-      opts.onProgress("transcribing", basePct, buildChunkStageText(i, extracted.chunks.length));
+      opts.onProgress("uploading", basePct, `Uploading chunk ${i + 1}/${extracted.chunks.length} · ${buildChunkStageText(i, extracted.chunks.length)}`);
 
-      let data: {
+      type CloudChunkResponseJson = {
+        status?: "completed" | "partial_translation";
+        diagnostic_id?: string;
         provider?: string;
         translation_provider?: string | null;
         asr_model?: string;
         translation_model?: string | null;
         fallback_used?: boolean;
+        fallback_events?: CloudFallbackEvent[];
         user_status?: CloudUserStatus;
         route_reason?: string;
         translation_route_reason?: string;
+        translation_coverage?: { total: number; translated: number; missing_ids: number[]; complete: boolean };
+        translation_error?: string | null;
         detected_language?: string;
         segments?: CloudTranscriptCue[];
         quota?: CloudHealthInfo["quota"];
-      } | null = null;
+      };
+      let data: CloudChunkResponseJson | null = null;
 
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         if (opts.isCancelled()) throw new Error("Job cancelled by user");
         const form = new FormData();
         form.append("audio", ch.blob, ch.filename);
@@ -1225,6 +1349,9 @@ export async function runCloudAiPipeline(opts: {
 
         const ctrl = new AbortController();
         const timer = window.setTimeout(() => ctrl.abort(), 75_000);
+        const cancelWatcher = window.setInterval(() => {
+          if (opts.isCancelled()) ctrl.abort();
+        }, 250);
         try {
           const resp = await fetch(endpointUrl, {
             method: "POST",
@@ -1240,36 +1367,63 @@ export async function runCloudAiPipeline(opts: {
           });
           const bodyText = await resp.text();
           if (resp.ok) {
-            data = JSON.parse(bodyText);
+            const parsed = safeParseJson<CloudChunkResponseJson>(bodyText);
+            if (!parsed) throw new Error("Cloud AI returned malformed response. Please retry.");
+            data = parsed;
             break;
           }
           const err = parseWorkerError(resp.status, bodyText);
-          if (resp.status >= 500 && attempt === 0) {
-            await new Promise((res) => setTimeout(res, 1500));
+          const retryAfterHdr = Number(resp.headers.get("Retry-After") || "0") || undefined;
+          if ((resp.status >= 500 || resp.status === 408) && attempt < 2) {
+            await waitForOnlineOrBackoff(attempt, retryAfterHdr, opts.isCancelled);
             continue;
           }
           throw err;
         } catch (e) {
-          if (e instanceof CloudQuotaError || attempt === 1) throw e;
-          await new Promise((res) => setTimeout(res, 1500));
+          if (opts.isCancelled()) throw new Error("Job cancelled by user");
+          if (e instanceof CloudQuotaError || attempt === 2) throw e;
+          await waitForOnlineOrBackoff(attempt, undefined, opts.isCancelled);
         } finally {
           window.clearTimeout(timer);
+          window.clearInterval(cancelWatcher);
         }
       }
 
+      // Immediately release chunk WAV memory after upload finishes to keep RAM flat on 4 GB mobile devices
+      ch.blob = new Blob([]);
+
       if (data) {
         if (i === 0 && data.detected_language) detectedLanguage = data.detected_language;
+        if (data.diagnostic_id) diagnosticId = data.diagnostic_id;
         if (data.provider) providerName = data.provider;
         if (data.translation_provider !== undefined) translationProvider = data.translation_provider;
         if (data.asr_model) asrModel = data.asr_model;
         if (data.translation_model !== undefined) translationModel = data.translation_model;
         if (data.fallback_used) fallbackUsed = true;
+        if (Array.isArray(data.fallback_events)) fallbackEvents.push(...data.fallback_events);
         if (data.user_status) userStatus = data.user_status;
         if (data.route_reason) routeReason = data.route_reason;
         if (data.translation_route_reason) translationRouteReason = data.translation_route_reason;
         if (data.quota) lastQuota = data.quota;
-        if (Array.isArray(data.segments)) {
-          allCues.push(...data.segments);
+        const isPartial = data.status === "partial_translation" || data.translation_coverage?.complete === false;
+        if (isPartial) {
+          partialTranslation = true;
+          missingTranslationCount += data.translation_coverage?.missing_ids?.length || 0;
+          if (data.translation_error) translationError = data.translation_error;
+        }
+        const segs = Array.isArray(data.segments) ? data.segments : [];
+        allCues.push(...segs);
+        if (!isPartial && opts.onChunkCompleted) {
+          await opts.onChunkCompleted({
+            chunkIndex: ch.index,
+            cues: segs,
+            detectedLanguage: data.detected_language,
+            provider: data.provider,
+            translationProvider: data.translation_provider,
+            asrModel: data.asr_model,
+            translationModel: data.translation_model,
+            partialTranslation: false,
+          });
         }
         const donePct = 16 + Math.round(((i + 1) / extracted.chunks.length) * 76);
         const actualAsrLabel = formatModelDisplayName(providerName, asrModel);
@@ -1278,11 +1432,11 @@ export async function runCloudAiPipeline(opts: {
             ? formatModelDisplayName(translationProvider, translationModel)
             : null;
         opts.onProgress(
-          "translating",
+          "validating_translation",
           donePct,
           actualMtLabel
-            ? `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel} · Translated with ${actualMtLabel}`
-            : `${fallbackUsed ? "Failover · " : ""}Transcribed with ${actualAsrLabel}`,
+            ? `${fallbackUsed ? "Failover · " : ""}Chunk ${i + 1}/${extracted.chunks.length}: ${actualAsrLabel} → ${actualMtLabel}`
+            : `${fallbackUsed ? "Failover · " : ""}Chunk ${i + 1}/${extracted.chunks.length}: ${actualAsrLabel}`,
         );
       }
     }
@@ -1294,11 +1448,13 @@ export async function runCloudAiPipeline(opts: {
       ? formatModelDisplayName(translationProvider, translationModel)
       : null;
   opts.onProgress(
-    "translating",
+    "validating_translation",
     95,
-    finalMtLabel
-      ? `Finalizing captions (${finalAsrLabel} → ${finalMtLabel})…`
-      : `Finalizing captions (${finalAsrLabel})…`,
+    partialTranslation
+      ? `Saved transcript with ${missingTranslationCount} missing translation(s) ready for targeted retry…`
+      : finalMtLabel
+        ? `Finalizing verified captions (${finalAsrLabel} → ${finalMtLabel})…`
+        : `Finalizing verified captions (${finalAsrLabel})…`,
   );
   allCues.sort((a, b) => a.start_sec - b.start_sec);
 
@@ -1308,9 +1464,14 @@ export async function runCloudAiPipeline(opts: {
     asrModel,
     translationModel,
     fallbackUsed,
+    fallbackEvents,
+    diagnosticId,
     userStatus,
     routeReason,
     translationRouteReason,
+    partialTranslation,
+    missingTranslationCount,
+    translationError,
     detectedLanguage,
     durationSec: totalDurationSec,
     chunkCount,
@@ -1320,8 +1481,8 @@ export async function runCloudAiPipeline(opts: {
 }
 
 /**
- * Re-translate selected caption segments via `/v1/translate-segments` without re-uploading audio
- * and without altering any other segments or word-level timestamps.
+ * Re-translate selected caption segments via `/v1/translate-segments` in safe batches (<= 24 cues)
+ * without re-uploading audio, without truncating past 120 cues, and NEVER silently falling back to source text.
  */
 export async function retranslateSegmentsCloud(opts: {
   sourceLanguage: string;
@@ -1334,6 +1495,11 @@ export async function retranslateSegmentsCloud(opts: {
   translationModel: string;
   routeReason: string;
   translations: Map<number, string>;
+  missingIds: number[];
+  complete: boolean;
+  fallbackUsed: boolean;
+  fallbackEvents: CloudFallbackEvent[];
+  diagnosticId: string | null;
 }> {
   const prefs = opts.routingPrefs ?? getCloudAiRoutingPrefs();
   const byokHeaders = buildByokRequestHeaders();
@@ -1371,41 +1537,79 @@ export async function retranslateSegmentsCloud(opts: {
   if (geminiConsentActive) headers["X-Bayan-Gemini-Consent"] = "true";
   if (openRouterConsentActive) headers["X-Bayan-OpenRouter-Consent"] = "true";
 
-  const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/translate-segments`, {
-    method: "POST",
-    headers,
-    credentials: "include",
-    body: JSON.stringify({
-      source_language: opts.sourceLanguage || "ar",
-      target_language: opts.targetLanguage || "en",
-      segments: opts.segments,
-      glossary: compactGlossary,
-      preferred_provider: prefs.mtProvider,
-      translation_model: prefs.mtModel !== "auto" ? prefs.mtModel : undefined,
-      allow_fallback: prefs.allowFallback,
-      allow_gemini_free_tier_consent: geminiConsentActive,
-      allow_openrouter_free_consent: openRouterConsentActive,
-    }),
-  });
-  const text = await resp.text();
-  if (!resp.ok) throw parseWorkerError(resp.status, text);
-
-  const data = JSON.parse(text) as {
-    provider?: string;
-    translation_model?: string;
-    route_reason?: string;
-    translations?: Array<{ id: number; translated_text: string }>;
-  };
   const map = new Map<number, string>();
-  for (const item of data.translations || []) {
-    if (typeof item.id === "number" && typeof item.translated_text === "string") {
-      map.set(item.id, item.translated_text);
+  const missingIds: number[] = [];
+  const fallbackEvents: CloudFallbackEvent[] = [];
+  let provider = "cloudflare_workers_ai";
+  let translationModel = "";
+  let routeReason = "";
+  let fallbackUsed = false;
+  let diagnosticId: string | null = null;
+
+  // Batch <= 24 cues per request so long videos NEVER silently lose segments past 120!
+  const BATCH = 24;
+  for (let i = 0; i < opts.segments.length; i += BATCH) {
+    const batch = opts.segments.slice(i, i + BATCH);
+    const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/translate-segments`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: JSON.stringify({
+        source_language: opts.sourceLanguage || "ar",
+        target_language: opts.targetLanguage || "en",
+        segments: batch,
+        glossary: compactGlossary,
+        preferred_provider: prefs.mtProvider,
+        translation_model: prefs.mtModel !== "auto" ? prefs.mtModel : undefined,
+        allow_fallback: prefs.allowFallback,
+        allow_gemini_free_tier_consent: geminiConsentActive,
+        allow_openrouter_free_consent: openRouterConsentActive,
+      }),
+    });
+    const text = await resp.text();
+    if (!resp.ok) throw parseWorkerError(resp.status, text);
+
+    const data = safeParseJson<{
+      diagnostic_id?: string;
+      provider?: string;
+      translation_model?: string;
+      route_reason?: string;
+      fallback_used?: boolean;
+      fallback_events?: CloudFallbackEvent[];
+      missing_ids?: number[];
+      translations?: Array<{ id: number; translated_text: string; missing?: boolean }>;
+    }>(text);
+    if (!data) throw new Error("Translation server returned invalid JSON.");
+    if (data.provider) provider = data.provider;
+    if (data.translation_model) translationModel = data.translation_model;
+    if (data.route_reason) routeReason = data.route_reason;
+    if (data.fallback_used) fallbackUsed = true;
+    if (data.diagnostic_id) diagnosticId = data.diagnostic_id;
+    if (Array.isArray(data.fallback_events)) fallbackEvents.push(...data.fallback_events);
+
+    for (const item of data.translations || []) {
+      if (typeof item.id === "number" && typeof item.translated_text === "string" && item.translated_text.trim() && !item.missing) {
+        map.set(item.id, item.translated_text.trim());
+      } else if (typeof item.id === "number") {
+        missingIds.push(item.id);
+      }
+    }
+    for (const srcItem of batch) {
+      if (!map.has(srcItem.id) && !missingIds.includes(srcItem.id)) {
+        missingIds.push(srcItem.id);
+      }
     }
   }
+
   return {
-    provider: data.provider || "cloudflare_workers_ai",
-    translationModel: data.translation_model || "",
-    routeReason: data.route_reason || "",
+    provider,
+    translationModel,
+    routeReason,
     translations: map,
+    missingIds,
+    complete: missingIds.length === 0,
+    fallbackUsed,
+    fallbackEvents,
+    diagnosticId,
   };
 }
