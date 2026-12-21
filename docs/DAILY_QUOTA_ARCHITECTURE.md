@@ -57,3 +57,11 @@ All tables are strictly additive (`CREATE TABLE IF NOT EXISTS`) so existing V6/V
 
 - **Guest → Account Sign-In:** When a Guest registers or signs in, requests switch immediately from `guest:<hash>` (`30 min/day`, `1` concurrent job) to `user:<userId>` (`60 min/day`, `2` concurrent jobs, `30` opt-in cloud projects). Local IndexedDB projects on the device remain intact.
 - **Session-Only BYOK:** When a user supplies their own provider key (`X-Bayan-BYOK-*` stored only in `sessionStorage`, never saved in D1 or logged), their own provider quota applies and Bayan Studio's daily shared ledger is not debited.
+
+---
+
+## 6. V8.4.0 Reliability & Completeness Parity Updates
+
+- **Zero Charge & Zero Stale Cache on Incomplete Translation (`status: "partial_translation"`):** In V8.4.0, `POST /v1/transcribe-chunk` validates 100% per-segment translation completeness (`validateSegmentTranslationCompleteness`). Only chunks with complete translations are written to the 15-minute D1 `chunk_cache` idempotency store, ensuring that a subsequent retry or targeted missing-segment repair (`POST /v1/translate-segments`) never replays an incomplete cached payload.
+- **Per-Chunk Local Resume & Single-Count Billing:** Because interrupted multi-chunk jobs resume from saved local chunk checkpoints (`frontend/src/engine/cloudAiClient.ts`) rather than restarting at chunk 0, already-completed chunks are not re-uploaded or re-billed against a user's `30 min/day` (Guest) or `60 min/day` (Free Account) allowance.
+- **Version Discovery:** `GET /v1/version` exposes `api_version: "8.4.0"`, `min_compatible_client: "8.0.0"`, and `translation_completeness_enforced: true` alongside `GET /v1/usage/daily` and `GET /v1/plans`.

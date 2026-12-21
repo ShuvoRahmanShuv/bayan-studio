@@ -39,11 +39,14 @@ import {
   browserListExports,
   browserListJobs,
   browserMergeSegments,
+  browserRecoverInterruptedWork,
   browserRenameJob,
   browserRestoreSegments,
   browserRetranslateProjectTarget,
   browserRetranslateSegment,
+  browserRetryExport,
   browserRetryJob,
+  browserRetryMissingTranslations,
   browserSaveJobStyle,
   browserSaveOrShareExport,
   browserSetOfflineMode,
@@ -603,9 +606,24 @@ export async function cancelExport(exportId: string): Promise<ExportRecord> {
   return (await resp.json()) as ExportRecord;
 }
 
+export async function recoverInterruptedWork(): Promise<void> {
+  if (activeRuntime === "browser") return browserRecoverInterruptedWork();
+}
+
+export async function retryMissingTranslations(jobId: string): Promise<{
+  recoveredCount: number;
+  remainingMissing: number;
+}> {
+  if (activeRuntime === "browser") {
+    const res = await browserRetryMissingTranslations(jobId);
+    return { recoveredCount: res.recoveredCount, remainingMissing: res.remainingMissing };
+  }
+  throw new Error("Targeted missing-translation retry is handled by browser/cloud mode.");
+}
+
 export async function retryExport(exportId: string): Promise<ExportRecord> {
   if (activeRuntime === "browser") {
-    throw new Error("Re-click 'Render & Export MP4' from the editor to re-render on-device.");
+    return browserRetryExport(exportId);
   }
   const resp = await fetch(apiUrl(`/api/exports/${encodeURIComponent(exportId)}/retry`), {
     method: "POST",

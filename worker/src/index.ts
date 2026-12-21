@@ -93,14 +93,16 @@ import {
   computeOverallUserStatus,
   getAllProviderHealth,
   routeAsrRequest,
-  routeTextTranslation,
+  routeCompleteTextTranslation,
 } from "./providers/router";
 import {
   type ByokCredentials,
   type Env,
+  type FallbackEventRecord,
   type GlossaryEntry,
   type OutputSegment,
   type TranscribeChunkResponse,
+  type TranslationCoverage,
   WHISPER_LANG_CODE,
   nextUtcMidnightIso,
   normalizeTargetLang,
@@ -148,7 +150,7 @@ function isOriginAllowed(origin: string | null): boolean {
   return false;
 }
 
-function corsHeaders(origin: string | null, apiVersion = "8.3.0"): Record<string, string> {
+function corsHeaders(origin: string | null, apiVersion = "8.4.0"): Record<string, string> {
   const allowed = origin && isOriginAllowed(origin) ? origin : "https://bayan-studio.pages.dev";
   return {
     "Access-Control-Allow-Origin": allowed,
@@ -176,7 +178,7 @@ function logSafeTranslationDiag(meta: {
   asr_model?: string | null;
   translation_provider?: string | null;
   translation_model?: string | null;
-  status: "completed" | "failed";
+  status: "completed" | "partial_translation" | "failed";
   error_code?: string | null;
   latency_ms: number;
 }): void {
@@ -224,7 +226,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get("Origin");
     const url = new URL(request.url);
-    const apiVersion = env.API_VERSION || "8.3.0";
+    const apiVersion = env.API_VERSION || "8.4.0";
     const clientIp = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
     const ipHash = await sha256Short(`ip:${clientIp}`);
 
@@ -283,6 +285,22 @@ export default {
         openRouterDailyReqBudget: openRouterDailyReqBudget,
       };
     };
+
+    // ----------------------------------------------------------------
+    // GET /v1/version — Single-source API version metadata for update & compatibility checks
+    // ----------------------------------------------------------------
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/v1/version") {
+      return jsonResponse(
+        {
+          status: "ok",
+          api_version: apiVersion,
+          min_compatible_client: "8.0.0",
+          translation_completeness_enforced: true,
+        },
+        200,
+        origin,
+      );
+    }
 
     // ----------------------------------------------------------------
     // GET / or /v1/health — Full V6 infrastructure & free quota status
@@ -1642,112 +1660,67 @@ export default {
         effectiveSource.slice(0, 2) !== targetLang.slice(0, 2) &&
         cleanSegs.length > 0;
 
-      // Step 2: Modular AI Router Contextual Translation (1:1 Timestamp-Locked)
+      // Step 2: Modular AI Router Contextual Translation (100% Segment Coverage Enforced — Zero Silent Source Fallback)
+      const diagnosticId = `diag_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
       let mtProvider: TranscribeChunkResponse["translation_provider"] = null;
       let mtModelUsed: string | null = null;
       let mtRouteReason = "Source and target languages match; passthrough.";
       let mtNeurons = 0;
       let mtFallback = false;
       let mtByokUsed = false;
+      let mtPartialError: string | null = null;
+      const allFallbackEvents: FallbackEventRecord[] = [...(routedAsr.fallbackEvents || [])];
+      let translationCoverage: TranslationCoverage = {
+        total: cleanSegs.length,
+        translated: cleanSegs.length,
+        missing_ids: [],
+        complete: true,
+      };
       const outputSegments: OutputSegment[] = [];
 
       if (needsTranslation) {
         const mtInput = cleanSegs.map((s, idx) => ({ id: idx, text: s.text }));
-        let routedMt;
-        try {
-          routedMt = await routeTextTranslation(
-            env,
-            {
-              cues: mtInput,
-              sourceLanguage: effectiveSource,
-              targetLanguage: targetLang,
-              glossary: glossaryTerms,
-              allowGeminiFreeTierConsent: allowGeminiConsent,
-              allowOpenRouterFreeConsent: allowOpenRouterConsent,
-              preferredMtProvider,
-              preferredMtModel,
-              allowFallback,
-            },
-            {
-              ...qCtx,
-              cloudflareNeuronsUsed: qCtx.cloudflareNeuronsUsed + asr.estNeurons,
-            },
-            byok,
-          );
-        } catch (mtErr) {
-          if (activeReservation) {
-            await releaseDailyAudioQuota(env, { reservationKey, identityKey, recordFailure: true });
-            activeReservation = false;
-          }
-          const msg = mtErr instanceof Error ? mtErr.message : String(mtErr);
-          const isConsent = /CONSENT_REQUIRED/i.test(msg);
-          const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
-          const isMismatch = /TARGET_LANGUAGE_MISMATCH/i.test(msg);
-          const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
-          const isAuth = /401|403|INVALID_API_KEY|UNAUTHENTICATED/i.test(msg);
-          const errCode = isConsent
-            ? "CONSENT_REQUIRED"
-            : isPaidBlocked
-              ? "PAID_MODEL_BLOCKED"
-              : isMismatch
-                ? "TARGET_LANGUAGE_UNSUPPORTED"
-                : isAuth && userSuppliedByok
-                  ? "BYOK_AUTH_FAILED"
-                  : isQuota
-                    ? "QUOTA_EXHAUSTED"
-                    : "TRANSLATION_PROVIDER_UNAVAILABLE";
-          logSafeTranslationDiag({
-            event: "transcribe_chunk",
-            source_language: effectiveSource,
-            target_language: targetLang,
-            target_locale: targetLocale,
-            asr_provider: asr.provider,
-            asr_model: asr.model,
-            translation_provider: preferredMtProvider || "auto",
-            translation_model: preferredMtModel || null,
-            status: "failed",
-            error_code: errCode,
-            latency_ms: Date.now() - reqStart,
-          });
-          return jsonResponse(
-            {
-              code: errCode,
-              user_status: isQuota ? "daily_free_capacity_exhausted" : "temporary_provider_unavailable",
-              diagnostic_code: msg.split(":")[0].slice(0, 48),
-              message: isConsent
-                ? msg.replace(/^[A-Z0-9_]+:\s*/, "")
-                : isPaidBlocked
-                  ? "Only verified free models are allowed under Bayan Studio's $0 policy."
-                  : isMismatch
-                    ? `Selected translation provider could not produce valid ${targetLang === "bn" ? "Bangla (বাংলা)" : targetLang.toUpperCase()} subtitles without falling back to another language. Enable Automatic Failover or choose Groq / Gemini.`
-                    : isAuth && userSuppliedByok
-                      ? "Your personal API key was rejected by the translation provider (401/403)."
-                      : isQuota
-                        ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free translation capacity reached. Resets at 00:00 UTC."
-                        : !allowFallback && preferredMtProvider && preferredMtProvider !== "auto"
-                          ? `Selected translation provider (${preferredMtProvider}) could not complete translation (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
-                          : "Translation provider temporarily unavailable. Please retry.",
-              resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
-              retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
-            },
-            isConsent ? 403 : isPaidBlocked ? 400 : isMismatch ? 422 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
-            origin,
-          );
-        }
+        const routedMt = await routeCompleteTextTranslation(
+          env,
+          {
+            cues: mtInput,
+            sourceLanguage: effectiveSource,
+            targetLanguage: targetLang,
+            glossary: glossaryTerms,
+            allowGeminiFreeTierConsent: allowGeminiConsent,
+            allowOpenRouterFreeConsent: allowOpenRouterConsent,
+            preferredMtProvider,
+            preferredMtModel,
+            allowFallback,
+          },
+          {
+            ...qCtx,
+            cloudflareNeuronsUsed: qCtx.cloudflareNeuronsUsed + asr.estNeurons,
+          },
+          byok,
+        );
+
         mtProvider = routedMt.result.provider;
         mtModelUsed = routedMt.result.modelUsed;
         mtRouteReason = routedMt.routeReason;
         mtNeurons = routedMt.result.estNeurons;
         mtFallback = routedMt.result.fallbackUsed;
         mtByokUsed = Boolean(routedMt.result.byokUsed);
+        translationCoverage = routedMt.coverage;
+        mtPartialError = routedMt.partialError;
+        if (routedMt.fallbackEvents?.length) {
+          allFallbackEvents.push(...routedMt.fallbackEvents);
+        }
 
+        // Strict V8.4 rule: NEVER substitute original source text as translated_text when translation is missing!
         for (let idx = 0; idx < cleanSegs.length; idx++) {
           const seg = cleanSegs[idx];
+          const validTr = routedMt.result.translations.get(idx) ?? "";
           outputSegments.push({
             start_sec: seg.start,
             end_sec: seg.end,
             original_text: seg.text,
-            translated_text: routedMt.result.translations.get(idx) || seg.text,
+            translated_text: validTr,
             words: seg.words,
           });
         }
@@ -1763,6 +1736,10 @@ export default {
           });
         }
       }
+
+      const chunkStatus: "completed" | "partial_translation" = translationCoverage.complete
+        ? "completed"
+        : "partial_translation";
 
       const actualDur = Math.max(asr.durationSec, declaredDurationSec, 5);
       const totalLatencyMs = Date.now() - reqStart;
@@ -1824,6 +1801,24 @@ export default {
 
       const anyFallback = routedAsr.fallbackUsed || mtFallback;
       const anyByokUsed = Boolean(asr.byokUsed || mtByokUsed);
+      if (anyFallback) {
+        await recordProductEvent(
+          env,
+          "provider_fallback",
+          authUser ? authUser.user_id : sessionHash,
+          effectivePlan.plan_id,
+          { asr_provider: asr.provider, mt_provider: mtProvider || "passthrough", events: allFallbackEvents.length },
+        );
+      }
+      if (chunkStatus === "partial_translation") {
+        await recordProductEvent(
+          env,
+          "translation_partial",
+          authUser ? authUser.user_id : sessionHash,
+          effectivePlan.plan_id,
+          { total: translationCoverage.total, missing: translationCoverage.missing_ids.length, target: targetLang },
+        );
+      }
       await recordJobOwner(env, finalJobId, identityKey);
       await upsertJobRecord(env, {
         jobId: finalJobId,
@@ -1831,7 +1826,7 @@ export default {
         sourceLanguage: effectiveSource,
         targetLanguage: targetLang,
         chunkDurationSec: actualDur,
-        status: "completed",
+        status: chunkStatus,
         providerUsed: anyByokUsed ? `${asr.provider}:byok` : asr.provider,
         asrModel: asr.model,
         translationModel: mtModelUsed,
@@ -1857,8 +1852,8 @@ export default {
         asr_model: asr.model,
         translation_provider: mtProvider,
         translation_model: mtModelUsed,
-        status: "completed",
-        error_code: null,
+        status: chunkStatus,
+        error_code: mtPartialError ? mtPartialError.slice(0, 48) : null,
         latency_ms: totalLatencyMs,
       });
 
@@ -1866,16 +1861,20 @@ export default {
       const responseBody: TranscribeChunkResponse = {
         job_id: finalJobId,
         chunk_index: chunkIndex,
-        status: "completed",
+        diagnostic_id: diagnosticId,
+        status: chunkStatus,
         user_status: anyFallback ? "alternative_provider_active" : "cloud_ai_ready",
         provider: asr.provider,
         translation_provider: mtProvider,
         asr_model: asr.model,
         translation_model: mtModelUsed,
         fallback_used: anyFallback,
+        fallback_events: allFallbackEvents,
         byok_used: anyByokUsed,
         route_reason: routedAsr.routeReason,
         translation_route_reason: mtRouteReason,
+        translation_coverage: translationCoverage,
+        translation_error: mtPartialError,
         detected_language: asr.detectedLanguage,
         target_language: targetLang,
         target_locale: targetLocale,
@@ -1891,8 +1890,8 @@ export default {
           asr_model: asr.model,
           translation_provider: mtProvider,
           translation_model: mtModelUsed,
-          status: "completed",
-          error_code: null,
+          status: chunkStatus,
+          error_code: mtPartialError ? mtPartialError.slice(0, 48) : null,
         },
         privacy_applied: {
           audio_provider: asr.provider,
@@ -1921,7 +1920,7 @@ export default {
         },
       };
 
-      if (idemKey) {
+      if (idemKey && chunkStatus === "completed") {
         await saveIdempotentChunk(env, idemKey, responseBody);
       }
       return jsonResponse(responseBody, 200, origin);
@@ -2011,7 +2010,8 @@ export default {
       const normTgt = normalizeTargetLang(body.target_language || "en");
 
       try {
-        const routedMt = await routeTextTranslation(
+        const mtDiagnosticId = `diag_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const routedMt = await routeCompleteTextTranslation(
           env,
           {
             cues: segs,
@@ -2041,6 +2041,7 @@ export default {
             false,
           );
         }
+        const trStatus = routedMt.coverage.complete ? "completed" : "partial_translation";
         logSafeTranslationDiag({
           event: "translate_segments",
           source_language: srcNorm,
@@ -2048,33 +2049,40 @@ export default {
           target_locale: normTgt.locale,
           translation_provider: routedMt.result.provider,
           translation_model: routedMt.result.modelUsed,
-          status: "completed",
-          error_code: null,
+          status: trStatus,
+          error_code: routedMt.partialError ? routedMt.partialError.slice(0, 48) : null,
           latency_ms: Date.now() - mtReqStart,
         });
         return jsonResponse(
           {
-            status: "completed",
+            status: trStatus,
+            diagnostic_id: mtDiagnosticId,
             provider: routedMt.result.provider,
             translation_model: routedMt.result.modelUsed,
             source_language: srcNorm,
             target_language: normTgt.code,
             target_locale: normTgt.locale,
             fallback_used: routedMt.result.fallbackUsed,
+            fallback_events: routedMt.fallbackEvents,
             byok_used: Boolean(routedMt.result.byokUsed),
             route_reason: routedMt.routeReason,
+            translation_coverage: routedMt.coverage,
+            missing_ids: routedMt.coverage.missing_ids,
+            translation_error: routedMt.partialError,
             diagnostics: {
               source_language: srcNorm,
               target_language: normTgt.code,
               target_locale: normTgt.locale,
               translation_provider: routedMt.result.provider,
               translation_model: routedMt.result.modelUsed,
-              status: "completed",
-              error_code: null,
+              status: trStatus,
+              error_code: routedMt.partialError ? routedMt.partialError.slice(0, 48) : null,
             },
+            // Strict V8.4 rule: NEVER substitute original source text on failed segments
             translations: segs.map((s) => ({
               id: s.id,
-              translated_text: routedMt.result.translations.get(s.id) || s.text,
+              translated_text: routedMt.result.translations.get(s.id) ?? "",
+              missing: !routedMt.result.translations.has(s.id),
             })),
           },
           200,

@@ -184,10 +184,26 @@ export interface ProviderHealthSnapshot {
   cooldown_until_iso?: string | null;
 }
 
+export interface FallbackEventRecord {
+  stage: "asr" | "translation";
+  from_provider: string;
+  to_provider: string;
+  reason: string;
+  category?: string;
+}
+
+export interface TranslationCoverage {
+  total: number;
+  translated: number;
+  missing_ids: number[];
+  complete: boolean;
+}
+
 export interface TranscribeChunkResponse {
   job_id: string;
   chunk_index: number;
-  status: "completed";
+  diagnostic_id?: string;
+  status: "completed" | "partial_translation";
   user_status: UserFriendlyStatus;
   cached_idempotent?: boolean;
   provider: ProviderId;
@@ -195,9 +211,12 @@ export interface TranscribeChunkResponse {
   asr_model: string;
   translation_model: string | null;
   fallback_used: boolean;
+  fallback_events?: FallbackEventRecord[];
   byok_used?: boolean;
   route_reason: string;
   translation_route_reason?: string;
+  translation_coverage?: TranslationCoverage;
+  translation_error?: string | null;
   detected_language: string;
   target_language: string;
   target_locale: string;
@@ -641,16 +660,132 @@ export function validateTranslatedOutput(
   return { valid: true, matchedCount, targetScriptRatio: 1 };
 }
 
+export interface SegmentCompletenessResult {
+  complete: boolean;
+  validTranslations: Map<number, string>;
+  missingIds: number[];
+  invalidIds: number[];
+  total: number;
+  translated: number;
+  reason?: string;
+}
+
+/**
+ * Validates EVERY single cue individually so no segment can silently come back empty,
+ * wrong-script, or copied verbatim from a different-script source language.
+ */
+export function isSingleCueTranslationValid(
+  sourceText: string,
+  translatedText: string,
+  targetLangRaw: string,
+  sourceLangRaw: string,
+): { ok: boolean; reason?: string } {
+  const tr = (translatedText || "").trim();
+  if (!tr) return { ok: false, reason: "EMPTY_TRANSLATION" };
+
+  const tgt = normalizeTargetLang(targetLangRaw).code;
+  const srcBase = normalizeLangShort(sourceLangRaw || "auto").slice(0, 2);
+  if (tgt === "none" || (srcBase !== "au" && srcBase === tgt)) {
+    return { ok: true };
+  }
+
+  const bengaliChars = (tr.match(/[\u0980-\u09FF]/g) || []).length;
+  const devanagariChars = (tr.match(/[\u0900-\u0963\u0966-\u097F]/g) || []).length;
+  const arabicChars = (tr.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (tr.match(/[A-Za-z]/g) || []).length;
+  const totalLetters = bengaliChars + devanagariChars + arabicChars + latinChars;
+
+  // Numeric/punctuation-only cue (e.g. "661", "...") is inherently script-neutral
+  if (totalLetters < 3) return { ok: true };
+
+  if (tgt === "bn") {
+    if (devanagariChars >= 2 && devanagariChars >= bengaliChars * 0.2) {
+      return { ok: false, reason: "BANGLA_DEVANAGARI_CONTAMINATION" };
+    }
+    if (bengaliChars === 0 || bengaliChars / totalLetters < 0.35) {
+      return { ok: false, reason: "TARGET_LANGUAGE_MISMATCH_EXPECTED_BN" };
+    }
+    return { ok: true };
+  }
+
+  if (tgt === "en") {
+    if (srcBase !== "en" && latinChars / totalLetters < 0.45) {
+      return { ok: false, reason: "TARGET_LANGUAGE_MISMATCH_EXPECTED_EN" };
+    }
+    // Catch verbatim non-Latin source copy
+    const srcNonLatin = (sourceText.match(/[\u0600-\u06FF\u0980-\u09FF\u0900-\u097F]/g) || []).length;
+    if (srcNonLatin >= 4 && tr === sourceText.trim()) {
+      return { ok: false, reason: "UNTRANSLATED_SOURCE_COPY" };
+    }
+    return { ok: true };
+  }
+
+  if (tgt === "ar" || tgt === "ur" || tgt === "fa") {
+    if (arabicChars === 0 || arabicChars / totalLetters < 0.4) {
+      return { ok: false, reason: `TARGET_LANGUAGE_MISMATCH_EXPECTED_${tgt.toUpperCase()}` };
+    }
+    return { ok: true };
+  }
+
+  if (tgt === "hi") {
+    if (devanagariChars === 0 || devanagariChars / totalLetters < 0.4) {
+      return { ok: false, reason: "TARGET_LANGUAGE_MISMATCH_EXPECTED_HI" };
+    }
+    return { ok: true };
+  }
+
+  return { ok: true };
+}
+
+export function validateSegmentTranslationCompleteness(
+  cues: Array<{ id: number; text: string }>,
+  translations: Map<number, string>,
+  targetLangRaw: string,
+  sourceLangRaw: string,
+): SegmentCompletenessResult {
+  const validTranslations = new Map<number, string>();
+  const missingIds: number[] = [];
+  const invalidIds: number[] = [];
+  let firstReason: string | undefined;
+
+  for (const cue of cues) {
+    const raw = (translations.get(cue.id) || "").trim();
+    if (!raw) {
+      missingIds.push(cue.id);
+      if (!firstReason) firstReason = "MISSING_SEGMENT_TRANSLATION";
+      continue;
+    }
+    const check = isSingleCueTranslationValid(cue.text, raw, targetLangRaw, sourceLangRaw);
+    if (!check.ok) {
+      invalidIds.push(cue.id);
+      if (!firstReason) firstReason = check.reason;
+      continue;
+    }
+    validTranslations.set(cue.id, raw);
+  }
+
+  return {
+    complete: missingIds.length === 0 && invalidIds.length === 0,
+    validTranslations,
+    missingIds,
+    invalidIds,
+    total: cues.length,
+    translated: validTranslations.size,
+    reason: firstReason,
+  };
+}
+
 export function buildTranslationSystemPrompt(
   sourceLangHint: string,
   targetLang: string,
-  glossaryTerms: GlossaryEntry[],
+  glossaryTerms: GlossaryEntry[] = [],
 ): string {
   const normTgt = normalizeTargetLang(targetLang);
   const srcName = DIALECT_NAMES[sourceLangHint] || DIALECT_NAMES[sourceLangHint.slice(0, 2)] || sourceLangHint;
   const tgtName = TARGET_LANG_NAMES[normTgt.code] || TARGET_LANG_NAMES[targetLang] || targetLang;
-  const glossaryBlock = glossaryTerms.length
-    ? `\nMandatory terminology glossary (preserve exact spellings in ${tgtName}):\n${glossaryTerms
+  const safeGlossary = Array.isArray(glossaryTerms) ? glossaryTerms : [];
+  const glossaryBlock = safeGlossary.length
+    ? `\nMandatory terminology glossary (preserve exact spellings in ${tgtName}):\n${safeGlossary
         .slice(0, 25)
         .map((g) => `- "${g.source_term}" -> "${g.target_term}"`)
         .join("\n")}`

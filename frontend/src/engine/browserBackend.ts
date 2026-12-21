@@ -15,6 +15,7 @@ import type { CreateJobPayload } from "../api";
 import { syncProjectToAccountCloud } from "./accountClient";
 import {
   CloudQuotaError,
+  type CloudChunkCheckpoint,
   describeEffectiveCloudRouting,
   fetchCloudGatewayHealth,
   fetchCloudProvidersCatalog,
@@ -538,8 +539,71 @@ export async function browserFetchJob(jobId: string): Promise<JobDetail> {
   };
 }
 
+const ACTIVE_BROWSER_JOB_STATES = new Set([
+  "validating",
+  "preparing",
+  "queued",
+  "downloading_model",
+  "extracting",
+  "uploading",
+  "transcribing",
+  "translating",
+  "validating_translation",
+]);
+const ACTIVE_BROWSER_EXPORT_STATES = new Set([
+  "queued",
+  "preparing",
+  "rendering",
+  "encoding",
+  "muxing",
+  "finalizing",
+]);
+const runningBrowserJobIds = new Set<string>();
+const runningBrowserExportJobIds = new Set<string>();
+
+function ckptKey(jobId: string): string {
+  return `cloud_ckpt_v84:${jobId}`;
+}
+
+/**
+ * Recovers orphaned in-progress jobs/exports left behind by a browser reload or mobile background suspension
+ * so nothing remains permanently stuck in "transcribing" or "rendering".
+ */
+export async function browserRecoverInterruptedWork(): Promise<void> {
+  try {
+    const jobs = await idbListJobs();
+    for (const j of jobs) {
+      if (ACTIVE_BROWSER_JOB_STATES.has(j.status) && !runningBrowserJobIds.has(j.id)) {
+        const savedCkpt = await idbGetSetting<CloudChunkCheckpoint[]>(ckptKey(j.id), []);
+        j.status = "failed";
+        j.stage_message = savedCkpt.length
+          ? `Interrupted after ${savedCkpt.length} chunk(s) — tap Retry to resume from checkpoint`
+          : "Interrupted by page reload or mobile sleep — tap Retry to continue";
+        j.error_message = savedCkpt.length
+          ? `Session interrupted while processing. ${savedCkpt.length} completed chunk(s) were preserved; tapping Re-generate AI resumes without repeating completed chunks.`
+          : "Session interrupted before completion. Tap Re-generate AI to retry safely.";
+        j.updated_at = nowIso();
+        await idbSaveJob(j);
+      }
+    }
+    const exportsList = await idbListExports();
+    for (const exp of exportsList) {
+      if (ACTIVE_BROWSER_EXPORT_STATES.has(exp.status) && !runningBrowserExportJobIds.has(exp.job_id)) {
+        exp.status = "failed";
+        exp.stage_message = "Export interrupted by refresh — tap Retry Render";
+        exp.error_message = "Browser tab closed or suspended during MP4 export. Captions are preserved; tap Retry Render to export again.";
+        exp.updated_at = nowIso();
+        await idbSaveExport(exp);
+      }
+    }
+  } catch {
+    /* non-fatal startup recovery */
+  }
+}
+
 async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<void> {
   cancelledCloudJobs.delete(job.id);
+  runningBrowserJobIds.add(job.id);
   let writeChain: Promise<StoredJob> = Promise.resolve(job);
   const updateJob = (patch: Partial<StoredJob>): Promise<StoredJob> => {
     const run = async () => {
@@ -553,9 +617,13 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
   };
 
   try {
+    await updateJob({ status: "preparing", progress: 3, stage_message: "Validating media & preparing audio pipeline…" });
     const customGlossary = await idbEnsureGlossarySeeded();
     const routingPrefs = getCloudAiRoutingPrefs();
     const providersCatalog = getCachedCloudProvidersCatalog() || (await fetchCloudProvidersCatalog());
+    const savedCheckpoints = await idbGetSetting<CloudChunkCheckpoint[]>(ckptKey(job.id), []);
+    const liveCkpts = [...savedCheckpoints];
+
     const result = await runCloudAiPipeline({
       jobId: job.id,
       file,
@@ -568,6 +636,13 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       glossary: customGlossary,
       routingPrefs,
       providersCatalog,
+      savedCheckpoints: liveCkpts,
+      onChunkCompleted: async (ck) => {
+        const idx = liveCkpts.findIndex((x) => x.chunkIndex === ck.chunkIndex);
+        if (idx >= 0) liveCkpts[idx] = ck;
+        else liveCkpts.push(ck);
+        await idbSetSetting(ckptKey(job.id), liveCkpts).catch(() => undefined);
+      },
       onProgress: (status, pct, stageMsg) => {
         void updateJob({
           status: status as StoredJob["status"],
@@ -585,14 +660,20 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
     }
 
     const detected = result.detectedLanguage || job.source_language || "ar";
+    const needsTranslation =
+      job.target_language !== "none" && detected.slice(0, 2) !== job.target_language.slice(0, 2);
+
     const segInputs: Omit<SegmentItem, "id">[] = result.cues.map((c, idx) => {
-      const polished = applyScholarlyGlossary(
-        c.original_text,
-        c.translated_text,
-        detected,
-        job.target_language,
-        customGlossary,
-      );
+      const hasValidTrans = !needsTranslation || Boolean((c.translated_text || "").trim());
+      const polished = hasValidTrans
+        ? applyScholarlyGlossary(
+            c.original_text,
+            c.translated_text,
+            detected,
+            job.target_language,
+            customGlossary,
+          )
+        : "";
       const cps = computeCps(polished || c.original_text, c.start_sec, c.end_sec);
       const words =
         Array.isArray(c.words) && c.words.length > 0
@@ -608,8 +689,12 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
         english_text: polished,
         confidence: null,
         cps,
-        uncertain: cps > 24,
-        uncertainty_reason: cps > 24 ? `Fast reading speed (${cps} CPS) — consider splitting caption` : null,
+        uncertain: !hasValidTrans || cps > 24,
+        uncertainty_reason: !hasValidTrans
+          ? "Missing translation — use Retry Missing Translations (ASR preserved)"
+          : cps > 24
+            ? `Fast reading speed (${cps} CPS) — consider splitting caption`
+            : null,
         edited: false,
         words,
       };
@@ -618,6 +703,15 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
     const existingSegs = await idbGetSegments(job.id);
     const mergedSegInputs = mergePreservingManualEdits(existingSegs, segInputs);
     const savedSegs = await idbReplaceSegments(job.id, mergedSegInputs);
+    const missingSegIds = needsTranslation
+      ? savedSegs.filter((s) => !s.english_text.trim()).map((s) => s.id)
+      : [];
+    const isComplete = missingSegIds.length === 0 && !result.partialTranslation;
+
+    if (isComplete) {
+      await idbSetSetting(ckptKey(job.id), []).catch(() => undefined);
+    }
+
     const actualAsrLabel = formatModelDisplayName(result.provider, result.asrModel);
     const actualMtLabel =
       result.translationProvider && result.translationProvider !== "passthrough"
@@ -625,8 +719,8 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
         : null;
     const providerSummary = actualMtLabel ? `${actualAsrLabel} → ${actualMtLabel}` : actualAsrLabel;
     await updateJob({
-      status: "completed",
-      progress: 100,
+      status: isComplete ? "completed" : "partial_translation",
+      progress: isComplete ? 100 : 92,
       duration_sec: job.duration_sec ?? (result.durationSec || null),
       detected_language: detected,
       detected_language_probability: 0.96,
@@ -639,13 +733,26 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
       route_reason: result.routeReason || null,
       translation_route_reason: result.translationRouteReason || null,
       fallback_used: result.fallbackUsed,
+      fallback_events: result.fallbackEvents,
+      diagnostic_id: result.diagnosticId,
+      missing_translation_ids: missingSegIds,
+      translation_coverage: {
+        total: savedSegs.length,
+        translated: savedSegs.length - missingSegIds.length,
+        missing: missingSegIds.length,
+        complete: isComplete,
+      },
       chunk_count: result.chunkCount,
       segment_count: savedSegs.length,
       uncertain_count: savedSegs.filter((s) => s.uncertain).length,
-      stage_message: result.fallbackUsed
-        ? `Completed (Failover) via ${providerSummary} · ${savedSegs.length} timed captions`
-        : `Completed via ${providerSummary} · ${savedSegs.length} timed captions`,
-      error_message: null,
+      stage_message: isComplete
+        ? result.fallbackUsed
+          ? `Completed (Failover) via ${providerSummary} · ${savedSegs.length} timed captions`
+          : `Completed via ${providerSummary} · ${savedSegs.length} timed captions`
+        : `Transcript saved (${savedSegs.length - missingSegIds.length}/${savedSegs.length} translated · ${missingSegIds.length} missing — tap Retry Missing)`,
+      error_message: isComplete
+        ? null
+        : `${missingSegIds.length} caption(s) still need translation (${result.translationError || "temporary provider drop"}). Your ASR transcription is saved — tap Retry Missing Translations to finish without repeating ASR.`,
     });
     // Opt-in account subtitle-metadata sync ONLY when signed in & Cloud Sync explicitly enabled by user (server-enforced; videos stay 100% local)
     void syncProjectToAccountCloud({
@@ -681,8 +788,10 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
     await updateJob({
       status: "failed",
       stage_message: "Cloud AI processing failed",
-      error_message: `${rawMsg} (Tap Re-generate AI to retry idempotently without wasting quota.)`,
+      error_message: `${rawMsg} (Tap Re-generate AI to resume cleanly from any completed chunks without wasting quota.)`,
     });
+  } finally {
+    runningBrowserJobIds.delete(job.id);
   }
 }
 
@@ -986,13 +1095,21 @@ export async function browserRetranslateProjectTarget(
   });
 
   const updatedSegs: SegmentItem[] = [];
+  const missingIds: number[] = [];
   for (const seg of segs) {
-    const rawTr = res.translations.get(seg.id) || seg.original_text;
-    const polished = applyScholarlyGlossary(seg.original_text, rawTr, srcLang, normTarget, customGlossary);
+    const rawTr = res.translations.get(seg.id);
+    if (!rawTr) {
+      missingIds.push(seg.id);
+    }
+    const polished = rawTr
+      ? applyScholarlyGlossary(seg.original_text, rawTr, srcLang, normTarget, customGlossary)
+      : "";
     const updated: SegmentItem = {
       ...seg,
       english_text: polished,
       cps: computeCps(polished || seg.original_text, seg.start_sec, seg.end_sec),
+      uncertain: !rawTr || seg.uncertain,
+      uncertainty_reason: !rawTr ? "Missing translation — tap Retry Missing Translations" : seg.uncertainty_reason,
       // Strictly preserve original timestamps, ordering, word timings, and per-caption background overrides!
       words: (seg.words || []).map((w) => ({ ...w })),
       bg_override: seg.bg_override ? { ...seg.bg_override } : null,
@@ -1001,11 +1118,27 @@ export async function browserRetranslateProjectTarget(
     updatedSegs.push(updated);
   }
 
+  const allComplete = missingIds.length === 0;
   job.target_language = normTarget;
   job.target_is_rtl = isRtlLang(normTarget);
+  job.status = allComplete ? "completed" : "partial_translation";
+  job.missing_translation_ids = missingIds;
+  job.translation_coverage = {
+    total: updatedSegs.length,
+    translated: updatedSegs.length - missingIds.length,
+    missing: missingIds.length,
+    complete: allComplete,
+  };
   job.translation_provider = res.provider || job.translation_provider;
   job.translation_model = res.translationModel || job.translation_model;
   job.translation_route_reason = res.routeReason || null;
+  job.fallback_used = Boolean(job.fallback_used || res.fallbackUsed);
+  job.stage_message = allComplete
+    ? `Translated ${updatedSegs.length}/${updatedSegs.length} captions to ${normTarget.toUpperCase()} via ${formatModelDisplayName(res.provider, res.translationModel)}`
+    : `Translated ${updatedSegs.length - missingIds.length}/${updatedSegs.length} captions (${missingIds.length} missing — tap Retry Missing)`;
+  job.error_message = allComplete
+    ? null
+    : `${missingIds.length} segment(s) did not complete translation. Successful translations were kept; tap Retry Missing Translations.`;
   job.updated_at = nowIso();
   await idbSaveJob(job);
 
@@ -1027,6 +1160,84 @@ export async function browserRetranslateProjectTarget(
     provider: res.provider,
     model: res.translationModel,
   };
+}
+
+/**
+ * Retries ONLY caption segments whose translation is missing without repeating ASR or overwriting
+ * already-translated or manually edited captions.
+ */
+export async function browserRetryMissingTranslations(
+  jobId: string,
+): Promise<{ job: StoredJob; segments: SegmentItem[]; recoveredCount: number; remainingMissing: number }> {
+  const job = await idbGetJob(jobId);
+  if (!job) throw new Error("Project not found");
+  const segs = await idbGetSegments(jobId);
+  const missingSegs = segs.filter((s) => !s.english_text.trim() && s.original_text.trim());
+  if (missingSegs.length === 0) {
+    job.status = "completed";
+    job.missing_translation_ids = [];
+    job.translation_coverage = { total: segs.length, translated: segs.length, missing: 0, complete: true };
+    job.error_message = null;
+    job.updated_at = nowIso();
+    await idbSaveJob(job);
+    return { job, segments: segs, recoveredCount: 0, remainingMissing: 0 };
+  }
+
+  const srcLang = job.detected_language || job.source_language || "ar";
+  const normTarget = (job.target_language || "en").trim().toLowerCase().split("-")[0];
+  const customGlossary = await idbEnsureGlossarySeeded();
+  const res = await retranslateSegmentsCloud({
+    sourceLanguage: srcLang,
+    targetLanguage: normTarget,
+    segments: missingSegs.map((s) => ({ id: s.id, text: s.original_text })),
+    glossary: customGlossary,
+  });
+
+  let recoveredCount = 0;
+  for (const seg of missingSegs) {
+    const rawTr = res.translations.get(seg.id);
+    if (!rawTr) continue;
+    const polished = applyScholarlyGlossary(seg.original_text, rawTr, srcLang, normTarget, customGlossary);
+    const updated: SegmentItem = {
+      ...seg,
+      english_text: polished,
+      cps: computeCps(polished || seg.original_text, seg.start_sec, seg.end_sec),
+      uncertain: false,
+      uncertainty_reason: null,
+      words: (seg.words || []).map((w) => ({ ...w })),
+      bg_override: seg.bg_override ? { ...seg.bg_override } : null,
+    };
+    await idbPutSegment(updated);
+    recoveredCount++;
+  }
+
+  const refreshed = await idbGetSegments(jobId);
+  const stillMissingIds = refreshed.filter((s) => !s.english_text.trim()).map((s) => s.id);
+  const complete = stillMissingIds.length === 0;
+  job.status = complete ? "completed" : "partial_translation";
+  job.progress = complete ? 100 : 94;
+  job.missing_translation_ids = stillMissingIds;
+  job.translation_coverage = {
+    total: refreshed.length,
+    translated: refreshed.length - stillMissingIds.length,
+    missing: stillMissingIds.length,
+    complete,
+  };
+  job.translation_provider = res.provider || job.translation_provider;
+  job.translation_model = res.translationModel || job.translation_model;
+  job.translation_route_reason = res.routeReason || job.translation_route_reason;
+  job.fallback_used = Boolean(job.fallback_used || res.fallbackUsed);
+  job.uncertain_count = refreshed.filter((s) => s.uncertain).length;
+  job.stage_message = complete
+    ? `Completed · All ${refreshed.length} captions translated via ${formatModelDisplayName(res.provider, res.translationModel)}`
+    : `Recovered ${recoveredCount} caption(s); ${stillMissingIds.length} still missing`;
+  job.error_message = complete
+    ? null
+    : `${stillMissingIds.length} caption(s) still untranslated. Tap Retry Missing Translations or edit inline.`;
+  job.updated_at = nowIso();
+  await idbSaveJob(job);
+
+  return { job, segments: refreshed, recoveredCount, remainingMissing: stillMissingIds.length };
 }
 
 export async function browserUpdateSegment(
@@ -1383,6 +1594,7 @@ export async function browserDeleteJob(jobId: string): Promise<void> {
     URL.revokeObjectURL(mUrl);
     mediaObjectUrls.delete(jobId);
   }
+  await idbSetSetting(ckptKey(jobId), []).catch(() => undefined);
   await idbDeleteJob(jobId);
 }
 
@@ -1417,6 +1629,10 @@ export async function browserCreateVideoExport(
   if (!job || (!useNativeAndroid && !mediaRec?.blob)) {
     throw new Error("Source media missing from device storage.");
   }
+  if (runningBrowserExportJobIds.has(jobId)) {
+    throw new Error("An MP4 export is already running for this project. Wait for it to finish or cancel it first.");
+  }
+  runningBrowserExportJobIds.add(jobId);
 
   // Enforce safe 720p cap on <=4 GB devices when low-RAM tier is detected
   let effectiveRes = body.resolution;
@@ -1441,11 +1657,11 @@ export async function browserCreateVideoExport(
     id: expId,
     job_id: jobId,
     job_filename: job.filename,
-    status: "rendering",
+    status: "preparing",
     progress: 2,
     stage_message: useNativeAndroid
-      ? "Starting native Android Media3 hardware MP4 export…"
-      : "Starting on-device MP4 render…",
+      ? "Preparing native Android Media3 hardware MP4 export…"
+      : "Preparing source video for on-device MP4 render…",
     resolution: effectiveRes,
     encoder_requested: body.encoder,
     encoder_used: useNativeAndroid ? "android_media3_transformer" : "webcodecs",
@@ -1466,6 +1682,16 @@ export async function browserCreateVideoExport(
   cancelledExports.delete(expId);
   await idbSaveExport(record);
 
+  // Serialize every IDB export write so an in-flight progress tick can NEVER overwrite "completed"
+  let exportWriteChain: Promise<void> = Promise.resolve();
+  const enqueueExportSave = (blob?: Blob): Promise<void> => {
+    const snap: ExportRecord = { ...record };
+    exportWriteChain = exportWriteChain
+      .then(() => idbSaveExport(snap, blob))
+      .catch(() => idbSaveExport(snap, blob));
+    return exportWriteChain;
+  };
+
   if (useNativeAndroid && job.native_uri) {
     void (async () => {
       try {
@@ -1481,10 +1707,11 @@ export async function browserCreateVideoExport(
           burnIn: body.burn_in,
           includeSpeakers: body.include_speakers,
           onProgress: (pct, stage) => {
+            record.status = pct >= 92 ? "finalizing" : pct >= 12 ? "encoding" : "preparing";
             record.progress = pct;
             record.stage_message = stage;
             record.updated_at = nowIso();
-            void idbSaveExport(record);
+            void enqueueExportSave();
           },
         });
         record.status = "completed";
@@ -1498,7 +1725,7 @@ export async function browserCreateVideoExport(
         record.file_size_bytes = res.sizeBytes;
         record.duration_sec = res.durationSec || job.duration_sec;
         record.updated_at = nowIso();
-        await idbSaveExport(record);
+        await enqueueExportSave();
 
         const latestJob = await idbGetJob(jobId);
         if (latestJob) {
@@ -1510,7 +1737,9 @@ export async function browserCreateVideoExport(
         record.error_message = err instanceof Error ? err.message : String(err);
         record.stage_message = record.status === "cancelled" ? "Export cancelled" : "Native Media3 render failed";
         record.updated_at = nowIso();
-        await idbSaveExport(record);
+        await enqueueExportSave();
+      } finally {
+        runningBrowserExportJobIds.delete(jobId);
       }
     })();
     return record;
@@ -1530,11 +1759,12 @@ export async function browserCreateVideoExport(
         resolution: effectiveRes,
         includeSpeakers: body.include_speakers,
         burnIn: body.burn_in,
-        onProgress: (pct, stage) => {
+        onProgress: (pct, stage, phase) => {
+          record.status = phase || (pct >= 94 ? "muxing" : pct >= 86 ? "encoding" : pct >= 10 ? "rendering" : "preparing");
           record.progress = pct;
           record.stage_message = stage;
           record.updated_at = nowIso();
-          void idbSaveExport(record);
+          void enqueueExportSave();
         },
         isCancelled: () => cancelledExports.has(expId),
       });
@@ -1553,7 +1783,7 @@ export async function browserCreateVideoExport(
       record.file_size_bytes = res.blob.size;
       record.duration_sec = res.durationSec;
       record.updated_at = nowIso();
-      await idbSaveExport(record, res.blob);
+      await enqueueExportSave(res.blob);
 
       const latestJob = await idbGetJob(jobId);
       if (latestJob) {
@@ -1565,11 +1795,28 @@ export async function browserCreateVideoExport(
       record.error_message = err instanceof Error ? err.message : String(err);
       record.stage_message = record.status === "cancelled" ? "Export cancelled" : "Render failed";
       record.updated_at = nowIso();
-      await idbSaveExport(record);
+      await enqueueExportSave();
+    } finally {
+      runningBrowserExportJobIds.delete(jobId);
     }
   })();
 
   return record;
+}
+
+export async function browserRetryExport(exportId: string): Promise<ExportRecord> {
+  const prev = await idbGetExport(exportId);
+  if (!prev) throw new Error("Previous export record not found.");
+  const job = await idbGetJob(prev.job_id);
+  if (!job) throw new Error("Project not found for export retry.");
+  return browserCreateVideoExport(prev.job_id, {
+    resolution: (prev.resolution === "1080p" || prev.resolution === "720p" ? prev.resolution : "original"),
+    encoder: (prev.encoder_requested === "qsv" || prev.encoder_requested === "cpu" ? prev.encoder_requested : "auto"),
+    burn_in: prev.burn_in,
+    soft_subtitles: prev.soft_subtitles,
+    include_speakers: false,
+    style: job.style,
+  });
 }
 
 export async function browserListExports(jobId?: string): Promise<ExportRecord[]> {
@@ -1625,8 +1872,18 @@ export async function browserSaveOrShareExport(exportId: string, shareOnMobile =
     return;
   }
 
+  // Windows Electron Desktop: Open Downloads folder when requested
+  const desk =
+    typeof window !== "undefined"
+      ? (window as unknown as { bayanDesktop?: { openDownloadsFolder?: () => Promise<boolean> } }).bayanDesktop
+      : undefined;
+  if (shareOnMobile && desk?.openDownloadsFolder) {
+    const opened = await desk.openDownloadsFolder();
+    if (opened) return;
+  }
+
   const blobRec = await idbGetExportBlob(exportId);
-  if (!blobRec?.blob) throw new Error("Exported video blob not found locally.");
+  if (!blobRec?.blob) throw new Error("Exported video blob not found locally. Tap Retry Render to regenerate.");
 
   // Native Web Share API (Android Chrome / PWA / Capacitor WebView) when requested
   if (shareOnMobile && typeof navigator !== "undefined" && typeof navigator.share === "function") {
@@ -1641,7 +1898,7 @@ export async function browserSaveOrShareExport(exportId: string, shareOnMobile =
     }
   }
 
-  // Standard direct file download (works on Web, PWA, Electron Desktop, and Android WebView)
+  // Standard direct file download (works on Web, PWA, Electron Desktop)
   let url = exportObjectUrls.get(exportId);
   if (!url) {
     url = URL.createObjectURL(blobRec.blob);
@@ -1650,6 +1907,7 @@ export async function browserSaveOrShareExport(exportId: string, shareOnMobile =
   const a = document.createElement("a");
   a.href = url;
   a.download = rec.output_filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1663,6 +1921,7 @@ export async function browserDownloadSubtitleTrack(
   const job = await idbGetJob(jobId);
   const segs = await idbGetSegments(jobId);
   if (!job) throw new Error("Project not found");
+  if (!segs.length) throw new Error("No captions available to export yet.");
   const content = buildSubtitleFileContent(
     segs,
     format,
@@ -1671,14 +1930,51 @@ export async function browserDownloadSubtitleTrack(
     job.detected_language || job.source_language,
     job.target_language,
   );
+  const safeBase = job.filename.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_") || "bayan_subtitles";
+  const filename = `${safeBase}_${track}.${format}`;
+
+  // Android Capacitor WebView ignores <a href="blob:" download>; route through Capacitor Filesystem + Share!
+  const cap =
+    typeof window !== "undefined"
+      ? (window as unknown as {
+          Capacitor?: {
+            isNativePlatform?: () => boolean;
+            Plugins?: {
+              Filesystem?: {
+                writeFile: (opts: { path: string; data: string; directory: string; encoding: string }) => Promise<{ uri: string }>;
+              };
+              Share?: {
+                share: (opts: { title: string; url: string; dialogTitle?: string }) => Promise<void>;
+              };
+            };
+          };
+        }).Capacitor
+      : undefined;
+  if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem) {
+    const written = await cap.Plugins.Filesystem.writeFile({
+      path: filename,
+      data: content,
+      directory: "CACHE",
+      encoding: "utf8",
+    });
+    if (cap.Plugins.Share && written?.uri) {
+      await cap.Plugins.Share.share({
+        title: `Bayan Studio — ${filename}`,
+        url: written.uri,
+        dialogTitle: `Save or Share ${filename}`,
+      });
+      return;
+    }
+  }
+
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  const base = job.filename.replace(/\.[^.]+$/, "");
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${base}_${track}.${format}`;
+  a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
