@@ -30,9 +30,123 @@ export const DEFAULT_CLOUD_API_BASE =
   "https://bayan-studio-api.bayan-studio.workers.dev";
 
 const SESSION_STORAGE_KEY = "bayan_cloud_session_id_v1";
+const GUEST_TOKEN_STORAGE_KEY = "bayan_signed_guest_token_v83";
 const CONSENT_STORAGE_KEY = "bayan_cloud_ai_consent_v1";
 const BYOK_SESSION_STORAGE_KEY = "bayan_byok_session_v1";
 const ROUTING_PREFS_STORAGE_KEY = "bayan_cloud_routing_prefs_v1";
+
+export interface DailyUsageSnapshotClient {
+  utc_date: string;
+  identity_type: "guest" | "account";
+  plan_id: string;
+  plan_name: string;
+  daily_audio_limit_minutes: number;
+  target_daily_audio_minutes: number;
+  monthly_fair_use_minutes: number;
+  audio_seconds_used: number;
+  audio_minutes_used: number;
+  audio_seconds_reserved: number;
+  remaining_seconds: number;
+  remaining_minutes: number;
+  credit_minutes_remaining: number;
+  jobs_completed: number;
+  jobs_failed: number;
+  in_flight_jobs: number;
+  max_concurrent_jobs: number;
+  max_job_duration_sec: number;
+  max_saved_projects: number;
+  cloud_pool_tier: string;
+  resets_at_utc: string;
+  resets_at_bst_label: string;
+  seconds_until_reset: number;
+  usage_policy_summary: string;
+}
+
+let cachedDailyUsage: DailyUsageSnapshotClient | null = null;
+
+export function getStoredGuestToken(): string | null {
+  try {
+    const t = localStorage.getItem(GUEST_TOKEN_STORAGE_KEY);
+    return t && t.startsWith("v1.") && t.length >= 40 ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredGuestToken(token: string | null): void {
+  try {
+    if (token && token.startsWith("v1.")) localStorage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
+  } catch {
+    /* ignore storage limits */
+  }
+}
+
+export function getCachedDailyUsage(): DailyUsageSnapshotClient | null {
+  return cachedDailyUsage;
+}
+
+export function setCachedDailyUsage(snap: DailyUsageSnapshotClient | null): void {
+  cachedDailyUsage = snap;
+}
+
+/**
+ * Formats the next UTC midnight quota reset clearly in the visitor's local timezone
+ * and explicitly shows Bangladesh Time (06:00 AM BST, UTC+6).
+ */
+export function formatDailyResetLabel(resetsAtUtcIso?: string): string {
+  const iso = resetsAtUtcIso || new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1, 0, 0, 0)).toISOString();
+  try {
+    const dt = new Date(iso);
+    const localTime = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(dt);
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    if (tz === "Asia/Dhaka") {
+      return `Resets 06:00 AM BST (00:00 UTC)`;
+    }
+    return `Resets ${localTime} · 06:00 AM BST`;
+  } catch {
+    return "Resets 00:00 UTC · 06:00 AM BST";
+  }
+}
+
+/**
+ * Ensures this browser/app holds a valid server-signed HMAC-SHA256 guest token before
+ * making anonymous Cloud AI or guest metadata requests (replaces spoofable X-Bayan-Session).
+ */
+export async function ensureSignedGuestSession(forceRefresh = false): Promise<{
+  token: string | null;
+  dailyUsage: DailyUsageSnapshotClient | null;
+}> {
+  const existing = getStoredGuestToken();
+  if (existing && !forceRefresh && cachedDailyUsage) {
+    return { token: existing, dailyUsage: cachedDailyUsage };
+  }
+  try {
+    const headers: Record<string, string> = {
+      "X-Bayan-Requested-With": "BayanStudio",
+    };
+    if (existing) headers["X-Bayan-Guest-Token"] = existing;
+    const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/guest/session`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+    });
+    if (!resp.ok) return { token: existing, dailyUsage: cachedDailyUsage };
+    const data = (await resp.json()) as {
+      guest_token?: string;
+      daily_usage?: DailyUsageSnapshotClient;
+    };
+    if (data.guest_token) setStoredGuestToken(data.guest_token);
+    if (data.daily_usage) cachedDailyUsage = data.daily_usage;
+    return { token: data.guest_token || existing, dailyUsage: data.daily_usage || cachedDailyUsage };
+  } catch {
+    return { token: existing, dailyUsage: cachedDailyUsage };
+  }
+}
 
 export const DEFAULT_CLOUD_ROUTING_PREFS: CloudAiRoutingPrefs = {
   preset: "auto",
@@ -337,12 +451,23 @@ export function getProviderUiStatus(
 
 async function syncRoutingPrefsToCloudD1(prefs: CloudAiRoutingPrefs): Promise<void> {
   try {
+    const guest = await ensureSignedGuestSession();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Bayan-Requested-With": "BayanStudio",
+      "X-Bayan-Session": getCloudSessionId(),
+    };
+    if (guest.token) headers["X-Bayan-Guest-Token"] = guest.token;
+    try {
+      const authTok = localStorage.getItem("bayan_v7_auth_token");
+      if (authTok && authTok.length >= 32) headers.Authorization = `Bearer ${authTok}`;
+    } catch {
+      /* ignore */
+    }
     await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/preferences`, {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Bayan-Session": getCloudSessionId(),
-      },
+      headers,
+      credentials: "include",
       body: JSON.stringify({
         preferred_provider: prefs.preset,
         preferred_asr_provider: prefs.asrProvider,
@@ -524,20 +649,31 @@ export async function syncProjectMetadataToCloudD1(payload: {
   segments: Array<{ start_sec: number; end_sec: number; original_text: string; english_text: string }>;
 }): Promise<boolean> {
   try {
+    const guest = await ensureSignedGuestSession();
     const compactSegs = payload.segments.slice(0, 400).map((s) => ({
       start_sec: s.start_sec,
       end_sec: s.end_sec,
       original_text: s.original_text,
       translated_text: s.english_text,
     }));
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Bayan-Requested-With": "BayanStudio",
+      "X-Bayan-Session": getCloudSessionId(),
+    };
+    if (guest.token) headers["X-Bayan-Guest-Token"] = guest.token;
+    try {
+      const authTok = localStorage.getItem("bayan_v7_auth_token");
+      if (authTok && authTok.length >= 32) headers.Authorization = `Bearer ${authTok}`;
+    } catch {
+      /* ignore */
+    }
     const resp = await fetch(
       `${DEFAULT_CLOUD_API_BASE}/v1/projects/${encodeURIComponent(payload.projectId)}`,
       {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Bayan-Session": getCloudSessionId(),
-        },
+        headers,
+        credentials: "include",
         body: JSON.stringify({
           title: payload.title,
           source_language: payload.sourceLanguage,
@@ -872,12 +1008,19 @@ export async function runCloudAiPipeline(opts: {
       return null;
     }
   })();
+  let guestToken = getStoredGuestToken();
+  if (!authToken) {
+    const gs = await ensureSignedGuestSession();
+    guestToken = gs.token;
+  }
   const geminiConsentActive = prefs.geminiConsentGranted || byokHeaders["X-Bayan-Gemini-Consent"] === "true";
   const openRouterConsentActive = prefs.openRouterConsentGranted || byokHeaders["X-Bayan-OpenRouter-Consent"] === "true";
 
   const routingHeaders: Record<string, string> = {
     ...byokHeaders,
+    "X-Bayan-Requested-With": "BayanStudio",
     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    ...(!authToken && guestToken ? { "X-Bayan-Guest-Token": guestToken } : {}),
     "X-Bayan-Preferred-Asr": prefs.asrProvider,
     "X-Bayan-Preferred-Mt": prefs.mtProvider,
     "X-Bayan-Allow-Fallback": prefs.allowFallback ? "true" : "false",
@@ -1091,6 +1234,7 @@ export async function runCloudAiPipeline(opts: {
               "X-Bayan-Chunk-Index": String(ch.index),
               ...routingHeaders,
             },
+            credentials: "include",
             body: form,
             signal: ctrl.signal,
           });
@@ -1206,14 +1350,23 @@ export async function retranslateSegmentsCloud(opts: {
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "X-Bayan-Requested-With": "BayanStudio",
     "X-Bayan-Session": getCloudSessionId(),
     ...byokHeaders,
   };
+  let hasAuth = false;
   try {
     const t = localStorage.getItem("bayan_v7_auth_token");
-    if (t && t.length >= 32) headers.Authorization = `Bearer ${t}`;
+    if (t && t.length >= 32) {
+      headers.Authorization = `Bearer ${t}`;
+      hasAuth = true;
+    }
   } catch {
     /* ignore */
+  }
+  if (!hasAuth) {
+    const gs = await ensureSignedGuestSession();
+    if (gs.token) headers["X-Bayan-Guest-Token"] = gs.token;
   }
   if (geminiConsentActive) headers["X-Bayan-Gemini-Consent"] = "true";
   if (openRouterConsentActive) headers["X-Bayan-OpenRouter-Consent"] = "true";
@@ -1221,6 +1374,7 @@ export async function retranslateSegmentsCloud(opts: {
   const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/translate-segments`, {
     method: "POST",
     headers,
+    credentials: "include",
     body: JSON.stringify({
       source_language: opts.sourceLanguage || "ar",
       target_language: opts.targetLanguage || "en",

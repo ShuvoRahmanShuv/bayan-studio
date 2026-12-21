@@ -7,7 +7,15 @@
  * - Analytics events send allowlisted funnel event names only — zero media, audio, or transcript content.
  */
 
-import { DEFAULT_CLOUD_API_BASE, getCloudSessionId } from "./cloudAiClient";
+import {
+  DEFAULT_CLOUD_API_BASE,
+  type DailyUsageSnapshotClient,
+  ensureSignedGuestSession,
+  getCloudSessionId,
+  getStoredGuestToken,
+  setCachedDailyUsage,
+  setStoredGuestToken,
+} from "./cloudAiClient";
 
 const AUTH_TOKEN_KEY = "bayan_v7_auth_token";
 
@@ -25,13 +33,19 @@ export interface V7UserProfile {
 export interface V7PlanInfo {
   plan_id: string;
   display_name: string;
-  monthly_audio_minutes: number;
-  daily_chunks: number;
+  daily_audio_minutes?: number;
+  target_daily_audio_minutes?: number;
+  monthly_fair_use_minutes?: number;
+  monthly_audio_minutes?: number;
+  daily_chunks?: number;
+  max_concurrent_jobs?: number;
   max_job_duration_sec: number;
   max_saved_projects: number;
   cloud_sync_allowed: boolean;
   monthly_price_usd: number;
   annual_price_usd: number;
+  one_time_price_usd?: number;
+  credit_pack_minutes?: number;
   active_for_checkout: boolean;
 }
 
@@ -49,6 +63,7 @@ export interface V7AccountUsage {
   plan_id: string;
   plan_name: string;
   month_resets_at_utc: string;
+  daily?: DailyUsageSnapshotClient;
 }
 
 export interface V7AuthSessionState {
@@ -56,6 +71,7 @@ export interface V7AuthSessionState {
   user: V7UserProfile | null;
   plan: V7PlanInfo | null;
   usage: V7AccountUsage | null;
+  daily_usage?: DailyUsageSnapshotClient | null;
 }
 
 export interface V7SyncedProject {
@@ -97,8 +113,11 @@ export function getAuthHeaders(): Record<string, string> {
 }
 
 async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const guestTok = getStoredGuestToken();
   const headers: Record<string, string> = {
+    "X-Bayan-Requested-With": "BayanStudio",
     "X-Bayan-Session": getCloudSessionId(),
+    ...(guestTok ? { "X-Bayan-Guest-Token": guestTok } : {}),
     ...getAuthHeaders(),
     ...(init.headers as Record<string, string> | undefined),
   };
@@ -110,6 +129,8 @@ async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: "include",
   });
+  const rotatedGuest = resp.headers.get("X-Bayan-Guest-Token");
+  if (rotatedGuest) setStoredGuestToken(rotatedGuest);
   const text = await resp.text();
   let parsed: Record<string, unknown> = {};
   try {
@@ -123,11 +144,31 @@ async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+export async function fetchDailyUsageSnapshot(): Promise<DailyUsageSnapshotClient | null> {
+  try {
+    const res = await apiJson<{ authenticated: boolean; guest_token?: string; daily_usage?: DailyUsageSnapshotClient }>(
+      "/v1/usage/daily",
+      { method: "GET" },
+    );
+    if (res.guest_token) setStoredGuestToken(res.guest_token);
+    if (res.daily_usage) setCachedDailyUsage(res.daily_usage);
+    return res.daily_usage || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchAuthSession(): Promise<V7AuthSessionState> {
   try {
-    return await apiJson<V7AuthSessionState>("/v1/auth/me", { method: "GET" });
+    const res = await apiJson<V7AuthSessionState>("/v1/auth/me", { method: "GET" });
+    if (!res.authenticated && !res.daily_usage) {
+      const gs = await ensureSignedGuestSession();
+      return { ...res, daily_usage: gs.dailyUsage };
+    }
+    if (res.daily_usage) setCachedDailyUsage(res.daily_usage);
+    return res;
   } catch {
-    return { authenticated: false, user: null, plan: null, usage: null };
+    return { authenticated: false, user: null, plan: null, usage: null, daily_usage: null };
   }
 }
 
@@ -144,7 +185,8 @@ export async function registerAccount(
     },
   );
   if (res.token) setStoredAuthToken(res.token);
-  return { authenticated: true, user: res.user, plan: null, usage: res.usage };
+  if (res.usage?.daily) setCachedDailyUsage(res.usage.daily);
+  return { authenticated: true, user: res.user, plan: null, usage: res.usage, daily_usage: res.usage?.daily || null };
 }
 
 export async function loginAccount(email: string, password: string): Promise<V7AuthSessionState> {
@@ -156,12 +198,22 @@ export async function loginAccount(email: string, password: string): Promise<V7A
     },
   );
   if (res.token) setStoredAuthToken(res.token);
-  return { authenticated: true, user: res.user, plan: null, usage: res.usage };
+  if (res.usage?.daily) setCachedDailyUsage(res.usage.daily);
+  return { authenticated: true, user: res.user, plan: null, usage: res.usage, daily_usage: res.usage?.daily || null };
 }
 
 export async function logoutAccount(): Promise<void> {
   try {
     await apiJson("/v1/auth/logout", { method: "POST" });
+  } finally {
+    setStoredAuthToken(null);
+  }
+}
+
+export async function logoutAllAccountSessions(): Promise<number> {
+  try {
+    const res = await apiJson<{ ok: boolean; revoked_sessions?: number }>("/v1/auth/logout-all", { method: "POST" });
+    return Number(res.revoked_sessions || 0);
   } finally {
     setStoredAuthToken(null);
   }
@@ -179,11 +231,13 @@ export async function updateAccountProfile(patch: {
   cloud_sync_enabled?: boolean;
   current_password?: string;
   new_password?: string;
-}): Promise<{ user: V7UserProfile; usage: V7AccountUsage }> {
-  return apiJson<{ user: V7UserProfile; usage: V7AccountUsage }>("/v1/account", {
+}): Promise<{ user: V7UserProfile; usage: V7AccountUsage; token?: string }> {
+  const res = await apiJson<{ user: V7UserProfile; usage: V7AccountUsage; token?: string }>("/v1/account", {
     method: "PATCH",
     body: JSON.stringify(patch),
   });
+  if (res.token) setStoredAuthToken(res.token);
+  return res;
 }
 
 export async function exportAccountDataJson(): Promise<void> {
@@ -275,7 +329,7 @@ export async function deleteAccountCloudProject(projectId: string): Promise<void
   });
 }
 
-export async function previewUpgradePlan(planId: "creator" | "pro"): Promise<{ checkout_live: boolean; message: string }> {
+export async function previewUpgradePlan(planId: "creator" | "pro" | "credit_pack"): Promise<{ checkout_live: boolean; message: string }> {
   return apiJson("/v1/billing/checkout-preview", {
     method: "POST",
     body: JSON.stringify({ plan_id: planId }),
@@ -296,17 +350,20 @@ export function trackProductEvent(
   meta?: Record<string, string | number | boolean>,
 ): void {
   try {
+    const guestTok = getStoredGuestToken();
     void fetch(`${DEFAULT_CLOUD_API_BASE}/v1/events`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-Bayan-Requested-With": "BayanStudio",
         "X-Bayan-Session": getCloudSessionId(),
+        ...(guestTok ? { "X-Bayan-Guest-Token": guestTok } : {}),
         ...getAuthHeaders(),
       },
       credentials: "include",
       keepalive: true,
       body: JSON.stringify({ event, meta }),
-    });
+    }).catch(() => undefined);
   } catch {
     /* non-blocking analytics */
   }

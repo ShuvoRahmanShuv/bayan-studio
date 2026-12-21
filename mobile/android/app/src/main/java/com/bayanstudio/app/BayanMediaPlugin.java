@@ -257,6 +257,30 @@ public class BayanMediaPlugin extends Plugin {
         return "video/mp4";
     }
 
+    private boolean isPathWithinDir(File target, File allowedDir) {
+        try {
+            String canonDir = allowedDir.getCanonicalPath();
+            String canonTarget = target.getCanonicalPath();
+            return canonTarget.startsWith(canonDir + File.separator);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isAllowedUploadEndpoint(URL url) {
+        if (url == null) return false;
+        if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
+        String host = url.getHost() != null ? url.getHost().toLowerCase() : "";
+        return "bayan-studio-api.bayan-studio.workers.dev".equals(host)
+                || host.endsWith(".bayan-studio.workers.dev");
+    }
+
+    private String sanitizeHeaderToken(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String cleaned = raw.replaceAll("[\\r\\n\"\\\\]", "").trim();
+        return cleaned.isEmpty() ? fallback : cleaned;
+    }
+
     /**
      * Native streaming audio chunk extraction:
      * - Zero-transcode MediaExtractor -> MediaMuxer (.m4a) for AAC tracks (~0.2s, ~450 KB/min, < 1 MB RAM!)
@@ -271,9 +295,10 @@ public class BayanMediaPlugin extends Plugin {
             return;
         }
         ioPool.execute(() -> {
+            File srcDir = new File(getContext().getCacheDir(), "bayan_sources");
             File srcFile = new File(sourcePath);
-            if (!srcFile.exists()) {
-                call.reject("Source media file not found");
+            if (!srcFile.exists() || !isPathWithinDir(srcFile, srcDir)) {
+                call.reject("Source media file not found or outside allowed workspace");
                 return;
             }
             File chunkDir = new File(getContext().getCacheDir(), "bayan_chunks");
@@ -584,16 +609,22 @@ public class BayanMediaPlugin extends Plugin {
         }
 
         ioPool.execute(() -> {
+            File chunkDir = new File(getContext().getCacheDir(), "bayan_chunks");
             File chunkFile = new File(filePath);
-            if (!chunkFile.exists()) {
-                call.reject("Audio chunk file missing");
+            if (!chunkFile.exists() || !isPathWithinDir(chunkFile, chunkDir)) {
+                call.reject("Audio chunk file missing or outside allowed cache directory");
                 return;
             }
             HttpURLConnection conn = null;
             try {
-                String boundary = "----BayanBoundary" + UUID.randomUUID().toString().replace("-", "");
                 URL url = new URL(endpointUrl);
+                if (!isAllowedUploadEndpoint(url)) {
+                    call.reject("Blocked upload to non-allowlisted endpoint (HTTPS Bayan API only)");
+                    return;
+                }
+                String boundary = "----BayanBoundary" + UUID.randomUUID().toString().replace("-", "");
                 conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
                 conn.setRequestMethod("POST");
                 conn.setDoOutput(true);
                 conn.setDoInput(true);
@@ -602,21 +633,26 @@ public class BayanMediaPlugin extends Plugin {
                 conn.setChunkedStreamingMode(16384);
                 conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
                 conn.setRequestProperty("Origin", "https://localhost");
-                conn.setRequestProperty("X-Bayan-Session", sessionId);
-                conn.setRequestProperty("X-Bayan-Job-Id", jobId);
+                conn.setRequestProperty("X-Bayan-Requested-With", "BayanStudio");
+                conn.setRequestProperty("X-Bayan-Session", sanitizeHeaderToken(sessionId, "android_session"));
+                conn.setRequestProperty("X-Bayan-Job-Id", sanitizeHeaderToken(jobId, "job"));
                 conn.setRequestProperty("X-Bayan-Chunk-Index", String.valueOf(chunkIndex));
                 if (extraHeaders != null) {
                     java.util.Iterator<String> keys = extraHeaders.keys();
                     while (keys.hasNext()) {
                         String hk = keys.next();
-                        if (hk != null && hk.startsWith("X-Bayan-")) {
-                            String hv = extraHeaders.optString(hk, "");
-                            if (!hv.isEmpty() && hv.length() <= 256) {
+                        boolean allowedHdr = hk != null && (hk.startsWith("X-Bayan-") || "Authorization".equals(hk));
+                        if (allowedHdr) {
+                            String hv = sanitizeHeaderToken(extraHeaders.optString(hk, ""), "");
+                            if (!hv.isEmpty() && hv.length() <= 320) {
                                 conn.setRequestProperty(hk, hv);
                             }
                         }
                     }
                 }
+
+                String safeChunkName = sanitizeHeaderToken(chunkFile.getName(), "chunk.m4a").replaceAll("[^a-zA-Z0-9._-]", "_");
+                String safeMime = sanitizeHeaderToken(mimeType, "audio/mp4");
 
                 try (DataOutputStream out = new DataOutputStream(conn.getOutputStream())) {
                     writeFormField(out, boundary, "source_language", sourceLanguage);
@@ -630,8 +666,8 @@ public class BayanMediaPlugin extends Plugin {
                     }
 
                     out.writeBytes("--" + boundary + "\r\n");
-                    out.writeBytes("Content-Disposition: form-data; name=\"audio\"; filename=\"" + chunkFile.getName() + "\"\r\n");
-                    out.writeBytes("Content-Type: " + mimeType + "\r\n\r\n");
+                    out.writeBytes("Content-Disposition: form-data; name=\"audio\"; filename=\"" + safeChunkName + "\"\r\n");
+                    out.writeBytes("Content-Type: " + safeMime + "\r\n\r\n");
                     try (InputStream fis = new BufferedInputStream(new FileInputStream(chunkFile), 16384)) {
                         byte[] buf = new byte[16384];
                         int n;
@@ -707,9 +743,10 @@ public class BayanMediaPlugin extends Plugin {
             return;
         }
 
+        File srcDir = new File(getContext().getCacheDir(), "bayan_sources");
         File srcFile = new File(sourceUriStr);
-        if (!srcFile.exists()) {
-            call.reject("Source video file no longer exists in cache");
+        if (!srcFile.exists() || !isPathWithinDir(srcFile, srcDir)) {
+            call.reject("Source video file no longer exists or is outside allowed cache");
             return;
         }
 
@@ -908,8 +945,14 @@ public class BayanMediaPlugin extends Plugin {
             return;
         }
         File file = new File(filePath);
-        if (!file.exists()) {
-            call.reject("Exported video file not found");
+        File extExports = getContext().getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+        File allowedExtDir = extExports != null ? new File(extExports, "BayanStudio") : null;
+        File allowedIntDir = new File(getContext().getFilesDir(), "BayanStudio");
+        boolean inAllowedExportDir =
+                (allowedExtDir != null && isPathWithinDir(file, allowedExtDir))
+                        || isPathWithinDir(file, allowedIntDir);
+        if (!file.exists() || !inAllowedExportDir) {
+            call.reject("Exported video file not found or outside allowed export directory");
             return;
         }
         try {

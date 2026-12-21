@@ -220,7 +220,7 @@ export const EXPANSION_PAGES = [
       "Translate English, Arabic, Urdu, Hindi, or Persian videos into natural Bangladeshi Bangla (বাংলা) subtitles. Edit timing, style boxes, and burn MP4 locally.",
     h1: "Translate English, Arabic, and World Videos Into Natural Bangla Subtitles",
     lead:
-      "Set Source Language and Target Language independently in Bayan Studio v8.2. Transcribe English, Arabic, Urdu, Hindi, or Persian speech, translate into natural Bangladeshi Bangla (bn-BD), and render burned-in MP4 or SRT/VTT/ASS files on your device.",
+      "Set Source Language and Target Language independently in Bayan Studio v8.3. Transcribe English, Arabic, Urdu, Hindi, or Persian speech, translate into natural Bangladeshi Bangla (bn-BD), and render burned-in MP4 or SRT/VTT/ASS files on your device.",
     secondaryCta: { href: "/bn/", label: "বাংলায় পড়ুন (/bn/)" },
     bodyHtml: `
     <section class="section">

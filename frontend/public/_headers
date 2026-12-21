@@ -1,11 +1,10 @@
 /*
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: credentialless
-  Cross-Origin-Resource-Policy: same-origin
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://bayan-studio.pages.dev; media-src 'self' blob: data:; connect-src 'self' https://bayan-studio-api.bayan-studio.workers.dev https://*.bayan-studio.workers.dev https://huggingface.co https://*.hf.co https://cdn-lfs.hf.co https://cdn-lfs-us-1.hf.co https://cdn.jsdelivr.net http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 /
   Cache-Control: public, max-age=300, must-revalidate
@@ -20,28 +19,45 @@
   Cache-Control: public, max-age=300, must-revalidate
 
 /studio
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: noindex, nofollow
 
 /studio/
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: noindex, nofollow
 
 /studio/index.html
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
   Cache-Control: no-cache, no-store, must-revalidate
   X-Robots-Tag: noindex, nofollow
 
 /robots.txt
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=300, must-revalidate
+  Cross-Origin-Resource-Policy: cross-origin
 
 /sitemap.xml
   Content-Type: application/xml; charset=utf-8
   Cache-Control: public, max-age=300, must-revalidate
+  Cross-Origin-Resource-Policy: cross-origin
+
+/sitemap.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+  Cross-Origin-Resource-Policy: cross-origin
 
 /bayanstudio7v0indexnowkey20261211.txt
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=3600
+  Cross-Origin-Resource-Policy: cross-origin
 
 /seo.css
   Cache-Control: public, max-age=3600, must-revalidate
@@ -51,6 +67,7 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+  Cross-Origin-Resource-Policy: cross-origin
 
 /manifest.webmanifest
   Content-Type: application/manifest+json; charset=utf-8
@@ -58,9 +75,12 @@
 
 /media/*
   Cache-Control: public, max-age=604800
+  Cross-Origin-Resource-Policy: cross-origin
 
 /brand/*
   Cache-Control: public, max-age=604800
+  Cross-Origin-Resource-Policy: cross-origin
 
 /icons/*
   Cache-Control: public, max-age=604800
+  Cross-Origin-Resource-Policy: cross-origin

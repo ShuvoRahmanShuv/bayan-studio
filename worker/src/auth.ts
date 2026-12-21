@@ -12,11 +12,34 @@
  * - Every account-scoped query filters explicitly by authenticated `user_id`.
  */
 
+import { getDailyUsageSnapshot, type DailyUsageSnapshot } from "./dailyQuota";
 import type { Env } from "./providers/types";
 
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const PBKDF2_ITERATIONS = 100_000;
+// Pre-baked dummy PBKDF2 hash used on unknown login emails to equalize response latency (anti-enumeration timing defense)
+const DUMMY_PBKDF2_HASH =
+  "pbkdf2_sha256$100000$0123456789abcdef0123456789abcdef$abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+const COMMON_WEAK_PASSWORDS = new Set([
+  "password",
+  "password1",
+  "password123",
+  "12345678",
+  "123456789",
+  "1234567890",
+  "qwerty123",
+  "qwertyui",
+  "admin123",
+  "letmein1",
+  "welcome1",
+  "bayan123",
+  "bayanstudio",
+  "00000000",
+  "11111111",
+  "aaaaaaaa",
+]);
 
 export interface AuthUser {
   user_id: string;
@@ -56,6 +79,7 @@ export interface AccountUsageSnapshot {
   plan_id: string;
   plan_name: string;
   month_resets_at_utc: string;
+  daily?: DailyUsageSnapshot;
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -139,8 +163,10 @@ export function extractAuthToken(request: Request): string | null {
   return match ? match[1] : null;
 }
 
-export function buildSessionCookie(token: string, maxAgeSec: number): string {
-  return `bayan_session=${token}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${maxAgeSec}`;
+export function buildSessionCookie(token: string, maxAgeSec: number, request?: Request): string {
+  const isHttps = !request || request.url.startsWith("https://");
+  const sameSite = isHttps ? "None; Secure" : "Lax";
+  return `bayan_session=${token}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAgeSec}`;
 }
 
 export function nextUtcMonthIso(): string {
@@ -154,8 +180,8 @@ export async function getPlanConfig(env: Env, planId: string): Promise<PlanConfi
     guest: {
       plan_id: "guest",
       display_name: "Guest (No Account)",
-      monthly_audio_minutes: 15,
-      daily_chunks: 15,
+      monthly_audio_minutes: 900,
+      daily_chunks: 35,
       max_job_duration_sec: 660,
       max_saved_projects: 0,
       cloud_sync_allowed: false,
@@ -166,37 +192,49 @@ export async function getPlanConfig(env: Env, planId: string): Promise<PlanConfi
     free: {
       plan_id: "free",
       display_name: "Free Account",
-      monthly_audio_minutes: 30,
-      daily_chunks: 30,
-      max_job_duration_sec: 660,
-      max_saved_projects: 20,
+      monthly_audio_minutes: 1800,
+      daily_chunks: 70,
+      max_job_duration_sec: 900,
+      max_saved_projects: 30,
       cloud_sync_allowed: true,
       monthly_price_usd: 0,
       annual_price_usd: 0,
       active_for_checkout: false,
     },
+    credit_pack: {
+      plan_id: "credit_pack",
+      display_name: "Credit Pack (One-Time · Planned)",
+      monthly_audio_minutes: 300,
+      daily_chunks: 150,
+      max_job_duration_sec: 1800,
+      max_saved_projects: 50,
+      cloud_sync_allowed: true,
+      monthly_price_usd: 1.99,
+      annual_price_usd: 1.99,
+      active_for_checkout: false,
+    },
     creator: {
       plan_id: "creator",
       display_name: "Creator (Planned)",
-      monthly_audio_minutes: 300,
-      daily_chunks: 120,
+      monthly_audio_minutes: 1500,
+      daily_chunks: 160,
       max_job_duration_sec: 1800,
-      max_saved_projects: 100,
+      max_saved_projects: 150,
       cloud_sync_allowed: true,
-      monthly_price_usd: 9,
-      annual_price_usd: 84,
+      monthly_price_usd: 2.99,
+      annual_price_usd: 26.99,
       active_for_checkout: false,
     },
     pro: {
       plan_id: "pro",
       display_name: "Pro Studio (Planned)",
-      monthly_audio_minutes: 1200,
-      daily_chunks: 400,
+      monthly_audio_minutes: 3600,
+      daily_chunks: 320,
       max_job_duration_sec: 3600,
       max_saved_projects: 500,
       cloud_sync_allowed: true,
-      monthly_price_usd: 24,
-      annual_price_usd: 228,
+      monthly_price_usd: 5.99,
+      annual_price_usd: 54.99,
       active_for_checkout: false,
     },
   };
@@ -310,6 +348,14 @@ export async function registerUser(
   if (!password || password.length < 8 || password.length > 128) {
     return { ok: false, code: "WEAK_PASSWORD", status: 400, message: "Password must be 8–128 characters long." };
   }
+  if (COMMON_WEAK_PASSWORDS.has(password.toLowerCase()) || password.toLowerCase() === email) {
+    return {
+      ok: false,
+      code: "WEAK_PASSWORD",
+      status: 400,
+      message: "Choose a stronger password that is not a common word or your email address.",
+    };
+  }
   const displayName = (displayNameRaw || email.split("@")[0]).trim().slice(0, 64);
 
   const existing = await env.DB.prepare(`SELECT user_id FROM users WHERE email = ?`).bind(email).first();
@@ -359,10 +405,12 @@ export async function loginUser(
   emailRaw: string,
   password: string,
   userAgent: string,
+  priorToken?: string | null,
 ): Promise<{ ok: true; user: AuthUser; token: string } | { ok: false; code: string; status: number; message: string }> {
   if (!env.DB) return { ok: false, code: "DB_UNAVAILABLE", status: 503, message: "Database temporarily unavailable." };
   const email = normalizeEmail(emailRaw);
-  if (!isValidEmail(email) || !password) {
+  if (!isValidEmail(email) || !password || password.length > 128) {
+    await verifyPassword("dummy-password", DUMMY_PBKDF2_HASH);
     return { ok: false, code: "INVALID_CREDENTIALS", status: 401, message: "Invalid email or password." };
   }
   const row = await env.DB.prepare(
@@ -372,11 +420,19 @@ export async function loginUser(
     .bind(email)
     .first<Record<string, unknown>>();
   if (!row) {
+    // Equalize PBKDF2 computation time on missing account to prevent timing-based email enumeration
+    await verifyPassword(password, DUMMY_PBKDF2_HASH);
     return { ok: false, code: "INVALID_CREDENTIALS", status: 401, message: "Invalid email or password." };
   }
   const valid = await verifyPassword(password, String(row.password_hash || ""));
   if (!valid) {
     return { ok: false, code: "INVALID_CREDENTIALS", status: 401, message: "Invalid email or password." };
+  }
+
+  // Session rotation / anti-session-fixation: revoke any previously presented token before issuing a fresh one
+  if (priorToken) {
+    const oldHash = await sha256Hex(priorToken);
+    await env.DB.prepare(`DELETE FROM auth_sessions WHERE token_hash = ?`).bind(oldHash).run();
   }
 
   const nowIso = new Date().toISOString();
@@ -419,6 +475,12 @@ export async function logoutSession(env: Env, request: Request): Promise<void> {
   await env.DB.prepare(`DELETE FROM auth_sessions WHERE token_hash = ?`).bind(tokenHash).run();
 }
 
+export async function logoutAllSessions(env: Env, userId: string): Promise<number> {
+  if (!env.DB) return 0;
+  const res = await env.DB.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).bind(userId).run();
+  return Number(res.meta?.changes || 0);
+}
+
 export async function createPasswordResetRequest(
   env: Env,
   emailRaw: string,
@@ -444,7 +506,11 @@ export async function updateAccountSettings(
   env: Env,
   userId: string,
   patch: { display_name?: string; cloud_sync_enabled?: boolean; current_password?: string; new_password?: string },
-): Promise<{ ok: true; user: AuthUser } | { ok: false; status: number; code: string; message: string }> {
+  userAgent = "",
+): Promise<
+  | { ok: true; user: AuthUser; passwordChanged?: boolean; newToken?: string }
+  | { ok: false; status: number; code: string; message: string }
+> {
   if (!env.DB) return { ok: false, status: 503, code: "DB_UNAVAILABLE", message: "Database unavailable." };
   const row = await env.DB.prepare(
     `SELECT user_id, email, display_name, password_hash, email_verified, plan_id, cloud_sync_enabled, created_at, last_login_at
@@ -463,6 +529,8 @@ export async function updateAccountSettings(
     nextSync = patch.cloud_sync_enabled;
   }
   let nextPwdHash = String(row.password_hash);
+  let passwordChanged = false;
+  let newToken: string | undefined;
   if (patch.new_password) {
     if (!patch.current_password || !(await verifyPassword(patch.current_password, nextPwdHash))) {
       return { ok: false, status: 401, code: "INVALID_CURRENT_PASSWORD", message: "Current password is incorrect." };
@@ -470,7 +538,11 @@ export async function updateAccountSettings(
     if (patch.new_password.length < 8 || patch.new_password.length > 128) {
       return { ok: false, status: 400, code: "WEAK_PASSWORD", message: "New password must be 8–128 characters." };
     }
+    if (COMMON_WEAK_PASSWORDS.has(patch.new_password.toLowerCase())) {
+      return { ok: false, status: 400, code: "WEAK_PASSWORD", message: "Choose a stronger password." };
+    }
     nextPwdHash = await hashPassword(patch.new_password);
+    passwordChanged = true;
   }
 
   const nowIso = new Date().toISOString();
@@ -480,8 +552,24 @@ export async function updateAccountSettings(
     .bind(nextName, nextSync ? 1 : 0, nextPwdHash, nowIso, userId)
     .run();
 
+  // Revoke ALL existing sessions on password change and issue one freshly rotated session token
+  if (passwordChanged) {
+    await env.DB.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).bind(userId).run();
+    newToken = generateRandomToken(32);
+    const newTokenHash = await sha256Hex(newToken);
+    const uaHash = await sha256Hex(userAgent || "unknown");
+    await env.DB.prepare(
+      `INSERT INTO auth_sessions (token_hash, user_id, expires_at, user_agent_hash, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(newTokenHash, userId, Date.now() + SESSION_TTL_MS, uaHash.slice(0, 24), nowIso)
+      .run();
+  }
+
   return {
     ok: true,
+    passwordChanged,
+    newToken,
     user: {
       user_id: userId,
       email: String(row.email),
@@ -497,18 +585,35 @@ export async function updateAccountSettings(
 
 export async function deleteUserAccount(env: Env, userId: string): Promise<boolean> {
   if (!env.DB) return false;
+  const ownerKey = `user:${userId}`;
   await env.DB.prepare(`DELETE FROM user_projects WHERE user_id = ?`).bind(userId).run();
   await env.DB.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).bind(userId).run();
   await env.DB.prepare(`DELETE FROM password_reset_tokens WHERE user_id = ?`).bind(userId).run();
   await env.DB.prepare(`DELETE FROM account_usage WHERE user_id = ?`).bind(userId).run();
   await env.DB.prepare(`DELETE FROM billing_subscriptions WHERE user_id = ?`).bind(userId).run();
+  try {
+    await env.DB.prepare(`DELETE FROM daily_usage_ledger WHERE identity_key = ?`).bind(ownerKey).run();
+    await env.DB.prepare(`DELETE FROM usage_reservations WHERE identity_key = ?`).bind(ownerKey).run();
+    await env.DB.prepare(`DELETE FROM user_credit_balances WHERE user_id = ?`).bind(userId).run();
+    await env.DB.prepare(`DELETE FROM job_owners WHERE owner_key = ?`).bind(ownerKey).run();
+  } catch {
+    /* additive v8.3 tables may not exist in older local envs */
+  }
   await env.DB.prepare(`DELETE FROM users WHERE user_id = ?`).bind(userId).run();
   return true;
 }
 
 export async function getAccountUsage(env: Env, user: AuthUser): Promise<AccountUsageSnapshot> {
   const utcMonth = new Date().toISOString().slice(0, 7);
-  const plan = await getPlanConfig(env, user.plan_id);
+  const [plan, daily] = await Promise.all([
+    getPlanConfig(env, user.plan_id),
+    getDailyUsageSnapshot(env, {
+      identityKey: `user:${user.user_id}`,
+      identityType: "account",
+      planId: user.plan_id,
+      userId: user.user_id,
+    }),
+  ]);
   let audioSec = 0;
   let chunkCount = 0;
   let trReqs = 0;
@@ -541,6 +646,7 @@ export async function getAccountUsage(env: Env, user: AuthUser): Promise<Account
     plan_id: plan.plan_id,
     plan_name: plan.display_name,
     month_resets_at_utc: nextUtcMonthIso(),
+    daily,
   };
 }
 

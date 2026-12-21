@@ -17,6 +17,8 @@ export interface Env {
   PADDLE_WEBHOOK_SECRET?: string;
   PADDLE_ENVIRONMENT?: string;
   ADMIN_DASHBOARD_KEY?: string;
+  GUEST_TOKEN_SECRET?: string;
+  GUEST_IP_DAILY_AUDIO_SEC_CAP?: string;
   API_VERSION?: string;
   DAILY_NEURON_BUDGET?: string;
   GROQ_DAILY_AUDIO_SEC_BUDGET?: string;
@@ -233,6 +235,11 @@ export interface TranscribeChunkResponse {
     openrouter_daily_reqs_used?: number;
     openrouter_daily_req_budget?: number;
     resets_at_utc: string;
+    resets_at_bst_label?: string;
+    user_daily_limit_minutes?: number;
+    user_daily_used_minutes?: number;
+    user_daily_remaining_minutes?: number;
+    user_plan_id?: string;
   };
 }
 
