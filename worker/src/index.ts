@@ -27,12 +27,13 @@ import {
   deleteUserProject,
   duplicateUserProject,
   exportFullUserData,
+  extractAuthToken,
   getAccountUsage,
   getPlanConfig,
   getUserProjectById,
-  listAllPlanConfigs,
   listUserProjects,
   loginUser,
+  logoutAllSessions,
   logoutSession,
   recordAccountUsage,
   registerUser,
@@ -42,10 +43,33 @@ import {
   upsertUserProject,
 } from "./auth";
 import {
-  type PaddleWebhookPayload,
   processPaddleWebhookEvent,
-  verifyPaddleWebhookSignature,
+  verifyPaddleSignature,
 } from "./billing";
+import {
+  getDailyUsageSnapshot,
+  getJobOwner,
+  getPlanDailyEntitlement,
+  listAllDailyPlans,
+  recordJobOwner,
+  releaseDailyAudioQuota,
+  reserveDailyAudioQuota,
+  settleDailyAudioQuota,
+} from "./dailyQuota";
+import {
+  buildGuestCookieHeader,
+  clearRateLimitBucket,
+  consumeRateLimit,
+  getAdminSecurityReport,
+  logSecurityEvent,
+  mintSignedGuestToken,
+  readBoundedBytes,
+  readBoundedJson,
+  resolveVerifiedGuestFromRequest,
+  sanitizeAudioFilename,
+  validateAudioMagicBytes,
+  verifyCsrfProtection,
+} from "./security";
 import {
   deleteSavedProject,
   getDailyQuotaState,
@@ -124,18 +148,22 @@ function isOriginAllowed(origin: string | null): boolean {
   return false;
 }
 
-function corsHeaders(origin: string | null): Record<string, string> {
+function corsHeaders(origin: string | null, apiVersion = "8.3.0"): Record<string, string> {
   const allowed = origin && isOriginAllowed(origin) ? origin : "https://bayan-studio.pages.dev";
   return {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Preferred-Asr, X-Bayan-Asr-Model, X-Bayan-Preferred-Mt, X-Bayan-Mt-Model, X-Bayan-Allow-Fallback, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, X-Bayan-Admin-Key, Paddle-Signature, CF-Turnstile-Token",
+      "Content-Type, Authorization, X-Bayan-Requested-With, X-Bayan-Guest-Token, X-Bayan-Session, X-Bayan-Job-Id, X-Bayan-Chunk-Index, X-Bayan-Preferred-Asr, X-Bayan-Asr-Model, X-Bayan-Preferred-Mt, X-Bayan-Mt-Model, X-Bayan-Allow-Fallback, X-Bayan-Gemini-Consent, X-Bayan-OpenRouter-Consent, X-Bayan-BYOK-Groq, X-Bayan-BYOK-Gemini, X-Bayan-BYOK-Azure-Key, X-Bayan-BYOK-Azure-Region, X-Bayan-BYOK-OpenRouter, X-Bayan-Admin-Key, Paddle-Signature, CF-Turnstile-Token",
+    "Access-Control-Expose-Headers": "X-Bayan-Guest-Token, Retry-After, X-Bayan-Api-Version",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
-    "X-Bayan-Retention": "zero-data-retention",
-    "X-Bayan-Api-Version": "8.1.0",
+    "X-Bayan-Retention": "provider-disclosed",
+    "X-Bayan-Api-Version": apiVersion,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
   };
 }
 
@@ -196,16 +224,42 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get("Origin");
     const url = new URL(request.url);
+    const apiVersion = env.API_VERSION || "8.3.0";
+    const clientIp = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const ipHash = await sha256Short(`ip:${clientIp}`);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      return new Response(null, { status: 204, headers: corsHeaders(origin, apiVersion) });
     }
 
     if (!isOriginAllowed(origin)) {
+      await logSecurityEvent(env, {
+        eventType: "origin_rejected",
+        ipHash,
+        path: url.pathname,
+        statusCode: 403,
+      });
       return jsonResponse({ code: "FORBIDDEN_ORIGIN", message: "Origin not permitted." }, 403, origin);
     }
 
-    const apiVersion = env.API_VERSION || "7.0.0";
+    // Global CSRF enforcement on mutating endpoints (exempts HMAC-verified Paddle webhooks)
+    if (url.pathname !== "/v1/billing/webhooks/paddle") {
+      const csrfCheck = verifyCsrfProtection(request, isOriginAllowed);
+      if (!csrfCheck.ok) {
+        await logSecurityEvent(env, {
+          eventType: "csrf_rejected",
+          ipHash,
+          path: url.pathname,
+          statusCode: 403,
+        });
+        return jsonResponse(
+          { code: "CSRF_REJECTED", message: csrfCheck.reason || "Cross-site mutation rejected." },
+          403,
+          origin,
+        );
+      }
+    }
+
     const dailyBudget = Number(env.DAILY_NEURON_BUDGET || "9200");
     const groqDailySecBudget = Number(env.GROQ_DAILY_AUDIO_SEC_BUDGET || "26000");
     const azureMonthlySecBudget = Number(env.AZURE_MONTHLY_AUDIO_SEC_BUDGET || "16500");
@@ -380,10 +434,104 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // V7 PUBLIC PLANS & MONETIZATION CONFIGURATION (Zero Live Billing Until Owner Approval)
+    // V8.3 SIGNED ANONYMOUS GUEST SESSION & AUTHORITATIVE DAILY USAGE
+    // ----------------------------------------------------------------
+    if ((request.method === "POST" || request.method === "GET") && url.pathname === "/v1/guest/session") {
+      const existingGuest = await resolveVerifiedGuestFromRequest(env, request);
+      if (existingGuest) {
+        const daily = await getDailyUsageSnapshot(env, {
+          identityKey: `guest:${existingGuest.guestHash}`,
+          identityType: "guest",
+          planId: "guest",
+        });
+        return jsonResponse(
+          {
+            guest_token: existingGuest.token,
+            expires_at_sec: existingGuest.expiresAtSec,
+            daily_usage: daily,
+          },
+          200,
+          origin,
+          {
+            "Set-Cookie": buildGuestCookieHeader(existingGuest.token, request),
+            "X-Bayan-Guest-Token": existingGuest.token,
+          },
+        );
+      }
+      const rl = await consumeRateLimit(env, `rl:guest_mint:${ipHash}`, 25, 3600, 0);
+      if (!rl.allowed) {
+        await logSecurityEvent(env, {
+          eventType: "rate_limit_triggered",
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "guest_mint" },
+        });
+        return jsonResponse(
+          {
+            code: "RATE_LIMITED",
+            message: "Too many anonymous session requests from this network. Please wait and retry.",
+            retry_after_sec: rl.retryAfterSec,
+          },
+          429,
+          origin,
+          { "Retry-After": String(rl.retryAfterSec) },
+        );
+      }
+      const minted = await mintSignedGuestToken(env);
+      const daily = await getDailyUsageSnapshot(env, {
+        identityKey: `guest:${minted.guestHash}`,
+        identityType: "guest",
+        planId: "guest",
+      });
+      return jsonResponse(
+        {
+          guest_token: minted.token,
+          expires_at_sec: minted.expiresAtSec,
+          daily_usage: daily,
+        },
+        201,
+        origin,
+        {
+          "Set-Cookie": buildGuestCookieHeader(minted.token, request),
+          "X-Bayan-Guest-Token": minted.token,
+        },
+      );
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/usage/daily") {
+      const authUser = await authenticateRequest(env, request);
+      if (authUser) {
+        const daily = await getDailyUsageSnapshot(env, {
+          identityKey: `user:${authUser.user_id}`,
+          identityType: "account",
+          planId: authUser.plan_id,
+          userId: authUser.user_id,
+        });
+        return jsonResponse({ authenticated: true, daily_usage: daily }, 200, origin);
+      }
+      let guest = await resolveVerifiedGuestFromRequest(env, request);
+      let extraHeaders: Record<string, string> = {};
+      if (!guest) {
+        guest = await mintSignedGuestToken(env);
+        extraHeaders = {
+          "Set-Cookie": buildGuestCookieHeader(guest.token, request),
+          "X-Bayan-Guest-Token": guest.token,
+        };
+      }
+      const daily = await getDailyUsageSnapshot(env, {
+        identityKey: `guest:${guest.guestHash}`,
+        identityType: "guest",
+        planId: "guest",
+      });
+      return jsonResponse({ authenticated: false, guest_token: guest.token, daily_usage: daily }, 200, origin, extraHeaders);
+    }
+
+    // ----------------------------------------------------------------
+    // V8.3 PUBLIC PLANS & CUSTOMER-FIRST DAILY QUOTAS (Zero Live Billing Until Owner Approval)
     // ----------------------------------------------------------------
     if (request.method === "GET" && url.pathname === "/v1/plans") {
-      const plans = await listAllPlanConfigs(env);
+      const plans = await listAllDailyPlans(env);
       const paddleLive = Boolean(
         env.PADDLE_WEBHOOK_SECRET?.trim() && (env.PADDLE_ENVIRONMENT || "").toLowerCase() === "production",
       );
@@ -394,6 +542,12 @@ export default {
           billing_status: paddleLive ? "live" : "sandbox_pending_owner_approval",
           checkout_live: paddleLive,
           zero_paid_fallback_guarantee: true,
+          daily_reset_utc: nextUtcMidnightIso(),
+          daily_reset_bst_label: "06:00 AM BST (Bangladesh, UTC+6)",
+          usage_policy_summary:
+            "1 processing minute = 60 s of source audio counted once per successful job (ASR + translation combined). Failed jobs and retries are never charged.",
+          capacity_disclosure:
+            "Live shared free cloud allowances (30 min/day Guest, 60 min/day Free Account) are bounded by current $0 Groq + Cloudflare Workers AI daily pools. Target 150/300 min/day hosted limits activate once dedicated cloud inference capacity is funded; local MP4 export, session BYOK, and Desktop offline AI remain unlimited.",
           plans,
         },
         200,
@@ -402,15 +556,34 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // V7 OPTIONAL USER ACCOUNTS & AUTHENTICATION
+    // V8.3 HARDENED USER ACCOUNTS & AUTHENTICATION
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/auth/register") {
-      let body: { email?: string; password?: string; display_name?: string };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const rl = await consumeRateLimit(env, `rl:register:${ipHash}`, 5, 3600, 1800);
+      if (!rl.allowed) {
+        await logSecurityEvent(env, {
+          eventType: "rate_limit_triggered",
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "register" },
+        });
+        return jsonResponse(
+          {
+            code: "RATE_LIMITED",
+            message: "Too many account registrations from this network. Please wait before trying again.",
+            retry_after_sec: rl.retryAfterSec,
+          },
+          429,
+          origin,
+          { "Retry-After": String(rl.retryAfterSec) },
+        );
       }
+      const parsed = await readBoundedJson<{ email?: string; password?: string; display_name?: string }>(request, 16_384);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      }
+      const body = parsed.data;
       const res = await registerUser(
         env,
         String(body.email || ""),
@@ -427,49 +600,125 @@ export default {
         { authenticated: true, user: res.user, token: res.token, usage },
         201,
         origin,
-        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400) },
+        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400, request) },
       );
     }
 
     if (request.method === "POST" && url.pathname === "/v1/auth/login") {
-      let body: { email?: string; password?: string };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const ipRl = await consumeRateLimit(env, `rl:login_ip:${ipHash}`, 12, 900, 900);
+      if (!ipRl.allowed) {
+        await logSecurityEvent(env, {
+          eventType: "auth_login_locked",
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "ip" },
+        });
+        return jsonResponse(
+          {
+            code: "LOGIN_RATE_LIMITED",
+            message: "Too many login attempts from this network. Please wait 15 minutes and try again.",
+            retry_after_sec: ipRl.retryAfterSec,
+          },
+          429,
+          origin,
+          { "Retry-After": String(ipRl.retryAfterSec) },
+        );
       }
+      const parsed = await readBoundedJson<{ email?: string; password?: string }>(request, 16_384);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      }
+      const body = parsed.data;
+      const emailKey = await sha256Short(`em:${String(body.email || "").trim().toLowerCase()}`);
+      const pairBucket = `rl:login_fail:${ipHash}:${emailKey}`;
+      const priorToken = extractAuthToken(request);
       const res = await loginUser(
         env,
         String(body.email || ""),
         String(body.password || ""),
         request.headers.get("User-Agent") || "",
+        priorToken,
       );
       if (!res.ok) {
+        const failRl = await consumeRateLimit(env, pairBucket, 5, 900, 900);
+        await logSecurityEvent(env, {
+          eventType: failRl.locked ? "auth_login_locked" : "auth_login_failed",
+          actorHash: emailKey,
+          ipHash,
+          path: url.pathname,
+          statusCode: failRl.allowed ? res.status : 429,
+          detail: { attempts: failRl.count },
+        });
+        if (!failRl.allowed) {
+          return jsonResponse(
+            {
+              code: "ACCOUNT_LOGIN_LOCKED",
+              message: "Too many failed sign-in attempts. Wait 15 minutes before retrying.",
+              retry_after_sec: failRl.retryAfterSec,
+            },
+            429,
+            origin,
+            { "Retry-After": String(failRl.retryAfterSec) },
+          );
+        }
         return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
       }
+      await clearRateLimitBucket(env, pairBucket);
       await recordProductEvent(env, "return_visit", res.user.user_id, res.user.plan_id);
       const usage = await getAccountUsage(env, res.user);
       return jsonResponse(
         { authenticated: true, user: res.user, token: res.token, usage },
         200,
         origin,
-        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400) },
+        { "Set-Cookie": buildSessionCookie(res.token, 14 * 86400, request) },
       );
     }
 
     if (request.method === "POST" && url.pathname === "/v1/auth/logout") {
       await logoutSession(env, request);
-      return jsonResponse({ ok: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0) });
+      return jsonResponse({ ok: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0, request) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/auth/logout-all") {
+      const user = await authenticateRequest(env, request);
+      if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
+      const revoked = await logoutAllSessions(env, user.user_id);
+      await logSecurityEvent(env, {
+        eventType: "auth_logout_all",
+        actorHash: `user:${user.user_id}`,
+        ipHash,
+        path: url.pathname,
+        statusCode: 200,
+        detail: { revoked },
+      });
+      return jsonResponse({ ok: true, revoked_sessions: revoked }, 200, origin, {
+        "Set-Cookie": buildSessionCookie("", 0, request),
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/v1/auth/password-reset-request") {
-      let body: { email?: string };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const rl = await consumeRateLimit(env, `rl:pwd_reset:${ipHash}`, 3, 3600, 1800);
+      if (!rl.allowed) {
+        await logSecurityEvent(env, {
+          eventType: "rate_limit_triggered",
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "pwd_reset" },
+        });
+        return jsonResponse(
+          { code: "RATE_LIMITED", message: "Too many password reset requests. Wait before trying again.", retry_after_sec: rl.retryAfterSec },
+          429,
+          origin,
+          { "Retry-After": String(rl.retryAfterSec) },
+        );
       }
-      const res = await createPasswordResetRequest(env, String(body.email || ""));
+      const parsed = await readBoundedJson<{ email?: string }>(request, 8_192);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      }
+      const res = await createPasswordResetRequest(env, String(parsed.data.email || ""));
       return jsonResponse(
         {
           ok: true,
@@ -485,25 +734,62 @@ export default {
     if (request.method === "GET" && url.pathname === "/v1/auth/me") {
       const user = await authenticateRequest(env, request);
       if (!user) {
-        const guestPlan = await getPlanConfig(env, "guest");
-        return jsonResponse({ authenticated: false, user: null, plan: guestPlan, usage: null }, 200, origin);
+        const guestPlan = await getPlanDailyEntitlement(env, "guest");
+        const guest = await resolveVerifiedGuestFromRequest(env, request);
+        const guestDaily = guest
+          ? await getDailyUsageSnapshot(env, {
+              identityKey: `guest:${guest.guestHash}`,
+              identityType: "guest",
+              planId: "guest",
+            })
+          : null;
+        return jsonResponse(
+          { authenticated: false, user: null, plan: guestPlan, usage: null, daily_usage: guestDaily },
+          200,
+          origin,
+        );
       }
-      const [usage, plan] = await Promise.all([getAccountUsage(env, user), getPlanConfig(env, user.plan_id)]);
-      return jsonResponse({ authenticated: true, user, plan, usage }, 200, origin);
+      const [usage, plan] = await Promise.all([getAccountUsage(env, user), getPlanDailyEntitlement(env, user.plan_id)]);
+      return jsonResponse({ authenticated: true, user, plan, usage, daily_usage: usage.daily || null }, 200, origin);
     }
 
     if (request.method === "PATCH" && url.pathname === "/v1/account") {
       const user = await authenticateRequest(env, request);
       if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
-      let body: { display_name?: string; cloud_sync_enabled?: boolean; current_password?: string; new_password?: string };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const parsed = await readBoundedJson<{
+        display_name?: string;
+        cloud_sync_enabled?: boolean;
+        current_password?: string;
+        new_password?: string;
+      }>(request, 16_384);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
       }
-      const res = await updateAccountSettings(env, user.user_id, body);
+      // Strictly whitelist mutable account fields — prevents mass-assignment of plan_id / role / quotas
+      const safePatch = {
+        display_name: typeof parsed.data.display_name === "string" ? parsed.data.display_name : undefined,
+        cloud_sync_enabled: typeof parsed.data.cloud_sync_enabled === "boolean" ? parsed.data.cloud_sync_enabled : undefined,
+        current_password: typeof parsed.data.current_password === "string" ? parsed.data.current_password : undefined,
+        new_password: typeof parsed.data.new_password === "string" ? parsed.data.new_password : undefined,
+      };
+      const res = await updateAccountSettings(env, user.user_id, safePatch, request.headers.get("User-Agent") || "");
       if (!res.ok) return jsonResponse({ code: res.code, message: res.message }, res.status, origin);
       const usage = await getAccountUsage(env, res.user);
+      if (res.passwordChanged && res.newToken) {
+        await logSecurityEvent(env, {
+          eventType: "auth_password_changed",
+          actorHash: `user:${user.user_id}`,
+          ipHash,
+          path: url.pathname,
+          statusCode: 200,
+        });
+        return jsonResponse(
+          { user: res.user, usage, token: res.newToken, sessions_rotated: true },
+          200,
+          origin,
+          { "Set-Cookie": buildSessionCookie(res.newToken, 14 * 86400, request) },
+        );
+      }
       return jsonResponse({ user: res.user, usage }, 200, origin);
     }
 
@@ -520,7 +806,7 @@ export default {
       const user = await authenticateRequest(env, request);
       if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in required." }, 401, origin);
       await deleteUserAccount(env, user.user_id);
-      return jsonResponse({ deleted: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0) });
+      return jsonResponse({ deleted: true }, 200, origin, { "Set-Cookie": buildSessionCookie("", 0, request) });
     }
 
     // ----------------------------------------------------------------
@@ -554,7 +840,7 @@ export default {
       }
 
       if (request.method === "PUT") {
-        let body: {
+        const parsed = await readBoundedJson<{
           title?: string;
           source_language?: string;
           target_language?: string;
@@ -564,12 +850,11 @@ export default {
           translation_provider?: string;
           style?: unknown;
           segments?: unknown;
-        };
-        try {
-          body = (await request.json()) as typeof body;
-        } catch {
-          return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+        }>(request, 327_680);
+        if (!parsed.ok) {
+          return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
         }
+        const body = parsed.data;
         const res = await upsertUserProject(env, user, {
           projectId,
           title: String(body.title || "Untitled Project"),
@@ -587,13 +872,11 @@ export default {
       }
 
       if (request.method === "PATCH") {
-        let body: { title?: string };
-        try {
-          body = (await request.json()) as typeof body;
-        } catch {
-          return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+        const parsed = await readBoundedJson<{ title?: string }>(request, 8_192);
+        if (!parsed.ok) {
+          return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
         }
-        const ok = await renameUserProject(env, user.user_id, projectId, String(body.title || ""));
+        const ok = await renameUserProject(env, user.user_id, projectId, String(parsed.data.title || ""));
         if (!ok) return jsonResponse({ code: "NOT_FOUND", message: "Project not found or invalid title." }, 404, origin);
         return jsonResponse({ updated: true, project_id: projectId }, 200, origin);
       }
@@ -606,19 +889,15 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // V7 PADDLE BILLING SANDBOX CHECKOUT PREVIEW & VERIFIED WEBHOOK
+    // V8.3 PADDLE BILLING SANDBOX CHECKOUT PREVIEW & VERIFIED WEBHOOK
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/billing/checkout-preview") {
       const user = await authenticateRequest(env, request);
       if (!user) return jsonResponse({ code: "UNAUTHORIZED", message: "Sign in to preview upgrade plans." }, 401, origin);
-      let body: { plan_id?: string; interval?: "monthly" | "annual" };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        body = {};
-      }
-      const planId = body.plan_id === "pro" ? "pro" : "creator";
-      const plan = await getPlanConfig(env, planId);
+      const parsed = await readBoundedJson<{ plan_id?: string; interval?: "monthly" | "annual" }>(request, 8_192);
+      const body = parsed.ok ? parsed.data : {};
+      const planId = body.plan_id === "pro" ? "pro" : body.plan_id === "credit_pack" ? "credit_pack" : "creator";
+      const plan = await getPlanDailyEntitlement(env, planId);
       await recordProductEvent(env, "upgrade_interest", user.user_id, user.plan_id, { target_plan: planId });
       return jsonResponse(
         {
@@ -628,7 +907,7 @@ export default {
           plan,
           message: plan.active_for_checkout
             ? "Paddle checkout ready."
-            : "Paid plans are in pre-launch preview while Merchant-of-Record approval is pending. No payment is collected today.",
+            : "Paid plans and one-time credit packs are in pre-launch preview while Merchant-of-Record approval is pending. No payment is collected today.",
         },
         200,
         origin,
@@ -644,38 +923,54 @@ export default {
           origin,
         );
       }
-      const rawBody = await request.text();
-      const sigCheck = await verifyPaddleWebhookSignature(rawBody, request.headers.get("Paddle-Signature"), secret);
+      const rawRes = await readBoundedBytes(request, 65_536);
+      if (!rawRes.ok) {
+        return jsonResponse({ code: "PAYLOAD_TOO_LARGE", message: "Webhook payload too large." }, 413, origin);
+      }
+      const rawBody = new TextDecoder().decode(rawRes.bytes);
+      const sigCheck = await verifyPaddleSignature(secret, request.headers.get("Paddle-Signature"), rawBody);
       if (!sigCheck.valid) {
+        await logSecurityEvent(env, {
+          eventType: "webhook_invalid",
+          ipHash,
+          path: url.pathname,
+          statusCode: 401,
+          detail: { reason: (sigCheck.reason || "invalid").slice(0, 48) },
+        });
         return jsonResponse({ code: "INVALID_SIGNATURE", message: sigCheck.reason || "Invalid signature." }, 401, origin);
       }
-      let payload: PaddleWebhookPayload;
+      let payload: Record<string, unknown>;
       try {
-        payload = JSON.parse(rawBody) as PaddleWebhookPayload;
+        payload = JSON.parse(rawBody) as Record<string, unknown>;
       } catch {
         return jsonResponse({ code: "INVALID_JSON", message: "Invalid webhook JSON." }, 400, origin);
       }
       const result = await processPaddleWebhookEvent(env, payload);
-      return jsonResponse({ ok: true, ...result }, 200, origin);
+      return jsonResponse(result, 200, origin);
     }
 
     // ----------------------------------------------------------------
-    // V7 PRIVACY-SAFE PRODUCT ANALYTICS, FEEDBACK & OWNER OVERVIEW
+    // V8.3 RATE-LIMITED PRIVACY-SAFE ANALYTICS, FEEDBACK & OWNER SECURITY OVERVIEW
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/events") {
-      let body: { event?: string; meta?: Record<string, string | number | boolean> };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const rl = await consumeRateLimit(env, `rl:events:${ipHash}`, 120, 3600, 0);
+      if (!rl.allowed) {
+        return jsonResponse({ code: "RATE_LIMITED", message: "Event rate limit exceeded." }, 429, origin, {
+          "Retry-After": String(rl.retryAfterSec),
+        });
       }
-      const evName = String(body.event || "").trim();
+      const parsed = await readBoundedJson<{ event?: string; meta?: Record<string, string | number | boolean> }>(request, 8_192);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      }
+      const evName = String(parsed.data.event || "").trim();
       if (!ALLOWED_PRODUCT_EVENTS.has(evName)) {
         return jsonResponse({ code: "INVALID_EVENT", message: "Event name not allowlisted." }, 400, origin);
       }
       const user = await authenticateRequest(env, request);
-      const sess = (request.headers.get("X-Bayan-Session") || "").slice(0, 48);
-      await recordProductEvent(env, evName, user ? user.user_id : sess || null, user ? user.plan_id : "guest", body.meta);
+      const guest = user ? null : await resolveVerifiedGuestFromRequest(env, request);
+      const actor = user ? user.user_id : guest ? guest.guestHash : ipHash;
+      await recordProductEvent(env, evName, actor, user ? user.plan_id : "guest", parsed.data.meta);
       if (evName === "mp4_exported" && user) {
         await recordAccountUsage(env, user.user_id, { exports: 1 });
       }
@@ -683,12 +978,27 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/v1/feedback") {
-      let body: { category?: string; message?: string; contact_email?: string; page_path?: string };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      const rl = await consumeRateLimit(env, `rl:feedback:${ipHash}`, 6, 3600, 1800);
+      if (!rl.allowed) {
+        await logSecurityEvent(env, {
+          eventType: "rate_limit_triggered",
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "feedback" },
+        });
+        return jsonResponse(
+          { code: "RATE_LIMITED", message: "Too many feedback submissions. Please wait before submitting again.", retry_after_sec: rl.retryAfterSec },
+          429,
+          origin,
+          { "Retry-After": String(rl.retryAfterSec) },
+        );
       }
+      const parsed = await readBoundedJson<{ category?: string; message?: string; contact_email?: string; page_path?: string }>(request, 12_288);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      }
+      const body = parsed.data;
       const res = await recordFeedbackSubmission(
         env,
         String(body.category || "general"),
@@ -700,40 +1010,106 @@ export default {
       return jsonResponse({ submitted: true, message: "Thank you — your feedback was recorded." }, 201, origin);
     }
 
-    if (request.method === "GET" && url.pathname === "/v1/admin/overview") {
+    if (request.method === "GET" && (url.pathname === "/v1/admin/overview" || url.pathname === "/v1/admin/security")) {
       const adminSecret = (env.ADMIN_DASHBOARD_KEY || "").trim();
       if (!adminSecret) {
         return jsonResponse({ code: "ADMIN_KEY_NOT_CONFIGURED", message: "Admin dashboard key is not configured." }, 503, origin);
       }
+      const adminFailBucket = `rl:admin_fail:${ipHash}`;
       const provided = (request.headers.get("X-Bayan-Admin-Key") || "").trim();
       const [hA, hB] = await Promise.all([sha256Hex(provided), sha256Hex(adminSecret)]);
       if (!provided || !constantTimeEqualHex(hA, hB)) {
+        const failRl = await consumeRateLimit(env, adminFailBucket, 5, 900, 1800);
+        await logSecurityEvent(env, {
+          eventType: "admin_auth_failed",
+          ipHash,
+          path: url.pathname,
+          statusCode: failRl.allowed ? 401 : 429,
+          detail: { attempts: failRl.count },
+        });
+        if (!failRl.allowed) {
+          return jsonResponse(
+            { code: "ADMIN_LOCKED", message: "Too many failed admin authentication attempts.", retry_after_sec: failRl.retryAfterSec },
+            429,
+            origin,
+            { "Retry-After": String(failRl.retryAfterSec) },
+          );
+        }
         return jsonResponse({ code: "UNAUTHORIZED", message: "Invalid admin credentials." }, 401, origin);
       }
-      const overview = await getAdminOverview(env);
-      return jsonResponse(overview, 200, origin);
+      await clearRateLimitBucket(env, adminFailBucket);
+      await logSecurityEvent(env, {
+        eventType: "admin_action",
+        actorHash: "admin",
+        ipHash,
+        path: url.pathname,
+        statusCode: 200,
+      });
+      if (url.pathname === "/v1/admin/security") {
+        const secReport = await getAdminSecurityReport(env);
+        return jsonResponse(secReport, 200, origin);
+      }
+      const [overview, secSummary] = await Promise.all([getAdminOverview(env), getAdminSecurityReport(env)]);
+      return jsonResponse({ ...overview, security_summary: secSummary }, 200, origin);
     }
 
     // ----------------------------------------------------------------
-    // GET /v1/jobs/:jobId — Query job record in D1
+    // GET /v1/jobs/:jobId — Strictly Owner-Isolated Job Lookup (Zero IDOR)
     // ----------------------------------------------------------------
     if (request.method === "GET" && url.pathname.startsWith("/v1/jobs/")) {
+      const authUser = await authenticateRequest(env, request);
+      const guest = authUser ? null : await resolveVerifiedGuestFromRequest(env, request);
+      if (!authUser && !guest) {
+        await logSecurityEvent(env, {
+          eventType: "idor_denied",
+          ipHash,
+          path: "/v1/jobs/:id",
+          statusCode: 401,
+          detail: { reason: "unauthenticated" },
+        });
+        return jsonResponse({ code: "UNAUTHORIZED", message: "Valid account session or signed guest token required." }, 401, origin);
+      }
+      const callerOwnerKey = authUser ? `user:${authUser.user_id}` : `guest:${guest!.guestHash}`;
       const jobId = url.pathname.slice("/v1/jobs/".length).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       if (!jobId) return jsonResponse({ code: "INVALID_JOB_ID", message: "Missing job ID." }, 400, origin);
+
+      const ownerKey = await getJobOwner(env, jobId);
+      if (!ownerKey || ownerKey !== callerOwnerKey) {
+        await logSecurityEvent(env, {
+          eventType: "idor_denied",
+          actorHash: callerOwnerKey,
+          ipHash,
+          path: "/v1/jobs/:id",
+          statusCode: 404,
+          detail: { reason: "owner_mismatch" },
+        });
+        return jsonResponse({ code: "JOB_NOT_FOUND", message: "Job record not found." }, 404, origin);
+      }
       const record = await getJobRecord(env, jobId);
       if (!record) return jsonResponse({ code: "JOB_NOT_FOUND", message: "Job record not found." }, 404, origin);
       return jsonResponse(record, 200, origin);
     }
 
     // ----------------------------------------------------------------
-    // Optional lightweight D1 subtitle-project metadata sync (NEVER videos)
+    // Strictly Isolated D1 Subtitle-Project Metadata Sync (Signed Guest Token or Auth User Only)
     // ----------------------------------------------------------------
     if (url.pathname === "/v1/projects" || url.pathname.startsWith("/v1/projects/")) {
-      const rawSession = (request.headers.get("X-Bayan-Session") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
-      if (rawSession.length < 6) {
-        return jsonResponse({ code: "SESSION_REQUIRED", message: "Valid X-Bayan-Session header required." }, 400, origin);
+      const authUser = await authenticateRequest(env, request);
+      const guest = authUser ? null : await resolveVerifiedGuestFromRequest(env, request);
+      if (!authUser && !guest) {
+        await logSecurityEvent(env, {
+          eventType: "guest_token_invalid",
+          ipHash,
+          path: url.pathname,
+          statusCode: 401,
+        });
+        return jsonResponse(
+          { code: "GUEST_TOKEN_REQUIRED", message: "Signed guest session token or account authentication required." },
+          401,
+          origin,
+        );
       }
-      const sessionHash = await sha256Short(`sess:${rawSession}`);
+      const sessionHash = authUser ? await sha256Short(`user_proj:${authUser.user_id}`) : guest!.guestHash;
 
       if (request.method === "GET" && url.pathname === "/v1/projects") {
         const projects = await listSavedProjects(env, sessionHash);
@@ -743,7 +1119,7 @@ export default {
       if (request.method === "PUT" && url.pathname.startsWith("/v1/projects/")) {
         const projectId = url.pathname.slice("/v1/projects/".length).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
         if (!projectId) return jsonResponse({ code: "INVALID_PROJECT_ID", message: "Missing project ID." }, 400, origin);
-        let body: {
+        const parsed = await readBoundedJson<{
           title?: string;
           source_language?: string;
           target_language?: string;
@@ -751,12 +1127,11 @@ export default {
           caption_count?: number;
           style?: unknown;
           segments?: unknown;
-        };
-        try {
-          body = (await request.json()) as typeof body;
-        } catch {
-          return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+        }>(request, 327_680);
+        if (!parsed.ok) {
+          return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
         }
+        const body = parsed.data;
         const saved = await saveProjectMetadata(env, sessionHash, {
           projectId,
           title: String(body.title || "Untitled Project"),
@@ -765,7 +1140,7 @@ export default {
           durationSec: Number(body.duration_sec || 0),
           captionCount: Number(body.caption_count || (Array.isArray(body.segments) ? body.segments.length : 0)),
           styleJson: JSON.stringify(body.style || {}),
-          segmentsJson: JSON.stringify(Array.isArray(body.segments) ? body.segments : []),
+          segmentsJson: JSON.stringify(Array.isArray(body.segments) ? body.segments.slice(0, 500) : []),
         });
         if (!saved.ok) {
           return jsonResponse({ code: "SYNC_REJECTED", message: saved.error || "Could not save metadata." }, 400, origin);
@@ -781,24 +1156,36 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // Session-scoped preferences in D1
+    // Session-scoped preferences in D1 (Signed Guest Token or Auth User Only)
     // ----------------------------------------------------------------
     if (url.pathname === "/v1/preferences") {
-      const rawSession = (request.headers.get("X-Bayan-Session") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
-      if (rawSession.length < 6) {
-        return jsonResponse({ code: "SESSION_REQUIRED", message: "Valid X-Bayan-Session header required." }, 400, origin);
+      const authUser = await authenticateRequest(env, request);
+      const guest = authUser ? null : await resolveVerifiedGuestFromRequest(env, request);
+      if (!authUser && !guest) {
+        await logSecurityEvent(env, {
+          eventType: "guest_token_invalid",
+          ipHash,
+          path: url.pathname,
+          statusCode: 401,
+        });
+        return jsonResponse(
+          { code: "GUEST_TOKEN_REQUIRED", message: "Signed guest session token or account authentication required." },
+          401,
+          origin,
+        );
       }
-      const sessionHash = await sha256Short(`sess:${rawSession}`);
+      const sessionHash = authUser ? await sha256Short(`user_pref:${authUser.user_id}`) : guest!.guestHash;
       if (request.method === "GET") {
         const prefs = await getUserPreferences(env, sessionHash);
         return jsonResponse({ preferences: prefs }, 200, origin);
       }
       if (request.method === "PUT") {
-        const body = (await request.json().catch(() => ({}))) as {
+        const parsed = await readBoundedJson<{
           preferred_target_lang?: string;
           preferred_caption_mode?: string;
           theme?: string;
-        };
+        }>(request, 16_384);
+        const body = parsed.ok ? parsed.data : {};
         await saveUserPreferences(env, sessionHash, {
           targetLang: String(body.preferred_target_lang || "en"),
           captionMode: String(body.preferred_caption_mode || "translated"),
@@ -809,14 +1196,31 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // POST /v1/transcribe-chunk — Modular Routed ASR + Translation + D1 Job/Cache
+    // POST /v1/transcribe-chunk — Hardened ASR + Translation + Daily Quota Reservation/Settlement
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/transcribe-chunk") {
       const reqStart = Date.now();
-      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
-      const sessionId = (request.headers.get("X-Bayan-Session") || "anon").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
-      const sessionHash = await sha256Short(`sess:${sessionId}`);
-      const ipHash = await sha256Short(`ip:${clientIp}`);
+      const authUser = await authenticateRequest(env, request);
+      const verifiedGuest = authUser ? null : await resolveVerifiedGuestFromRequest(env, request);
+      if (!authUser && !verifiedGuest) {
+        await logSecurityEvent(env, {
+          eventType: "guest_token_invalid",
+          ipHash,
+          path: url.pathname,
+          statusCode: 401,
+        });
+        return jsonResponse(
+          {
+            code: "GUEST_TOKEN_REQUIRED",
+            message: "Signed guest session token or account sign-in required. Call /v1/guest/session first.",
+          },
+          401,
+          origin,
+        );
+      }
+      const identityKey = authUser ? `user:${authUser.user_id}` : `guest:${verifiedGuest!.guestHash}`;
+      const identityType: "account" | "guest" = authUser ? "account" : "guest";
+      const sessionHash = authUser ? await sha256Short(`u:${authUser.user_id}`) : verifiedGuest!.guestHash;
       const jobId = (request.headers.get("X-Bayan-Job-Id") || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       const turnstileToken = request.headers.get("CF-Turnstile-Token");
       const geminiConsentHeader = request.headers.get("X-Bayan-Gemini-Consent") === "true";
@@ -834,6 +1238,14 @@ export default {
 
       const declaredLen = Number(request.headers.get("Content-Length") || "0");
       if (declaredLen > maxChunkBytes + 65_536) {
+        await logSecurityEvent(env, {
+          eventType: "upload_rejected",
+          actorHash: identityKey,
+          ipHash,
+          path: url.pathname,
+          statusCode: 413,
+          detail: { reason: "declared_content_length" },
+        });
         return jsonResponse(
           {
             code: "PAYLOAD_TOO_LARGE",
@@ -958,7 +1370,26 @@ export default {
             }
           }
         } else {
-          audioBytes = new Uint8Array(await request.arrayBuffer());
+          const rawAudio = await readBoundedBytes(request, maxChunkBytes);
+          if (!rawAudio.ok) {
+            await logSecurityEvent(env, {
+              eventType: "upload_rejected",
+              actorHash: identityKey,
+              ipHash,
+              path: url.pathname,
+              statusCode: 413,
+              detail: { reason: "stream_overflow" },
+            });
+            return jsonResponse(
+              {
+                code: "PAYLOAD_TOO_LARGE",
+                message: `Audio chunk exceeds the ${(maxChunkBytes / (1024 * 1024)).toFixed(1)} MB limit.`,
+              },
+              413,
+              origin,
+            );
+          }
+          audioBytes = rawAudio.bytes;
           mimeType = ctype || "audio/wav";
           sourceLang = (url.searchParams.get("source_language") || "auto").toLowerCase();
           targetLang = normalizeTargetLang(url.searchParams.get("target_language") || "en").code;
@@ -973,10 +1404,20 @@ export default {
         );
       }
 
+      filename = sanitizeAudioFilename(filename);
+
       if (audioBytes.byteLength < 256) {
         return jsonResponse({ code: "EMPTY_AUDIO", message: "Audio chunk is empty or too short." }, 400, origin);
       }
       if (audioBytes.byteLength > maxChunkBytes) {
+        await logSecurityEvent(env, {
+          eventType: "upload_rejected",
+          actorHash: identityKey,
+          ipHash,
+          path: url.pathname,
+          statusCode: 413,
+          detail: { reason: "multipart_oversize" },
+        });
         return jsonResponse(
           {
             code: "PAYLOAD_TOO_LARGE",
@@ -986,6 +1427,31 @@ export default {
           origin,
         );
       }
+
+      // Inspect real binary container magic bytes (rejects HTML/SVG/EXE/ZIP/PDF/polyglots)
+      const sigCheck = validateAudioMagicBytes(audioBytes);
+      if (!sigCheck.valid) {
+        await logSecurityEvent(env, {
+          eventType: "upload_rejected",
+          actorHash: identityKey,
+          ipHash,
+          path: url.pathname,
+          statusCode: 415,
+          detail: { reason: "invalid_magic_bytes" },
+        });
+        return jsonResponse(
+          {
+            code: "INVALID_MEDIA_SIGNATURE",
+            message: sigCheck.reason || "Unsupported audio file signature.",
+          },
+          415,
+          origin,
+        );
+      }
+      if (sigCheck.detectedFormat) {
+        mimeType = sigCheck.detectedFormat;
+      }
+
       if (declaredDurationSec > maxChunkDuration) {
         return jsonResponse(
           {
@@ -996,8 +1462,7 @@ export default {
           origin,
         );
       }
-      const authUser = await authenticateRequest(env, request);
-      const effectivePlan = await getPlanConfig(env, authUser ? authUser.plan_id : "guest");
+      const effectivePlan = await getPlanDailyEntitlement(env, authUser ? authUser.plan_id : "guest");
       const planMaxJobDur = Math.max(maxJobDuration, effectivePlan.max_job_duration_sec);
 
       if (offsetSec + declaredDurationSec > planMaxJobDur) {
@@ -1019,9 +1484,9 @@ export default {
         groqDirectTranslate = false;
       }
 
-      // Cross-isolate D1 + memory idempotency check (versioned v81 & keyed by targetLang + routing selection so stale EN caches are never reused for BN)
+      // Cross-isolate D1 + memory idempotency check (versioned v83 & scoped to identityKey so no cross-user cache bleed!)
       const routeKey = `${preferredAsrProvider || "auto"}:${groqModelOverride || "default"}:${preferredMtProvider || "auto"}:${preferredMtModel || "default"}:${allowFallback ? "fb1" : "fb0"}`;
-      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:v81:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}:${routeKey}` : "";
+      const idemKey = !userSuppliedByok && effectiveJobId ? `idem:v83:${identityKey}:${effectiveJobId}:${chunkIndex}:${sourceLang}:${targetLang}:${routeKey}` : "";
       if (idemKey) {
         const cached = await getIdempotentChunk(env, idemKey);
         if (cached) {
@@ -1029,45 +1494,16 @@ export default {
         }
       }
 
-      // Enforce per-account monthly minutes AND per-session daily fairness (skipped for personal BYOK keys since user's own quota applies)
-      if (!userSuppliedByok) {
-        if (authUser) {
-          const accUsage = await getAccountUsage(env, authUser);
-          if (accUsage.audio_minutes >= effectivePlan.monthly_audio_minutes) {
-            return jsonResponse(
-              {
-                code: "ACCOUNT_QUOTA_EXHAUSTED",
-                user_status: "daily_free_capacity_exhausted",
-                message: `Monthly ${effectivePlan.display_name} allowance (${effectivePlan.monthly_audio_minutes} min) reached. Resets on ${accUsage.month_resets_at_utc.slice(0, 10)} UTC (Personal BYOK or Local Desktop mode remains available).`,
-                resets_at_utc: accUsage.month_resets_at_utc,
-                retry_after_sec: secondsUntilUtcMidnight(),
-              },
-              429,
-              origin,
-              { "Retry-After": String(secondsUntilUtcMidnight()) },
-            );
-          }
-        }
-        const sessLimit = Math.min(maxSessionPerDay, effectivePlan.daily_chunks || maxSessionPerDay);
-        const sessCount = await getSessionChunkCount(env, sessionHash);
-        if (sessCount >= sessLimit) {
-          return jsonResponse(
-            {
-              code: "SESSION_QUOTA_EXHAUSTED",
-              user_status: "daily_free_capacity_exhausted",
-              message: `Daily ${effectivePlan.display_name} limit (${sessLimit} audio chunks) reached to keep Bayan Studio reliable for everyone. Resets at 00:00 UTC.`,
-              resets_at_utc: nextUtcMidnightIso(),
-              retry_after_sec: secondsUntilUtcMidnight(),
-            },
-            429,
-            origin,
-            { "Retry-After": String(secondsUntilUtcMidnight()) },
-          );
-        }
-      }
-
       const ipCount = await getIpHourlyCount(env, ipHash);
       if (ipCount >= maxIpPerHour) {
+        await logSecurityEvent(env, {
+          eventType: "rate_limit_triggered",
+          actorHash: identityKey,
+          ipHash,
+          path: url.pathname,
+          statusCode: 429,
+          detail: { scope: "ip_hourly_audio" },
+        });
         return jsonResponse(
           {
             code: "RATE_LIMITED",
@@ -1084,6 +1520,47 @@ export default {
       const qCtx = await buildQuotaCtx();
       const whisperLang = sourceLang === "auto" ? undefined : WHISPER_LANG_CODE[sourceLang];
       const finalJobId = effectiveJobId || `job_${Date.now().toString(36)}`;
+      const estChunkDurSec = Math.max(5, Math.min(90, declaredDurationSec || Math.round(audioBytes.byteLength / 32000) || 10));
+      const reservationKey = `res:${identityKey}:${finalJobId}:${chunkIndex}`;
+      let activeReservation = false;
+
+      // Authoritative Server-Side Daily Quota Reservation (skipped only for personal BYOK keys)
+      if (!userSuppliedByok) {
+        const resv = await reserveDailyAudioQuota(env, {
+          reservationKey,
+          identityKey,
+          identityType,
+          ipHash,
+          planId: effectivePlan.plan_id,
+          userId: authUser?.user_id || null,
+          audioSeconds: estChunkDurSec,
+        });
+        if (!resv.ok) {
+          await logSecurityEvent(env, {
+            eventType: resv.code === "CONCURRENT_JOB_LIMIT" || resv.code === "DUPLICATE_IN_FLIGHT" ? "concurrency_rejected" : "quota_exhausted",
+            actorHash: identityKey,
+            ipHash,
+            path: url.pathname,
+            statusCode: resv.status,
+            detail: { code: resv.code, plan: effectivePlan.plan_id },
+          });
+          return jsonResponse(
+            {
+              code: resv.code,
+              user_status: resv.code === "CONCURRENT_JOB_LIMIT" || resv.code === "DUPLICATE_IN_FLIGHT" ? "retry_later" : "daily_free_capacity_exhausted",
+              message: resv.message,
+              resets_at_utc: resv.snapshot.resets_at_utc,
+              resets_at_bst_label: resv.snapshot.resets_at_bst_label,
+              retry_after_sec: resv.retryAfterSec,
+              daily_usage: resv.snapshot,
+            },
+            resv.status,
+            origin,
+            { "Retry-After": String(resv.retryAfterSec) },
+          );
+        }
+        activeReservation = !resv.alreadySettled;
+      }
 
       // Step 1: Modular AI Router ASR (supports optional session-only BYOK)
       let routedAsr;
@@ -1107,6 +1584,10 @@ export default {
           byok,
         );
       } catch (err) {
+        if (activeReservation) {
+          await releaseDailyAudioQuota(env, { reservationKey, identityKey, recordFailure: true });
+          activeReservation = false;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         const isConsent = /CONSENT_REQUIRED/i.test(msg);
         const isQuota = /QUOTA_EXHAUSTED|429|quota|limit|neuron/i.test(msg);
@@ -1114,6 +1595,7 @@ export default {
         if (!userSuppliedByok && !isConsent) {
           await recordProviderUsage(env, "cloudflare_workers_ai", 0, 0, Date.now() - reqStart, true);
         }
+        await recordJobOwner(env, finalJobId, identityKey);
         await upsertJobRecord(env, {
           jobId: finalJobId,
           sessionHash,
@@ -1137,11 +1619,12 @@ export default {
               : isAuth && userSuppliedByok
                 ? "Your personal API key was rejected by the upstream provider (401/403). Check or clear your session key in Settings."
                 : isQuota
-                  ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Daily free Cloud AI capacity is temporarily exhausted. No charges apply — resets at 00:00 UTC."
+                  ? msg.replace(/^QUOTA_EXHAUSTED:\s*/i, "") || "Shared free Cloud AI pool is temporarily at capacity. Your daily allowance was NOT charged — resets at 00:00 UTC (06:00 AM BST)."
                   : !allowFallback && preferredAsrProvider && preferredAsrProvider !== "auto"
-                    ? `Selected speech provider (${preferredAsrProvider}) could not complete the request (${msg.split(":")[0]}). Enable Automatic Failover or choose another provider.`
-                    : "Cloud transcription service is temporarily unavailable. Tap Retry in a few seconds.",
+                    ? `Selected speech provider (${preferredAsrProvider}) could not complete the request (${msg.split(":")[0]}). Your daily allowance was NOT charged.`
+                    : "Cloud transcription service is temporarily unavailable. Your daily allowance was NOT charged — tap Retry in a few seconds.",
             resets_at_utc: isQuota ? nextUtcMidnightIso() : undefined,
+            resets_at_bst_label: isQuota ? "06:00 AM BST (Bangladesh, UTC+6)" : undefined,
             retry_after_sec: isQuota ? secondsUntilUtcMidnight() : 15,
           },
           isConsent ? 403 : isAuth && userSuppliedByok ? 401 : isQuota ? 429 : 503,
@@ -1192,6 +1675,10 @@ export default {
             byok,
           );
         } catch (mtErr) {
+          if (activeReservation) {
+            await releaseDailyAudioQuota(env, { reservationKey, identityKey, recordFailure: true });
+            activeReservation = false;
+          }
           const msg = mtErr instanceof Error ? mtErr.message : String(mtErr);
           const isConsent = /CONSENT_REQUIRED/i.test(msg);
           const isPaidBlocked = /OPENROUTER_PAID_MODEL_BLOCKED/i.test(msg);
@@ -1294,7 +1781,26 @@ export default {
       if (!mtByokUsed && mtProvider && mtProvider !== "passthrough" && mtProvider !== asr.provider) {
         await recordProviderUsage(env, mtProvider, 0, mtNeurons, 0, false);
       }
+      // Settle authoritative daily usage ONCE for source audio (ASR + translation combined; never double-charged)
+      let settledDailySnap = await getDailyUsageSnapshot(env, {
+        identityKey,
+        identityType,
+        planId: effectivePlan.plan_id,
+        userId: authUser?.user_id || null,
+      });
       if (!asr.byokUsed && !mtByokUsed) {
+        if (activeReservation) {
+          settledDailySnap = await settleDailyAudioQuota(env, {
+            reservationKey,
+            identityKey,
+            identityType,
+            ipHash,
+            userId: authUser?.user_id || null,
+            planId: effectivePlan.plan_id,
+            actualAudioSeconds: actualDur,
+          });
+          activeReservation = false;
+        }
         await incrementSessionUsage(env, sessionHash, actualDur);
         if (authUser) {
           await recordAccountUsage(env, authUser.user_id, {
@@ -1303,6 +1809,9 @@ export default {
             translationReqs: needsTranslation ? 1 : 0,
           });
         }
+      } else if (activeReservation) {
+        await releaseDailyAudioQuota(env, { reservationKey, identityKey, recordFailure: false });
+        activeReservation = false;
       }
       await incrementIpHourlyCount(env, ipHash);
       await recordProductEvent(
@@ -1315,6 +1824,7 @@ export default {
 
       const anyFallback = routedAsr.fallbackUsed || mtFallback;
       const anyByokUsed = Boolean(asr.byokUsed || mtByokUsed);
+      await recordJobOwner(env, finalJobId, identityKey);
       await upsertJobRecord(env, {
         jobId: finalJobId,
         sessionHash,
@@ -1403,6 +1913,11 @@ export default {
           openrouter_daily_reqs_used: updatedQ.openRouterDailyReqs,
           openrouter_daily_req_budget: openRouterDailyReqBudget,
           resets_at_utc: nextUtcMidnightIso(),
+          resets_at_bst_label: settledDailySnap.resets_at_bst_label,
+          user_daily_limit_minutes: settledDailySnap.daily_audio_limit_minutes,
+          user_daily_used_minutes: settledDailySnap.audio_minutes_used,
+          user_daily_remaining_minutes: settledDailySnap.remaining_minutes,
+          user_plan_id: settledDailySnap.plan_id,
         },
       };
 
@@ -1413,12 +1928,59 @@ export default {
     }
 
     // ----------------------------------------------------------------
-    // POST /v1/translate-segments — Re-translate edited text without audio re-upload
+    // POST /v1/translate-segments — Hardened Re-translation (Signed Guest / Auth + Rate Limited)
     // ----------------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/v1/translate-segments") {
-      const qCtx = await buildQuotaCtx();
+      const authUser = await authenticateRequest(env, request);
+      const verifiedGuest = authUser ? null : await resolveVerifiedGuestFromRequest(env, request);
+      if (!authUser && !verifiedGuest) {
+        await logSecurityEvent(env, {
+          eventType: "guest_token_invalid",
+          ipHash,
+          path: url.pathname,
+          statusCode: 401,
+        });
+        return jsonResponse(
+          { code: "GUEST_TOKEN_REQUIRED", message: "Signed guest session token or account authentication required." },
+          401,
+          origin,
+        );
+      }
+      const identityKey = authUser ? `user:${authUser.user_id}` : `guest:${verifiedGuest!.guestHash}`;
       const byok = parseByokHeaders(request.headers);
-      let body: {
+
+      if (!hasAnyByok(byok)) {
+        const hourlyLimit = authUser ? 80 : 30;
+        const [idRl, ipRl] = await Promise.all([
+          consumeRateLimit(env, `rl:tr_id:${identityKey}`, hourlyLimit, 3600, 0),
+          consumeRateLimit(env, `rl:tr_ip:${ipHash}`, 90, 3600, 0),
+        ]);
+        if (!idRl.allowed || !ipRl.allowed) {
+          const retrySec = !idRl.allowed ? idRl.retryAfterSec : ipRl.retryAfterSec;
+          await logSecurityEvent(env, {
+            eventType: "rate_limit_triggered",
+            actorHash: identityKey,
+            ipHash,
+            path: url.pathname,
+            statusCode: 429,
+            detail: { scope: "translate_segments" },
+          });
+          return jsonResponse(
+            {
+              code: "RATE_LIMITED",
+              user_status: "retry_later",
+              message: "Hourly subtitle re-translation rate limit reached. Please wait a few minutes and retry.",
+              retry_after_sec: retrySec,
+            },
+            429,
+            origin,
+            { "Retry-After": String(retrySec) },
+          );
+        }
+      }
+
+      const qCtx = await buildQuotaCtx();
+      const parsed = await readBoundedJson<{
         source_language?: string;
         target_language?: string;
         segments?: Array<{ id: number; text: string }>;
@@ -1428,14 +1990,18 @@ export default {
         preferred_provider?: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
         translation_model?: string;
         allow_fallback?: boolean;
-      };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ code: "INVALID_JSON", message: "Invalid JSON body." }, 400, origin);
+      }>(request, 65_536);
+      if (!parsed.ok) {
+        return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
       }
+      const body = parsed.data;
 
-      const segs = Array.isArray(body.segments) ? body.segments.slice(0, 120) : [];
+      const segs = Array.isArray(body.segments)
+        ? body.segments
+            .slice(0, 120)
+            .filter((s) => s && typeof s.id === "number" && typeof s.text === "string" && s.text.trim().length > 0)
+            .map((s) => ({ id: s.id, text: s.text.slice(0, 600) }))
+        : [];
       if (!segs.length) {
         return jsonResponse({ code: "EMPTY_SEGMENTS", message: "No segments provided." }, 400, origin);
       }

@@ -94,6 +94,7 @@ function main() {
       "User-agent: PerplexityBot",
       "Disallow: /studio/",
       `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+      `Sitemap: ${SITE_ORIGIN}/sitemap.txt`,
     ]) {
       if (!robots.includes(required)) {
         errors.push(`robots.txt missing required directive: ${required}`);
@@ -101,19 +102,50 @@ function main() {
     }
   }
 
-  // 2. Validate sitemap.xml
+  // 2. Validate sitemap.xml and plain-text fallback sitemap.txt
   const sitemapPath = path.join(DIST_DIR, "sitemap.xml");
   const sitemapSet = new Set();
   if (!fs.existsSync(sitemapPath)) {
     errors.push("Missing dist/sitemap.xml");
   } else {
-    const sm = fs.readFileSync(sitemapPath, "utf8");
+    const rawBuf = fs.readFileSync(sitemapPath);
+    if (rawBuf.length >= 3 && rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf) {
+      errors.push("sitemap.xml must not contain a UTF-8 BOM");
+    }
+    const sm = rawBuf.toString("utf8");
+    if (!sm.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+      errors.push("sitemap.xml must begin with exact XML UTF-8 declaration at byte 0");
+    }
+    if (!sm.includes('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"')) {
+      errors.push("sitemap.xml missing required http://www.sitemaps.org/schemas/sitemap/0.9 namespace");
+    }
     const locs = [...sm.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1].trim());
     if (locs.length === 0) errors.push("sitemap.xml contains 0 <loc> entries");
     for (const loc of locs) {
       if (!loc.startsWith(SITE_ORIGIN)) errors.push(`sitemap.xml non-canonical host: ${loc}`);
       if (sitemapSet.has(loc)) errors.push(`sitemap.xml duplicate URL: ${loc}`);
       sitemapSet.add(loc);
+    }
+  }
+
+  const sitemapTxtPath = path.join(DIST_DIR, "sitemap.txt");
+  if (!fs.existsSync(sitemapTxtPath)) {
+    errors.push("Missing dist/sitemap.txt fallback");
+  } else {
+    const txtBuf = fs.readFileSync(sitemapTxtPath);
+    if (txtBuf.length >= 3 && txtBuf[0] === 0xef && txtBuf[1] === 0xbb && txtBuf[2] === 0xbf) {
+      errors.push("sitemap.txt must not contain a UTF-8 BOM");
+    }
+    const lines = txtBuf
+      .toString("utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length !== sitemapSet.size) {
+      errors.push(`sitemap.txt URL count (${lines.length}) does not match sitemap.xml (${sitemapSet.size})`);
+    }
+    for (const line of lines) {
+      if (!sitemapSet.has(line)) errors.push(`sitemap.txt URL mismatch: ${line}`);
     }
   }
 

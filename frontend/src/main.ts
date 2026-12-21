@@ -60,9 +60,11 @@ import {
   duplicateAccountCloudProject,
   exportAccountDataJson,
   fetchAuthSession,
+  fetchDailyUsageSnapshot,
   listAccountCloudProjects,
   loginAccount,
   logoutAccount,
+  logoutAllAccountSessions,
   permanentlyDeleteAccount,
   previewUpgradePlan,
   registerAccount,
@@ -77,6 +79,7 @@ import {
   clearSessionByokKeys,
   describeEffectiveCloudRouting,
   fetchCloudProvidersCatalog,
+  formatDailyResetLabel,
   formatModelDisplayName,
   getActiveByokProviderNames,
   getCloudAiRoutingPrefs,
@@ -259,6 +262,7 @@ class BayanVideoStudio {
   private accRefreshProjectsBtn = byId<HTMLButtonElement>("acc-refresh-projects-btn");
   private accCloudProjectsList = byId<HTMLDivElement>("acc-cloud-projects-list");
   private accExportDataBtn = byId<HTMLButtonElement>("acc-export-data-btn");
+  private accLogoutAllBtn = byId<HTMLButtonElement>("acc-logout-all-btn");
   private accDeleteBtn = byId<HTMLButtonElement>("acc-delete-btn");
   private accLogoutBtn = byId<HTMLButtonElement>("acc-logout-btn");
   private healthPill = byId<HTMLDivElement>("health-pill");
@@ -1320,12 +1324,26 @@ class BayanVideoStudio {
       }
     });
 
+    this.accLogoutAllBtn.addEventListener("click", async () => {
+      try {
+        const revoked = await logoutAllAccountSessions();
+        const daily = await fetchDailyUsageSnapshot();
+        this.authSession = { authenticated: false, user: null, plan: null, usage: null, daily_usage: daily };
+        this.accountModal.close();
+        this.renderAccountSidebar();
+        this.showToast(`Signed out all devices (${revoked} active session(s) revoked). Returned to Guest Mode.`);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Could not revoke all sessions.");
+      }
+    });
+
     this.accLogoutBtn.addEventListener("click", async () => {
       await logoutAccount();
-      this.authSession = { authenticated: false, user: null, plan: null, usage: null };
+      const daily = await fetchDailyUsageSnapshot();
+      this.authSession = { authenticated: false, user: null, plan: null, usage: null, daily_usage: daily };
       this.accountModal.close();
       this.renderAccountSidebar();
-      this.showToast("Signed out. Guest Mode remains ready locally.");
+      this.showToast("Signed out. Guest Mode (30 min/day) remains ready locally.");
     });
 
     void this.refreshAuthSession();
@@ -1337,41 +1355,53 @@ class BayanVideoStudio {
   }
 
   private renderAccountSidebar(): void {
+    const daily = this.authSession.daily_usage || this.authSession.usage?.daily || null;
     if (this.authSession.authenticated && this.authSession.user) {
       const u = this.authSession.user;
       const usage = this.authSession.usage;
+      const dailyLimit = daily?.daily_audio_limit_minutes ?? 60;
+      const dailyUsed = daily?.audio_minutes_used ?? 0;
+      const resetLabel = formatDailyResetLabel(daily?.resets_at_utc);
       this.accountSidebarName.textContent = u.display_name || u.email;
-      this.accountSidebarPlan.textContent = `${usage?.plan_name || u.plan_id.toUpperCase()} · ${u.cloud_sync_enabled ? "Sync ON" : "Local-Only"}`;
+      this.accountSidebarPlan.textContent = `${usage?.plan_name || u.plan_id.toUpperCase()} · ${dailyLimit} min/day · ${u.cloud_sync_enabled ? "Sync ON" : "Local-Only"}`;
       this.accountSidebarBtn.textContent = "Account";
-      if (usage) {
-        const pct = Math.min(100, Math.round((usage.audio_minutes / Math.max(1, usage.monthly_audio_limit_minutes)) * 100));
-        this.accountUsageLabel.textContent = `${usage.audio_minutes} / ${usage.monthly_audio_limit_minutes} min`;
-        this.accountUsageReset.textContent = `Resets ${usage.month_resets_at_utc.slice(0, 10)}`;
-        this.accountUsageProgress.value = pct;
-        this.accountUsageBarWrap.hidden = false;
-      } else {
-        this.accountUsageBarWrap.hidden = true;
-      }
+      const pct = Math.min(100, Math.round((dailyUsed / Math.max(1, dailyLimit)) * 100));
+      this.accountUsageLabel.textContent = `${dailyUsed} / ${dailyLimit} min today`;
+      this.accountUsageReset.textContent = resetLabel;
+      this.accountUsageProgress.value = pct;
+      this.accountUsageBarWrap.hidden = false;
     } else {
+      const guestLimit = daily?.daily_audio_limit_minutes ?? 30;
+      const guestUsed = daily?.audio_minutes_used ?? 0;
+      const resetLabel = formatDailyResetLabel(daily?.resets_at_utc);
       this.accountSidebarName.textContent = "Guest Mode";
-      this.accountSidebarPlan.textContent = "15 chunks/day · Optional";
+      this.accountSidebarPlan.textContent = `${guestLimit} min/day free · No account`;
       this.accountSidebarBtn.textContent = "Sign In";
-      this.accountUsageBarWrap.hidden = true;
+      const pct = Math.min(100, Math.round((guestUsed / Math.max(1, guestLimit)) * 100));
+      this.accountUsageLabel.textContent = `${guestUsed} / ${guestLimit} min today`;
+      this.accountUsageReset.textContent = resetLabel;
+      this.accountUsageProgress.value = pct;
+      this.accountUsageBarWrap.hidden = false;
     }
   }
 
   private renderAccountModal(): void {
     const u = this.authSession.user;
     const usage = this.authSession.usage;
+    const daily = this.authSession.daily_usage || usage?.daily || null;
     if (!u) return;
     this.accountModalEmail.textContent = `${u.email} · Joined ${u.created_at.slice(0, 10)}`;
-    this.accPlanBadge.textContent = usage?.plan_name || u.plan_id;
+    this.accPlanBadge.textContent = daily?.plan_name || usage?.plan_name || u.plan_id;
     this.accDisplayNameInput.value = u.display_name || "";
     this.accCloudSyncToggle.checked = Boolean(u.cloud_sync_enabled);
-    if (usage) {
-      this.accUsageSummary.textContent = `Audio: ${usage.audio_minutes} / ${usage.monthly_audio_limit_minutes} min · Chunks: ${usage.chunk_count} · Exports: ${usage.exports_count}`;
-      this.accUsageResetNote.textContent = `Max job: ${Math.round(usage.max_job_duration_sec / 60)} min · Cloud projects cap: ${usage.max_saved_projects} · Resets ${usage.month_resets_at_utc.slice(0, 10)} UTC`;
-    }
+    const dailyLimit = daily?.daily_audio_limit_minutes ?? 60;
+    const dailyUsed = daily?.audio_minutes_used ?? 0;
+    const dailyRemaining = daily?.remaining_minutes ?? Math.max(0, dailyLimit - dailyUsed);
+    const maxJobMin = Math.round((daily?.max_job_duration_sec ?? usage?.max_job_duration_sec ?? 900) / 60);
+    const maxProjects = daily?.max_saved_projects ?? usage?.max_saved_projects ?? 30;
+    const creditNote = daily && daily.credit_minutes_remaining > 0 ? ` · Credits: ${daily.credit_minutes_remaining} min` : "";
+    this.accUsageSummary.textContent = `Today: ${dailyUsed} / ${dailyLimit} min used (${dailyRemaining} min left${creditNote}) · Failed jobs never charged`;
+    this.accUsageResetNote.textContent = `${formatDailyResetLabel(daily?.resets_at_utc)} · Max video: ${maxJobMin} min · Sync cap: ${maxProjects} projects · 1 min = 60s source audio counted once`;
   }
 
   private async refreshAccountCloudProjects(): Promise<void> {
@@ -2560,7 +2590,7 @@ class BayanVideoStudio {
       await this.refreshProjects();
       await this.openProjectInEditor(created.id);
       trackProductEvent("project_created", { mode: isCloudMode ? "cloud" : "local" });
-      if (this.authSession.authenticated) void this.refreshAuthSession();
+      void this.refreshAuthSession();
       this.showToast(
         isCloudMode
           ? `Transcribing with ${plannedRoute.asrLabel} → Translating with ${plannedRoute.mtLabel}`

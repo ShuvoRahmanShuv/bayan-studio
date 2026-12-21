@@ -1086,7 +1086,7 @@ const LANG_PREVIEWS: Record<string, LangPreviewSpec> = {
     targetDir: "ltr",
     meta: "EN → বাংলা · 00:03.80 · 13.9 CPS",
     shapingNote: "Direct any-language → Bangla (bn-BD) pipeline with Bengali font shaping on Web, Android & Windows",
-    statusLabel: "Live in v8.2",
+    statusLabel: "Live in v8.3",
     statusClass: "status-ok",
   },
 };

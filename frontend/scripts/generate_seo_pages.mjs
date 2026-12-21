@@ -15,8 +15,8 @@ const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
 const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.2.0`;
-const LASTMOD = "2026-12-18";
+const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.3.0`;
+const LASTMOD = "2026-12-21";
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
@@ -743,13 +743,13 @@ function renderPage(page) {
         <div class="footer-col">
           <h4>Apps &amp; Community</h4>
           <ul>
-            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.2.0</a></li>
+            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.3.0</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>Bayan Studio v8.2 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
+        <span>Bayan Studio v8.3 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
         <span>Video decoding and MP4 rendering stay local; Cloud AI processes compact audio chunks under disclosed provider terms.</span>
       </div>
     </div>
@@ -1158,90 +1158,91 @@ const PAGES = [
     urlPath: "/pricing/",
     crumbTitle: "Pricing & Quotas",
     compactHero: true,
-    eyebrow: "TRANSPARENT QUOTAS · ZERO SURPRISE BILLING",
-    title: "Pricing & Fair-Use Cloud AI Quotas | Bayan Studio",
+    eyebrow: "CUSTOMER-FIRST DAILY ALLOWANCES · ZERO SURPRISE BILLING",
+    title: "Pricing & Daily Cloud AI Quotas | Bayan Studio",
     description:
-      "Start free in Guest Mode (15 chunks/day) or Free Account (30 Cloud AI min/month). Compare Free and pre-launch Creator/Pro Studio plans with zero surprise billing.",
-    h1: "Transparent Plans, Honest Limits",
+      "Start free every day: 30 min/day Guest Mode or 60 min/day Free Account (UTC / 06:00 AM BST reset). Optional $1.99 Credit Pack & $2.99/mo Creator planned.",
+    h1: "Generous Free Daily Usage, Optional Affordable Upgrades",
     lead:
-      "Start immediately in Guest Mode or with an optional Free Account. Paid plans are pre-launch pending Paddle Merchant-of-Record approval—zero charges today.",
+      "Start right now with zero credit card and zero subscription. Guest Mode and Free Accounts reset daily at 00:00 UTC (06:00 AM Bangladesh Time, BST). Paid plans and one-time credits are pre-launch pending Paddle approval.",
     bodyHtml: `
     <section class="section" style="padding-top:10px;">
       <div class="wrap">
         <div class="pricing-top-bar">
           <div>
-            <h1>Transparent Plans, Honest Limits</h1>
-            <p class="lead">Guest Mode and Free Accounts are live right now. Paid tiers are planned via Paddle (not yet collecting payment).</p>
+            <h1>Free Every Day — Honest Capacity, Affordable Upgrades</h1>
+            <p class="lead">Guest Mode (30 min/day) and Free Accounts (60 min/day) are live now with zero credit card. Optional one-time credits and paid tiers are pre-launch via Paddle.</p>
           </div>
           <div class="billing-toggle" role="group" aria-label="Billing period">
             <button type="button" class="billing-btn active" data-plan-cycle="monthly" aria-pressed="true">Monthly</button>
-            <button type="button" class="billing-btn" data-plan-cycle="annual" aria-pressed="false">Annual <span class="save-pill">Save 22%</span></button>
+            <button type="button" class="billing-btn" data-plan-cycle="annual" aria-pressed="false">Annual <span class="save-pill">Save 25%</span></button>
           </div>
         </div>
 
         <div id="live-plan-banner" class="pricing-status-strip" role="status">
           <span class="status-dot" aria-hidden="true"></span>
-          <span><strong>Billing Status (Paddle Sandbox):</strong> Paid checkout is disabled pre-launch. Guest (15 chunks/day) and Free Account (30 min/month) are active now with zero silent paid fallbacks.</span>
+          <span><strong>Live Daily Reset (<span id="pricing-local-reset">00:00 UTC · 06:00 AM BST</span>):</strong> Guest (30 min/day) &amp; Free Account (60 min/day) are active now on our shared $0 cloud pool. Source audio is counted once per successful job (ASR + translation combined); failed jobs are never charged.</span>
         </div>
 
         <div class="pricing-grid-4" id="pricing-grid">
           <div class="card highlight">
-            <span class="badge badge-live">Live now</span>
-            <h3>Free &amp; Guest</h3>
-            <div class="price">$0 <span>/ no card required</span></div>
-            <p>15 Cloud AI chunks/day without an account, or <strong>30 min/month</strong> with an optional Free Account.</p>
+            <span class="badge badge-live">Live now · No account</span>
+            <h3>Guest Mode</h3>
+            <div class="price">$0 <span>/ no sign-up</span></div>
+            <p><strong>30 minutes / day</strong> on shared Cloud AI. Scales toward our <strong>150 min/day target</strong> as dedicated cloud capacity is funded.</p>
             <ul>
-              <li>Groq Whisper + Cloudflare ZDR failover</li>
-              <li>Opt-in Gemini &amp; OpenRouter free routes</li>
-              <li>Up to 20 opt-in synced subtitle projects</li>
-              <li>Unlimited local MP4 / SRT / VTT / ASS export</li>
-              <li>Bring Your Own Key (BYOK) supported</li>
+              <li>1 processing minute = 60 s source audio (ASR + translation counted once)</li>
+              <li>Daily reset at 00:00 UTC (<strong>06:00 AM Bangladesh Time</strong>)</li>
+              <li>Failed jobs &amp; retries automatically refunded</li>
+              <li>Unlimited local MP4 burn-in &amp; SRT/VTT/ASS export</li>
+              <li>Session-only Bring Your Own Key (BYOK) included</li>
             </ul>
-            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Open free Studio</a></div>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Start Free as Guest</a></div>
+          </div>
+
+          <div class="card highlight">
+            <span class="badge badge-live">Live now · $0 forever</span>
+            <h3>Free Account</h3>
+            <div class="price">$0 <span>/ no card required</span></div>
+            <p><strong>60 minutes / day</strong> on shared Cloud AI (60&times; v8.2's monthly limit). Scales toward our <strong>300 min/day target</strong> once dedicated capacity launches.</p>
+            <ul>
+              <li>Up to 15-minute single videos &amp; 2 concurrent jobs</li>
+              <li>Up to 30 opt-in synced subtitle projects (&le;256 KB)</li>
+              <li>Saved preferences, reusable caption styles &amp; glossary</li>
+              <li>Cross-device metadata sync (original video stays local)</li>
+              <li>Full JSON data export &amp; one-click account deletion</li>
+            </ul>
+            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-primary" style="width:100%;" href="/studio/">Create Free Account</a></div>
           </div>
 
           <div class="card">
             <span class="badge badge-planned">Planned · Pre-launch</span>
             <h3>Creator</h3>
-            <div class="price" data-p-mo="$9" data-p-yr="$7">$9 <span data-t-mo="/ month" data-t-yr="/ mo · billed $84/yr">/ month</span></div>
-            <p>Dedicated Cloud AI allowance for regular YouTube, Reels, Shorts, and educational creators.</p>
+            <div class="price" data-p-mo="$2.99" data-p-yr="$2.25">$2.99 <span data-t-mo="/ month" data-t-yr="/ mo · $26.99/yr">/ month</span></div>
+            <p>Dedicated cloud processing for regular YouTube, Reels, Shorts, and educational creators — 67% cheaper than v8.2's planned tier.</p>
             <ul>
-              <li><strong>300 Cloud AI minutes / month</strong></li>
-              <li>Up to 30 min per video · 120 daily chunks</li>
-              <li>Priority Groq Whisper Large-v3 &amp; MT</li>
-              <li>Up to 100 cloud-synced subtitle projects</li>
-              <li>Paddle global tax-compliant checkout (pending)</li>
+              <li><strong>150 minutes / day</strong> dedicated Cloud AI (1,500 min/mo fair-use)</li>
+              <li>Up to 30 min per video · 150 synced projects</li>
+              <li><strong>No-subscription option:</strong> One-time <strong>$1.99 Credit Pack</strong> (300 min, never expires)</li>
+              <li>Priority Groq Whisper Large-v3 &amp; Qwen 3.8 routing</li>
+              <li>Paddle global tax-compliant checkout (pending approval)</li>
             </ul>
             <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Join Creator Waitlist</a></div>
           </div>
 
           <div class="card">
-            <span class="badge badge-planned">Planned · Pre-Launch</span>
+            <span class="badge badge-planned">Planned · Pre-launch</span>
             <h3>Pro Studio</h3>
-            <div class="price" data-p-mo="$24" data-p-yr="$19">$24 <span data-t-mo="/ month" data-t-yr="/ mo · billed $228/yr">/ month</span></div>
-            <p>High-volume multilingual captioning for documentary channels, lectures, and studios.</p>
+            <div class="price" data-p-mo="$5.99" data-p-yr="$4.58">$5.99 <span data-t-mo="/ month" data-t-yr="/ mo · $54.99/yr">/ month</span></div>
+            <p>High-volume multilingual captioning for documentary channels, scholars, lectures, and media teams — 75% cheaper than v8.2.</p>
             <ul>
-              <li><strong>1,200 Cloud AI minutes / month</strong></li>
-              <li>Up to 60 min per video · 400 daily chunks</li>
+              <li><strong>300 minutes / day</strong> dedicated Cloud AI (3,600 min/mo fair-use)</li>
+              <li>Up to 60 min per video · 3 concurrent jobs</li>
               <li>Up to 500 cloud-synced subtitle projects</li>
-              <li>Custom scholarly glossaries &amp; priority queue</li>
-              <li>Paddle global tax-compliant checkout (pending)</li>
+              <li>Custom scholarly glossaries &amp; priority processing</li>
+              <li>Optional only — never required for ordinary captioning</li>
             </ul>
             <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Join Pro Waitlist</a></div>
-          </div>
-
-          <div class="card">
-            <span class="badge badge-soon">Coming Soon</span>
-            <h3>Team / Agency</h3>
-            <div class="price">Custom <span>/ multi-seat</span></div>
-            <p>Planned collaborative workspaces for production houses, academies, and media agencies.</p>
-            <ul>
-              <li>Pooled monthly Cloud AI audio minutes</li>
-              <li>Shared review glossaries &amp; brand presets</li>
-              <li>Multi-seat role management &amp; invoicing</li>
-              <li>Zero commitment — roadmap open now</li>
-            </ul>
-            <div style="margin-top:auto;padding-top:16px;"><a class="btn btn-secondary" style="width:100%;" href="/contact/">Register Team Interest</a></div>
           </div>
         </div>
       </div>
@@ -1249,29 +1250,37 @@ const PAGES = [
 
     <section class="section">
       <div class="wrap">
-        <h2>Plan &amp; Quota Comparison</h2>
+        <h2>Plan, Daily Allowance &amp; Capacity Transparency</h2>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Capability</th><th>Guest (No Account)</th><th>Free Account</th><th>Creator (Planned)</th><th>Pro Studio (Planned)</th></tr>
+              <tr><th>Capability</th><th>Guest (No Account)</th><th>Free Account</th><th>Credit Pack (Planned)</th><th>Creator (Planned)</th><th>Pro Studio (Planned)</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Status</strong></td><td>Live Now</td><td>Live Now</td><td>Pre-launch (Paddle pending)</td><td>Pre-launch (Paddle pending)</td></tr>
-              <tr><td><strong>Cloud AI Allowance</strong></td><td>15 chunks / day</td><td>30 min / month (30 chunks/day)</td><td>300 min / month</td><td>1,200 min / month</td></tr>
-              <tr><td><strong>Max Single Video</strong></td><td>11 min</td><td>11 min</td><td>30 min</td><td>60 min</td></tr>
-              <tr><td><strong>Local Video &amp; MP4 Export</strong></td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td></tr>
-              <tr><td><strong>Cloud Subtitle Sync (&le;256 KB)</strong></td><td>Local IndexedDB only</td><td>Up to 20 opt-in projects</td><td>Up to 100 opt-in projects</td><td>Up to 500 opt-in projects</td></tr>
-              <tr><td><strong>Bring Your Own Key (BYOK)</strong></td><td>Included</td><td>Included</td><td>Included</td><td>Included</td></tr>
+              <tr><td><strong>Price</strong></td><td>$0 (no sign-up)</td><td>$0 forever</td><td>$1.99 one-time</td><td>$2.99/mo · $26.99/yr</td><td>$5.99/mo · $54.99/yr</td></tr>
+              <tr><td><strong>Live Daily Cloud AI</strong></td><td><strong>30 min / day</strong></td><td><strong>60 min / day</strong></td><td>300 min pack (no expiry)</td><td>150 min / day (1,500/mo)</td><td>300 min / day (3,600/mo)</td></tr>
+              <tr><td><strong>Scaling Roadmap Target</strong></td><td>Up to 150 min/day*</td><td>Up to 300 min/day*</td><td>Never expires</td><td>Dedicated pool</td><td>Dedicated pool</td></tr>
+              <tr><td><strong>Daily Reset Time</strong></td><td>00:00 UTC / 06:00 AM BST</td><td>00:00 UTC / 06:00 AM BST</td><td>No daily expiry</td><td>00:00 UTC / 06:00 AM BST</td><td>00:00 UTC / 06:00 AM BST</td></tr>
+              <tr><td><strong>Max Single Video &amp; Concurrency</strong></td><td>11 min · 1 job</td><td>15 min · 2 jobs</td><td>30 min · 2 jobs</td><td>30 min · 2 jobs</td><td>60 min · 3 jobs</td></tr>
+              <tr><td><strong>Cloud Subtitle Sync (&le;256 KB)</strong></td><td>Local IndexedDB only</td><td>Up to 30 opt-in projects</td><td>Up to 50 projects</td><td>Up to 150 projects</td><td>Up to 500 projects</td></tr>
+              <tr><td><strong>Local MP4 Export &amp; BYOK</strong></td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td><td>Unlimited on-device</td></tr>
             </tbody>
           </table>
         </div>
         <div class="callout" style="margin-top:20px;">
-          <strong>Need more quota today?</strong> Enter your own free Groq, Gemini, or OpenRouter key inside Studio Settings (session-only BYOK), or run our Windows desktop build with local Whisper + NLLB weights completely offline.
+          <strong>*Honest Infrastructure Capacity Disclosure:</strong> Our current $0/month shared free pool (Groq Free + Cloudflare Workers AI Free) supports roughly 192–505 combined translated audio minutes per day globally across all users. Rather than advertising fake &ldquo;unlimited&rdquo; cloud access or silently failing, Bayan Studio enforces <strong>30 min/day (Guest)</strong> and <strong>60 min/day (Free Account)</strong> today with a transparent global free-pool guard, and will raise free daily caps toward <strong>150 / 300 min/day</strong> once dedicated Groq Developer inference ($0.04/hr ASR) is funded. You can also run unlimited processing right now via session-only BYOK keys or offline Whisper + NLLB on Windows Desktop.
         </div>
       </div>
     </section>`,
     extraScript: `<script>
 (function(){
+  try {
+    var now = new Date();
+    var nextUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+    var localStr = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(nextUtc);
+    var resetEl = document.getElementById("pricing-local-reset");
+    if (resetEl) resetEl.textContent = localStr + " · 06:00 AM BST (00:00 UTC)";
+  } catch (e) {}
   var btns = Array.prototype.slice.call(document.querySelectorAll("[data-plan-cycle]"));
   btns.forEach(function(b){
     b.addEventListener("click", function(){
@@ -1293,20 +1302,37 @@ const PAGES = [
   fetch("${API_ORIGIN}/v1/plans").then(function(r){ return r.ok ? r.json() : null; }).then(function(data){
     var el = document.getElementById("live-plan-banner");
     if (el && data && data.billing_provider) {
-      el.innerHTML = '<span class="status-dot" aria-hidden="true"></span><span><strong>Live API Status (' + data.billing_provider.toUpperCase() + '):</strong> ' +
-        (data.checkout_live ? "Paid checkout is active." : "Paid checkout is currently disabled (pre-launch). Guest (15 chunks/day) and Free Account (30 min/month) tiers are active now with zero surprise charges.") + '</span>';
+      el.textContent = "";
+      var dot = document.createElement("span");
+      dot.className = "status-dot";
+      dot.setAttribute("aria-hidden", "true");
+      var sp = document.createElement("span");
+      var strong = document.createElement("strong");
+      strong.textContent = "Live API Status (" + String(data.billing_provider).toUpperCase() + " · Resets " + (data.daily_reset_bst_label || "06:00 AM BST") + "): ";
+      sp.appendChild(strong);
+      sp.appendChild(document.createTextNode(
+        data.checkout_live
+          ? "Paid checkout is active alongside Guest (30 min/day) and Free Account (60 min/day)."
+          : "Paid checkout is disabled pre-launch. Guest (30 min/day) and Free Account (60 min/day) daily allowances are live now with zero surprise charges."
+      ));
+      el.appendChild(dot);
+      el.appendChild(sp);
     }
   }).catch(function(){});
 })();
 </script>`,
     faqs: [
       {
-        q: "What happens when my free Cloud AI quota is exhausted?",
-        a: "Bayan Studio stops Cloud AI requests cleanly with an explicit quota reset timestamp (midnight UTC for daily chunks, 1st of the month UTC for monthly account minutes) and offers three zero-charge alternatives: wait for reset, enter your own API key (BYOK), or switch to local offline inference on desktop/supported browsers.",
+        q: "How is one processing minute calculated?",
+        a: "One processing minute equals 60 seconds of source audio, counted ONCE per successful job even when both speech recognition (ASR) and translation run on your video. Failed jobs and provider retries are automatically refunded and never consume your daily allowance.",
       },
       {
-        q: "Can I use Bayan Studio without creating an account or entering a credit card?",
-        a: "Yes. Guest Mode works immediately with no registration and no payment card. Creating a free account is completely optional and provides 30 tracked Cloud AI minutes/month plus up to 20 opt-in synced subtitle projects.",
+        q: "When does my daily allowance reset?",
+        a: "Daily allowances reset automatically every day at 00:00 UTC — which is 06:00 AM Bangladesh Time (BST, UTC+6). Studio displays the exact reset time in your local timezone alongside Bangladesh Time.",
+      },
+      {
+        q: "Can I use Bayan Studio without a subscription or credit card?",
+        a: "Yes. Guest Mode (30 min/day) needs zero registration and zero payment card, and Free Accounts (60 min/day + 30 synced projects) stay $0 forever. When optional paid billing launches later, a $1.99 one-time 300-minute Credit Pack will also be available with no monthly subscription.",
       },
     ],
   },
@@ -1381,7 +1407,7 @@ const PAGES = [
     eyebrow: "QUICKSTART, AI ROUTING, BYOK & NATIVE APPS",
     title: "Documentation & FAQ — Multi-AI & Export | Bayan Studio",
     description:
-      "Official Bayan Studio v8.2 documentation covering multi-AI routing, Bangla & English translation, Caption Background controls, BYOK keys, and native apps.",
+      "Bayan Studio v8.3 docs: daily Cloud AI quotas, security hardening, multi-AI routing, Bangla & English subtitles, Caption Background, BYOK, and native apps.",
     h1: "Bayan Studio Documentation & FAQ",
     lead:
       "Everything you need to transcribe, translate, edit, and export subtitled videos accurately across Web, PWA, Windows, and Android.",
@@ -1420,11 +1446,11 @@ const PAGES = [
           </div>
           <div class="card">
             <h3>Windows &amp; Android Native Apps</h3>
-            <p>Download standalone <code>v8.2.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
+            <p>Download standalone <code>v8.3.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
           </div>
           <div class="card">
-            <h3>Optional Accounts &amp; Sync</h3>
-            <p>Guest Mode requires zero registration. Free accounts provide 30 tracked Cloud AI minutes/month and allow opt-in subtitle-metadata sync (up to 20 projects) across browsers while keeping videos local.</p>
+            <h3>Optional Accounts &amp; Daily Allowances</h3>
+            <p>Guest Mode includes 30 min/day free with zero registration. Free accounts unlock 60 min/day (resets 00:00 UTC · 06:00 AM BST) plus opt-in subtitle-metadata sync (up to 30 projects) across devices while keeping videos local.</p>
           </div>
         </div>
       </div>
@@ -1439,8 +1465,8 @@ const PAGES = [
         a: "Modern Standard Arabic (MSA), Egyptian, Gulf, Levantine, and Moroccan Darija are all exposed in the Studio language selector and measured in our published V6.3 benchmark suite.",
       },
       {
-        q: "Is Bayan Studio free, and how do fair-use limits work?",
-        a: "Yes. Guest Mode includes 15 free Cloud AI chunks per day without registration, and an optional Free Account includes 30 Cloud AI minutes per month (resets on the 1st of each UTC month) plus up to 20 opt-in synced projects. You can also use your own API key (BYOK) or offline desktop mode anytime.",
+        q: "Is Bayan Studio free, and how do daily allowances work?",
+        a: "Yes. Guest Mode includes 30 free Cloud AI minutes per day without registration, and an optional Free Account includes 60 Cloud AI minutes per day (resets daily at 00:00 UTC / 06:00 AM Bangladesh Time) plus up to 30 opt-in synced projects. Failed jobs are never charged, and local MP4 export, session BYOK, and offline Desktop mode remain unlimited.",
       },
       {
         q: "Does Bayan Studio work on Android and Windows?",
@@ -1641,17 +1667,25 @@ const PAGES = [
     urlPath: "/changelog/",
     crumbTitle: "Changelog",
     eyebrow: "RELEASE HISTORY · FACTUAL BUILD LOG",
-    title: "Bayan Studio Changelog (V4 to V8.2) | Bayan Studio",
+    title: "Bayan Studio Changelog (V4 to V8.3) | Bayan Studio",
     description:
-      "Factual release log of Bayan Studio from initial PWA through Cloud AI routing, V8.0 redesign, V8.1 Bangla & Caption Background, and V8.2 motion.",
+      "Factual Bayan Studio release log from V4 PWA through V8.1 Bangla & Caption Background, V8.2 motion, and V8.3 daily quotas & enterprise security hardening.",
     h1: "Bayan Studio Changelog",
-    lead: "A factual log of shipped architecture, AI reliability, and product milestones.",
+    lead: "A factual log of shipped architecture, AI reliability, security hardening, and product milestones.",
     secondaryCta: { href: RELEASE_V62_URL, label: "Native Releases on GitHub" },
     bodyHtml: `
     <section class="section">
       <div class="wrap">
         <div class="grid-2">
           <div class="card highlight">
+            <span class="badge badge-live">V8.3.0 · December 2026</span>
+            <h3>Customer-First Daily Quotas &amp; Enterprise Security Hardening</h3>
+            <ul>
+              <li>Replaced legacy monthly limits with server-enforced daily allowances: <strong>30 min/day Guest</strong> and <strong>60 min/day Free Account</strong> (resets 00:00 UTC · 06:00 AM BST), idempotent reservation/settlement (source audio counted once; failed jobs auto-refunded), and more affordable planned upgrades ($1.99 one-time 300-min Credit Pack, $2.99/mo Creator, $5.99/mo Pro Studio).</li>
+              <li>Hardened Web, Worker API, Electron Desktop, Android Media3 plugin, and Python sidecar: HMAC-SHA256 signed guest tokens, CSRF validation, sliding-window auth/admin/translation rate limits, strict job/project ownership isolation (remediated IDOR), binary audio magic-byte validation, calibrated CSP &amp; HSTS headers, Electron renderer sandboxing, and Android FileProvider/endpoint allowlist hardening.</li>
+            </ul>
+          </div>
+          <div class="card">
             <span class="badge badge-live">V8.2.0 · December 2026</span>
             <h3>Full Website Motion &amp; Transition Experience</h3>
             <ul>
@@ -1766,7 +1800,8 @@ const PAGES = [
             <p>For reproducible technical bugs, native Windows/Android installer issues, or open-source code contributions, please use the GitHub repository.</p>
             <ul>
               <li><strong>Source &amp; Issues:</strong> <a href="${GITHUB_URL}/issues" target="_blank" rel="noopener noreferrer">github.com/ShuvoRahmanShuv/bayan-studio/issues</a></li>
-              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.2.0</a></li>
+              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.3.0</a></li>
+              <li><strong>Security Disclosures:</strong> Report vulnerabilities responsibly via <a href="${GITHUB_URL}/security/advisories/new" target="_blank" rel="noopener noreferrer">GitHub Security Advisories</a> (see <code>SECURITY.md</code>).</li>
               <li><strong>Privacy Requests:</strong> Use self-service JSON export or permanent account deletion inside <a href="/studio/">Studio Account Settings</a>, or submit a Privacy Question here.</li>
             </ul>
           </div>
@@ -1794,7 +1829,7 @@ const PAGES = [
     try {
       const res = await fetch("${API_ORIGIN}/v1/feedback", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Bayan-Requested-With": "BayanStudio" },
         body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
@@ -1898,20 +1933,19 @@ function main() {
     "Disallow: /studio",
     "",
     `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+    `Sitemap: ${SITE_ORIGIN}/sitemap.txt`,
     "",
   ].join("\n");
   writeUtf8(path.join(DIST_DIR, "robots.txt"), robotsTxt);
 
-  // 5. Write valid XML sitemap.xml
+  // 5. Write valid XML sitemap.xml (UTF-8, no BOM, LF-only, standards-compliant)
   const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${sitemapUrls
   .map(
-    (u, idx) => `  <url>
+    (u) => `  <url>
     <loc>${u}</loc>
     <lastmod>${LASTMOD}</lastmod>
-    <changefreq>${idx === 0 || u.endsWith("/bn/") || u.endsWith("/pricing/") || u.endsWith("/changelog/") ? "weekly" : "monthly"}</changefreq>
-    <priority>${idx === 0 ? "1.0" : u.endsWith("/bn/") || u.includes("arabic-to-english") || u.includes("bangla-video") || u.includes("english-to-bangla") || u.includes("video-caption-generator") || u.includes("video-subtitle-translator") ? "0.9" : u.includes("/guides/") ? "0.7" : "0.8"}</priority>
   </url>`
   )
   .join("\n")}
@@ -1919,11 +1953,15 @@ ${sitemapUrls
 `;
   writeUtf8(path.join(DIST_DIR, "sitemap.xml"), sitemapXml);
 
+  // 5b. Write official Google-supported plain-text fallback sitemap.txt (one canonical HTTPS URL per line)
+  const sitemapTxt = `${sitemapUrls.join("\n")}\n`;
+  writeUtf8(path.join(DIST_DIR, "sitemap.txt"), sitemapTxt);
+
   // 6. Write IndexNow verification key file (strictly UTF-8 key string, no extra whitespace/newlines)
   writeUtf8(path.join(DIST_DIR, `${INDEXNOW_KEY}.txt`), INDEXNOW_KEY);
 
   console.log(
-    `[generate_seo_pages] Generated ${ALL_PAGES.length} public pages + 404.html + seo.css + robots.txt + sitemap.xml (${sitemapUrls.length} URLs) + ${INDEXNOW_KEY}.txt`
+    `[generate_seo_pages] Generated ${ALL_PAGES.length} public pages + 404.html + seo.css + robots.txt + sitemap.xml + sitemap.txt (${sitemapUrls.length} URLs) + ${INDEXNOW_KEY}.txt`
   );
 }
 

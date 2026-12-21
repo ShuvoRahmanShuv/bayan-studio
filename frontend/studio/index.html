@@ -88,7 +88,7 @@
             <img src="/brand/bayan-icon-light.svg" alt="" width="34" height="34" class="brand-icon-sm studio-logo-light" />
             <div>
               <strong class="brand-title">Bayan Studio</strong>
-              <span class="brand-subtitle">v8.2 Studio</span>
+              <span class="brand-subtitle">v8.3 Studio</span>
             </div>
           </a>
           <button
@@ -142,19 +142,19 @@
         </div>
 
         <div class="sidebar-footer">
-          <!-- V7 Optional Account & Usage Pill (Guest mode remains 100% usable without signing in) -->
+          <!-- V8.3 Optional Account & Server-Authoritative Daily Usage Pill (Guest mode stays 100% usable) -->
           <div id="account-sidebar-card" class="account-sidebar-card">
             <div class="account-sidebar-row">
               <div class="account-sidebar-meta">
                 <strong id="account-sidebar-name">Guest Mode</strong>
-                <span id="account-sidebar-plan">15 chunks/day · Optional</span>
+                <span id="account-sidebar-plan">30 min/day free · No account</span>
               </div>
               <button type="button" id="account-sidebar-btn" class="btn btn-secondary btn-xs">Sign In</button>
             </div>
-            <div id="account-usage-bar-wrap" class="account-usage-wrap" hidden>
+            <div id="account-usage-bar-wrap" class="account-usage-wrap">
               <div class="account-usage-head">
-                <span id="account-usage-label">0 / 30 min</span>
-                <span id="account-usage-reset">Resets monthly</span>
+                <span id="account-usage-label">0 / 30 min today</span>
+                <span id="account-usage-reset">Resets 06:00 AM BST</span>
               </div>
               <progress id="account-usage-progress" max="100" value="0">0%</progress>
             </div>
@@ -1050,7 +1050,7 @@
               <div class="privacy-box">
                 <h3>Multi-Platform Apps (PWA · Windows · Android)</h3>
                 <p class="section-caption">
-                  Start free on Web Studio (15 Guest chunks/day or 30 min/month Free Account), install as a PWA, or
+                  Start free on Web Studio (30 min/day Guest or 60 min/day Free Account — daily UTC / 06:00 AM BST reset), install as a PWA, or
                   download standalone Windows and Android installers from GitHub Releases:
                 </p>
                 <div class="dist-links-row">
@@ -1085,8 +1085,8 @@
                   <img src="/brand/bayan-icon-dark.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-dark" />
                   <img src="/brand/bayan-icon-light.svg" alt="Bayan Studio" width="36" height="36" class="brand-icon-sm studio-logo-light" />
                   <div>
-                    <h3 style="margin: 0">About Bayan Studio v8.2.0</h3>
-                    <span class="mono-badge" style="margin-top: 0.2rem">Bangla (বাংলা) Translation · Caption Background · Multi-AI Free Tier</span>
+                    <h3 style="margin: 0">About Bayan Studio v8.3.0</h3>
+                    <span class="mono-badge" style="margin-top: 0.2rem">Customer-First Daily Quotas · Hardened Security · Bangla &amp; Multi-AI</span>
                   </div>
                 </div>
                 <p>
@@ -1132,8 +1132,8 @@
         <div>
           <h1 id="auth-modal-title" class="dialog-title">Bayan Studio Account (Optional)</h1>
           <p class="dialog-body" style="margin: 0">
-            Guest mode works without an account. Sign in or create a free account to unlock 30 min/month fair-use
-            allowance, opt-in subtitle project sync across devices, and usage history.
+            Guest mode includes 30 min/day free with no account. Create a free account to unlock 60 min/day
+            daily allowance, up to 30 opt-in synced projects, reusable styles, and glossary history.
           </p>
         </div>
         <button type="button" id="auth-modal-close-btn" class="icon-btn" aria-label="Close sign in dialog">
@@ -1189,7 +1189,7 @@
       <div class="account-grid">
         <div class="provider-card">
           <div class="provider-card-head">
-            <h3 class="provider-card-title">Monthly Plan &amp; Fair-Use Quota</h3>
+            <h3 class="provider-card-title">Daily Plan &amp; Fair-Use Quota</h3>
             <span id="acc-plan-badge" class="provider-status-badge active">Free Account</span>
           </div>
           <p id="acc-usage-summary" class="provider-card-models"></p>
@@ -1227,6 +1227,7 @@
       <div class="provider-modal-foot">
         <div class="dist-links-row">
           <button type="button" id="acc-export-data-btn" class="btn btn-secondary btn-xs">Export My Data (JSON)</button>
+          <button type="button" id="acc-logout-all-btn" class="btn btn-secondary btn-xs">Sign Out All Devices</button>
           <button type="button" id="acc-delete-btn" class="btn btn-danger btn-xs">Delete Account</button>
         </div>
         <button type="button" id="acc-logout-btn" class="btn btn-ghost btn-sm">Sign Out</button>

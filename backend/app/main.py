@@ -9,9 +9,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ass_renderer import generate_ass_document
@@ -107,9 +107,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept", "X-Bayan-Requested-With"],
     )
+
+    @app.middleware("http")
+    async def loopback_host_guard(request: Request, call_next):
+        """Block DNS-rebinding requests targeting the local loopback FastAPI sidecar."""
+        host_raw = (request.headers.get("host") or "").strip().lower()
+        host_only = host_raw.split(":")[0]
+        if host_only and host_only not in {"127.0.0.1", "localhost", "testserver"}:
+            return JSONResponse(status_code=403, content={"detail": "Forbidden Host header."})
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        return resp
 
     @app.get("/api/health", response_model=HealthResponse)
     async def get_health() -> HealthResponse:
@@ -178,7 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def set_export_dir(payload: OutputDirRequest) -> OutputDirResponse:
         try:
             saved = video_exporter.set_output_dir(payload.export_dir)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=f"Invalid output folder: {exc}") from exc
         return OutputDirResponse(export_dir=str(saved))
 

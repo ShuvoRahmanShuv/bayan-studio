@@ -1,13 +1,16 @@
 {
   "name": "bayan-studio-desktop",
-  "version": "8.2.0",
+  "version": "8.3.0",
   "description": "Bayan Studio v8.2 — Bangla (বাংলা) Translation, Independent Caption Background & Local MP4 Export Studio",
   "author": "Shuvo Rahman (Bayan Studio)",
   "license": "MIT",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis --x64 --publish never"
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:win:dir": "electron-builder --win dir --x64 --publish never",
+    "build:msix:test": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-msix.ps1 -Mode LocalTest",
+    "build:msix:store": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-msix.ps1 -Mode Store"
   },
   "devDependencies": {
     "electron": "^35.0.0",

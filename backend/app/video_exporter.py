@@ -119,8 +119,28 @@ class VideoExportManager:
         self.settings.exports_dir.mkdir(parents=True, exist_ok=True)
         return self.settings.exports_dir
 
-    def set_output_dir(self, folder: str) -> Path:
+    @staticmethod
+    def _validate_safe_output_dir(folder: str) -> Path:
         p = Path(folder).expanduser().resolve()
+        norm = str(p).lower().replace("\\", "/")
+        forbidden_prefixes = (
+            "c:/windows",
+            "c:/program files",
+            "c:/programdata",
+            "/etc",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/system",
+            "/proc",
+            "/sys",
+        )
+        if any(norm == pref or norm.startswith(pref + "/") for pref in forbidden_prefixes):
+            raise ValueError("Cannot export videos into protected operating system directories.")
+        return p
+
+    def set_output_dir(self, folder: str) -> Path:
+        p = self._validate_safe_output_dir(folder)
         p.mkdir(parents=True, exist_ok=True)
         self.repo.set_setting("export_output_dir", str(p))
         return p
@@ -143,7 +163,7 @@ class VideoExportManager:
         if not job.segments:
             raise ValueError("Cannot export video: no subtitle segments exist for this project.")
 
-        dest_dir = Path(output_dir).expanduser().resolve() if output_dir else self.default_output_dir()
+        dest_dir = self._validate_safe_output_dir(output_dir) if output_dir else self.default_output_dir()
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         export_id = uuid.uuid4().hex
