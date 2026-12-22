@@ -1,31 +1,31 @@
 {
   "app": "Bayan Studio",
   "latestBuildVersion": "8.4.0",
-  "latestApprovedVersion": "8.3.0",
+  "latestApprovedVersion": "8.4.0",
   "androidVersionCode": 840,
   "msixVersion": "8.4.0.0",
-  "releaseChannel": "candidate",
-  "releaseDate": "2026-12-21",
+  "releaseChannel": "stable",
+  "releaseDate": "2026-12-22",
   "downloads": {
     "androidApk": {
       "filename": "BayanStudio-Android.apk",
-      "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/BayanStudio-Android.apk",
+      "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.4.0/BayanStudio-Android.apk",
       "latestAliasUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest/download/BayanStudio-Android.apk",
-      "sizeBytes": 8829610,
+      "sizeBytes": 8846443,
       "sizeLabel": "8.4 MB",
       "minOs": "Android 6.0+ (API 23)",
-      "sha256": "9db2a743c5ed5ca84471b6ddc2380c67d740f93ef3148e0a119ff5cc568b5e4e"
+      "sha256": "9fb8dd3eb89bcf066185998d925ae221f7dbe0b2fefcc3a487be8cad4d34f0be"
     },
     "windowsInstaller": {
       "filename": "BayanStudio-Setup.exe",
-      "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/BayanStudio-Setup.exe",
+      "downloadUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.4.0/BayanStudio-Setup.exe",
       "latestAliasUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/latest/download/BayanStudio-Setup.exe",
-      "sizeBytes": 92915814,
-      "sizeLabel": "88.6 MB",
+      "sizeBytes": 122968495,
+      "sizeLabel": "117.3 MB",
       "minOs": "Windows 10 / 11 (64-bit)",
-      "sha256": "b8d4cf95a484ac2684a94f538f8759f9dbd830d525a4d637b8c44bb3c13cff64"
+      "sha256": "9669f72ef2d3774470bf3409f0432e64493be97a9f4ace5d1061c43e14cf498d"
     },
-    "checksumsUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.3.0/SHA256SUMS.txt",
+    "checksumsUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases/download/v8.4.0/SHA256SUMS.txt",
     "allReleasesUrl": "https://github.com/ShuvoRahmanShuv/bayan-studio/releases",
     "microsoftStore": {
       "storeId": "9MZNZZ27GZFW",
