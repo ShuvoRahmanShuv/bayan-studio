@@ -78,13 +78,38 @@ export function renderLiveCaptionOverlay(
     (seg) => currentTime >= seg.start_sec && currentTime <= seg.end_sec + 0.05,
   ) ?? null;
 
-  overlayEl.replaceChildren();
-  if (!active) return null;
+  if (!active) {
+    if (overlayEl.dataset.renderKey !== "none") {
+      overlayEl.dataset.renderKey = "none";
+      overlayEl.replaceChildren();
+    }
+    return null;
+  }
 
   const normStyle = normalizeCaptionStyle(style);
   const bg = resolveEffectiveCaptionBg(normStyle, active);
 
   const stageH = Math.max(220, stageEl.clientHeight || 360);
+  const origText = active.original_text.trim();
+  const transText = active.english_text.trim();
+  const primaryText = normStyle.caption_mode === "original" ? origText : (transText || origText);
+  const wantHighlight = normStyle.active_word_highlight || normStyle.animation === "karaoke";
+  const timings =
+    primaryText && wantHighlight
+      ? normStyle.caption_mode === "original" && active.words && active.words.length > 0
+        ? active.words
+        : projectWordsClient(active.start_sec, active.end_sec, primaryText)
+      : [];
+  const activeWordMask = timings
+    .map((wt) => (currentTime >= wt.start && currentTime <= wt.end + 0.06 ? "1" : "0"))
+    .join("");
+  const renderKey = `${active.id}|${stageH}|${origText}|${transText}|${activeWordMask}|${JSON.stringify(normStyle)}|${JSON.stringify(bg)}`;
+  if (overlayEl.dataset.renderKey === renderKey) {
+    return active;
+  }
+  overlayEl.dataset.renderKey = renderKey;
+  overlayEl.replaceChildren();
+
   const scale = stageH / 720;
   const primaryPx = Math.max(13, Math.round(normStyle.font_size * scale));
   const secondaryPx = Math.max(11, Math.round(primaryPx * 0.86));
@@ -103,9 +128,6 @@ export function renderLiveCaptionOverlay(
     overlayEl.style.bottom = `${Math.max(2, 100 - normStyle.position_y_pct)}%`;
   }
 
-  const origText = active.original_text.trim();
-  const transText = active.english_text.trim();
-  const primaryText = normStyle.caption_mode === "original" ? origText : (transText || origText);
   const primaryIsRtl = normStyle.caption_mode === "original" ? job.is_rtl : (transText ? job.target_is_rtl : job.is_rtl);
 
   const showBg = bg.bg_enabled && bg.bg_opacity > 0;
@@ -155,13 +177,7 @@ export function renderLiveCaptionOverlay(
     primLine.style.textShadow = textShadow;
     primLine.dataset.bgEnabled = String(showBg);
 
-    const wantHighlight = normStyle.active_word_highlight || normStyle.animation === "karaoke";
     if (wantHighlight) {
-      const timings =
-        normStyle.caption_mode === "original" && active.words && active.words.length > 0
-          ? active.words
-          : projectWordsClient(active.start_sec, active.end_sec, primaryText);
-
       timings.forEach((wt, idx) => {
         if (idx > 0) primLine.appendChild(document.createTextNode(" "));
         const span = document.createElement("span");

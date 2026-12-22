@@ -498,6 +498,8 @@ class BayanVideoStudio {
   private retryMissingBtn = document.getElementById("retry-missing-translations-btn") as HTMLButtonElement | null;
   private isSubmittingJob = false;
   private healthInitPromise: Promise<void> | null = null;
+  private lastFrameSyncKey = "";
+  private lastActiveSegmentId = -2;
 
   async init(): Promise<void> {
     initThemeToggle(this.themeToggle);
@@ -733,6 +735,12 @@ class BayanVideoStudio {
 
     this.sidebarEl.addEventListener("pointerup", (e) => endDrag(e, false));
     this.sidebarEl.addEventListener("pointercancel", (e) => endDrag(e, true));
+    window.addEventListener("blur", () => {
+      if (activePointerId !== null) resetInline();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && activePointerId !== null) resetInline();
+    });
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && window.innerWidth <= 980 && this.sidebarEl.classList.contains("open")) {
@@ -2070,19 +2078,28 @@ class BayanVideoStudio {
   private startPreviewLoop(): void {
     const tick = () => {
       if (this.currentView === "editor" && this.activeJob) {
-        this.updateFrameSync();
+        this.updateFrameSync(false);
       }
       this.rafId = requestAnimationFrame(tick);
     };
     if (this.rafId === null) this.rafId = requestAnimationFrame(tick);
   }
 
-  private updateFrameSync(): void {
+  private updateFrameSync(force = true): void {
     if (!this.activeJob) return;
     const m = this.mediaEl();
     const now = m.currentTime || 0;
     const total = Number.isFinite(m.duration) && m.duration > 0 ? m.duration : (this.activeJob.duration_sec || 0);
-    this.timecodeReadout.textContent = `${formatTimecode(now)} / ${formatTimecode(total)}`;
+    const frameKey = `${this.activeJob.id}|${Math.round(now * 30)}|${Math.round(total * 10)}|${this.activeJob.segments.length}`;
+    if (!force && m.paused && frameKey === this.lastFrameSyncKey) {
+      return;
+    }
+    this.lastFrameSyncKey = frameKey;
+
+    const timeText = `${formatTimecode(now)} / ${formatTimecode(total)}`;
+    if (this.timecodeReadout.textContent !== timeText) {
+      this.timecodeReadout.textContent = timeText;
+    }
 
     const activeSeg = renderLiveCaptionOverlay(
       this.liveCaptionOverlay,
@@ -2095,16 +2112,22 @@ class BayanVideoStudio {
     // Move timeline playhead
     const dur = Math.max(0.5, total || 1);
     const pct = Math.max(0, Math.min(100, (now / dur) * 100));
-    this.timelinePlayhead.style.left = `${pct}%`;
+    const pctStr = `${pct.toFixed(3)}%`;
+    if (this.timelinePlayhead.style.left !== pctStr) {
+      this.timelinePlayhead.style.left = pctStr;
+    }
 
-    // Highlight active segment card & timeline block lightly without rebuilding DOM
+    // Highlight active segment card & timeline block only when active segment actually changes
     const activeId = activeSeg?.id ?? -1;
-    this.segmentsContainer.querySelectorAll<HTMLElement>(".segment-card").forEach((el) => {
-      el.classList.toggle("active", Number(el.dataset.segId) === activeId);
-    });
-    this.timelineBlocks.querySelectorAll<HTMLElement>(".timeline-block").forEach((el) => {
-      el.classList.toggle("active-now", Number(el.dataset.segId) === activeId);
-    });
+    if (force || activeId !== this.lastActiveSegmentId) {
+      this.lastActiveSegmentId = activeId;
+      this.segmentsContainer.querySelectorAll<HTMLElement>(".segment-card").forEach((el) => {
+        el.classList.toggle("active", Number(el.dataset.segId) === activeId);
+      });
+      this.timelineBlocks.querySelectorAll<HTMLElement>(".timeline-block").forEach((el) => {
+        el.classList.toggle("active-now", Number(el.dataset.segId) === activeId);
+      });
+    }
   }
 
   private syncSubmitButtonState(): void {
