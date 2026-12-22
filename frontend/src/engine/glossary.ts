@@ -118,6 +118,41 @@ const DEFAULT_SCHOLARLY_RULES: BuiltinGlossaryRule[] = [
     englishPatterns: [/\b(?:asked|asking)\s+for\s+science\b/gi, /\bsought\s+science\b/gi],
     canonical: "sought knowledge",
   },
+  {
+    sourcePattern: /ابن\s+عثيمين/,
+    englishPatterns: [/\bibn\s+[ou]th?ay?m[ei]+n\b/gi, /\bson\s+of\s+uth?ay?m[ei]+n\b/gi],
+    canonical: "Ibn Uthaymeen",
+  },
+  {
+    sourcePattern: /الخرقي/,
+    englishPatterns: [/\b(?:the\s+)?(?:harqi|kharqi|al[- ]?khiraqi)\b/gi],
+    canonical: "Al-Khiraqi",
+  },
+  {
+    sourcePattern: /أبو\s+سعيد\s+الخدري/,
+    englishPatterns: [/\babu\s+sa(?:yy?|')?id\s+(?:al[- ]?)?kh[au]dri\b/gi],
+    canonical: "Abu Sa'id al-Khudri",
+  },
+  {
+    sourcePattern: /مطابق[ااً]\s+للسنة/,
+    englishPatterns: [/\bmatches\s+the\s+year\b/gi, /\baccording\s+to\s+the\s+year\b/gi, /\bconforming\s+to\s+the\s+year\b/gi],
+    canonical: "conforming to the Sunnah",
+  },
+  {
+    sourcePattern: /أقرب\s+للصواب/,
+    englishPatterns: [/\bcloser\s+to\s+the\s+voice\b/gi, /\bcloser\s+to\s+sound\b/gi],
+    canonical: "closer to what is correct",
+  },
+  {
+    sourcePattern: /خناث[ىا]/,
+    englishPatterns: [/\bfreaks\b/gi, /\bbrother[- ]in[- ]law\b/gi],
+    canonical: "intersex individuals",
+  },
+  {
+    sourcePattern: /خزائن\s+الرحمن/,
+    englishPatterns: [/\bvaults\s+of\s+the\s+merciful\b/gi],
+    canonical: "Treasures of the Most Merciful",
+  },
 ];
 
 const HIJRI_YEAR_MISRENDER_RE =

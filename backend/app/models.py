@@ -118,6 +118,8 @@ class PresetCreateRequest(BaseModel):
 class ExportCreateRequest(BaseModel):
     resolution: VideoResolution = "original"
     encoder: VideoEncoderChoice = "auto"
+    quality_mode: Literal["fast", "balanced", "best"] = "balanced"
+    codec: Literal["h264", "hevc"] = "h264"
     burn_in: bool = True
     soft_subtitles: bool = False
     include_speakers: bool = False

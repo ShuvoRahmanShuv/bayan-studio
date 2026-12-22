@@ -114,18 +114,20 @@ export function renderLiveCaptionOverlay(
   const primaryPx = Math.max(13, Math.round(normStyle.font_size * scale));
   const secondaryPx = Math.max(11, Math.round(primaryPx * 0.86));
 
-  // Position vertically according to alignment + position_y_pct (matching Canvas MP4 & Android Media3)
-  overlayEl.style.maxWidth = `${normStyle.max_width_pct}%`;
+  // Position vertically according to alignment + position_y_pct + safe-area clamping (matches Canvas MP4 & Desktop PNG bands)
+  const safePct = Math.max(0, Math.min(18, normStyle.safe_area_pct ?? 6));
+  const effMaxW = Math.min(100 - safePct * 2, normStyle.max_width_pct);
+  overlayEl.style.maxWidth = `${Math.max(40, effMaxW)}%`;
   overlayEl.style.top = "";
   overlayEl.style.bottom = "";
   overlayEl.style.transform = "translateX(-50%)";
   if (normStyle.alignment === "top") {
-    overlayEl.style.top = `${Math.max(2, Math.min(92, normStyle.position_y_pct))}%`;
+    overlayEl.style.top = `${Math.max(safePct, Math.min(92, normStyle.position_y_pct))}%`;
   } else if (normStyle.alignment === "middle") {
     overlayEl.style.top = `${Math.max(8, Math.min(92, normStyle.position_y_pct))}%`;
     overlayEl.style.transform = "translate(-50%, -50%)";
   } else {
-    overlayEl.style.bottom = `${Math.max(2, 100 - normStyle.position_y_pct)}%`;
+    overlayEl.style.bottom = `${Math.max(safePct, 100 - normStyle.position_y_pct)}%`;
   }
 
   const primaryIsRtl = normStyle.caption_mode === "original" ? job.is_rtl : (transText ? job.target_is_rtl : job.is_rtl);
@@ -159,6 +161,16 @@ export function renderLiveCaptionOverlay(
   }
 
   if (primaryText) {
+    const resolveWeight = (w: CaptionStyle["font_weight"]): string =>
+      w === "bold" ? "700" : w === "normal" ? "400" : w || "700";
+    const applyTransform = (s: string): string => {
+      if (primaryIsRtl || /[\u0600-\u06FF\u0980-\u09FF]/.test(s)) return s;
+      if (normStyle.text_transform === "uppercase") return s.toUpperCase();
+      if (normStyle.text_transform === "title") {
+        return s.replace(/\b([a-zA-Z])([a-zA-Z']*)/g, (_m, a: string, b: string) => a.toUpperCase() + b.toLowerCase());
+      }
+      return s;
+    };
     const primLine = document.createElement("div");
     primLine.className = `overlay-caption-line overlay-primary anim-${normStyle.animation}`;
     primLine.dir = primaryIsRtl ? "rtl" : "ltr";
@@ -168,8 +180,11 @@ export function renderLiveCaptionOverlay(
         : (job.target_language || "en").split("-")[0];
     primLine.style.fontFamily = fontStackFor(normStyle.font_family, primaryIsRtl, primaryText);
     primLine.style.fontSize = `${primaryPx}px`;
-    primLine.style.fontWeight = normStyle.font_weight === "bold" ? "700" : "400";
+    primLine.style.fontWeight = resolveWeight(normStyle.font_weight);
     primLine.style.color = normStyle.text_color;
+    if (normStyle.letter_spacing && !primaryIsRtl && !/[\u0980-\u09FF]/.test(primaryText)) {
+      primLine.style.letterSpacing = `${(normStyle.letter_spacing * scale).toFixed(1)}px`;
+    }
     primLine.style.background = boxBg;
     primLine.style.padding = boxPad;
     primLine.style.borderRadius = boxRadius;
@@ -177,24 +192,44 @@ export function renderLiveCaptionOverlay(
     primLine.style.textShadow = textShadow;
     primLine.dataset.bgEnabled = String(showBg);
 
+    const useGradient = Boolean(normStyle.text_gradient_enabled && normStyle.text_gradient_start && normStyle.text_gradient_end);
+    const applyGradToEl = (el: HTMLElement) => {
+      el.style.backgroundImage = `linear-gradient(${normStyle.text_gradient_angle ?? 90}deg, ${normStyle.text_gradient_start}, ${normStyle.text_gradient_end})`;
+      el.style.webkitBackgroundClip = "text";
+      el.style.backgroundClip = "text";
+      el.style.color = "transparent";
+    };
+
     if (wantHighlight) {
       timings.forEach((wt, idx) => {
         if (idx > 0) primLine.appendChild(document.createTextNode(" "));
         const span = document.createElement("span");
-        span.textContent = wt.word;
+        span.textContent = applyTransform(wt.word);
         const isSpokenNow = currentTime >= wt.start && currentTime <= wt.end + 0.06;
         if (isSpokenNow) {
           span.className = "overlay-word-active";
           span.style.color = normStyle.highlight_color;
-          if (normStyle.animation === "karaoke") {
+          if (normStyle.word_pill_color) {
+            span.style.background = normStyle.word_pill_color;
+            span.style.padding = `${Math.max(1, Math.round(2 * scale))}px ${Math.max(3, Math.round(6 * scale))}px`;
+            span.style.borderRadius = `${Math.max(3, Math.round(6 * scale))}px`;
+          }
+          if (normStyle.animation === "karaoke" || normStyle.animation === "bounce" || normStyle.animation === "pop") {
             span.style.display = "inline-block";
             span.style.transform = "scale(1.07)";
           }
+        } else if (useGradient) {
+          applyGradToEl(span);
         }
         primLine.appendChild(span);
       });
+    } else if (useGradient) {
+      const textWrap = document.createElement("span");
+      textWrap.textContent = applyTransform(primaryText);
+      applyGradToEl(textWrap);
+      primLine.appendChild(textWrap);
     } else {
-      primLine.textContent = primaryText;
+      primLine.textContent = applyTransform(primaryText);
     }
 
     overlayEl.appendChild(primLine);

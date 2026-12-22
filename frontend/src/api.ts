@@ -19,6 +19,7 @@ import {
   browserCancelModelDownload,
   browserCreateJob,
   browserCreatePreset,
+  browserCreateSampleProject,
   browserCreateVideoExport,
   browserDeleteExport,
   browserDeleteGlossaryEntry,
@@ -334,6 +335,10 @@ export interface CreateJobPayload {
   enableDiarization: boolean;
 }
 
+export async function createSampleProject(presetId?: string): Promise<JobSummary> {
+  return browserCreateSampleProject(presetId);
+}
+
 export async function createJob(payload: CreateJobPayload): Promise<JobSummary> {
   if (activeRuntime === "browser") return browserCreateJob(payload);
   if (!payload.file) throw new Error("Local server mode requires a File upload.");
@@ -572,6 +577,8 @@ export async function createVideoExport(
   body: {
     resolution: "original" | "1080p" | "720p";
     encoder: "auto" | "qsv" | "cpu";
+    quality_mode?: "fast" | "balanced" | "best";
+    codec?: "h264" | "hevc";
     burn_in: boolean;
     soft_subtitles: boolean;
     include_speakers: boolean;

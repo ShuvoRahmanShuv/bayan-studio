@@ -232,7 +232,7 @@ export async function runCloudflareTranslation(env: Env, req: TextTranslateReque
 
   for (let startIdx = 0; startIdx < req.cues.length; startIdx += batchSize) {
     const batch = req.cues.slice(startIdx, startIdx + batchSize);
-    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary);
+    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary, req.previousContext);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
     let batchOk = false;
 

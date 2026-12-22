@@ -289,7 +289,8 @@ public class BayanMediaPlugin extends Plugin {
     @PluginMethod
     public void extractAudioChunks(PluginCall call) {
         String sourcePath = call.getString("uri");
-        int chunkDurSec = call.getInt("chunkDurationSec", 60);
+        // V9.0.0: Default sub-30s (26s) audio chunks prevent Whisper 30s encoder window drops on continuous speech
+        int chunkDurSec = Math.max(10, Math.min(28, call.getInt("chunkDurationSec", 26)));
         if (sourcePath == null || sourcePath.isEmpty()) {
             call.reject("Missing source media path");
             return;
@@ -735,6 +736,8 @@ public class BayanMediaPlugin extends Plugin {
         String sourceLanguage = call.getString("sourceLanguage", "ar");
         String targetLanguage = call.getString("targetLanguage", "en");
         String resolution = call.getString("resolution", "720p");
+        String qualityMode = call.getString("qualityMode", "balanced");
+        String codec = call.getString("codec", "h264");
         boolean burnIn = Boolean.TRUE.equals(call.getBoolean("burnIn", true));
         boolean includeSpeakers = Boolean.TRUE.equals(call.getBoolean("includeSpeakers", false));
 
@@ -809,6 +812,47 @@ public class BayanMediaPlugin extends Plugin {
         final double finalDurationSec = durationSec;
         final boolean finalNeedsScale = needsScale;
         final String hwAvc = detectHardwareAvcEncoder();
+        final String finalQualityMode = qualityMode != null ? qualityMode.toLowerCase() : "balanced";
+        final String targetVideoMime = "hevc".equalsIgnoreCase(codec) ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264;
+        final long startWallMs = System.currentTimeMillis();
+
+        // V9.0.0 Tier-0 Fast Passthrough: zero re-encode stream copy when burnIn is OFF and resolution is unchanged
+        if (!burnIn && !finalNeedsScale && srcFile.getName().toLowerCase().endsWith(".mp4")) {
+            ioPool.execute(() -> {
+                try {
+                    emitProgress(exportId, 18, "Zero-reencode stream copy (instant passthrough)…");
+                    try (InputStream in = new FileInputStream(srcFile);
+                         OutputStream out = new FileOutputStream(outFile)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                    }
+                    MediaScannerConnection.scanFile(getContext(), new String[]{outFile.getAbsolutePath()}, new String[]{"video/mp4"}, null);
+                    String contentUri = "";
+                    try {
+                        Uri fpUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", outFile);
+                        contentUri = fpUri.toString();
+                    } catch (Exception ignored) {
+                    }
+                    emitProgress(exportId, 100, "Zero-reencode stream copy complete!");
+                    JSObject res = new JSObject();
+                    res.put("filePath", outFile.getAbsolutePath());
+                    res.put("contentUri", contentUri);
+                    res.put("filename", outFile.getName());
+                    res.put("sizeBytes", outFile.length());
+                    res.put("durationSec", finalDurationSec);
+                    res.put("width", outW);
+                    res.put("height", outH);
+                    res.put("encoderUsed", "media3:copy_passthrough");
+                    call.resolve(res);
+                } catch (Exception e) {
+                    call.reject("Zero-reencode passthrough failed: " + e.getMessage());
+                }
+            });
+            return;
+        }
 
         mainHandler.post(() -> {
             try {
@@ -833,7 +877,7 @@ public class BayanMediaPlugin extends Plugin {
                 final Runnable[] progressPoller = new Runnable[1];
 
                 Transformer transformer = new Transformer.Builder(getContext())
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setVideoMimeType(targetVideoMime)
                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
                         .addListener(new Transformer.Listener() {
                             @Override
@@ -842,7 +886,9 @@ public class BayanMediaPlugin extends Plugin {
                                 activeTransformers.remove(exportId);
                                 activeExportOutputs.remove(exportId);
 
-                                emitProgress(exportId, 100, "Native Media3 MP4 export complete!");
+                                double elapsedSec = Math.max(0.1, (System.currentTimeMillis() - startWallMs) / 1000.0);
+                                double speedX = finalDurationSec > 0 ? Math.round((finalDurationSec / elapsedSec) * 100.0) / 100.0 : 0.0;
+                                emitProgress(exportId, 100, String.format(java.util.Locale.US, "Hardware Media3 export complete (%.1fx · %.1fs)!", speedX, elapsedSec));
                                 MediaScannerConnection.scanFile(getContext(), new String[]{outFile.getAbsolutePath()}, new String[]{"video/mp4"}, null);
 
                                 String contentUri = "";
@@ -858,7 +904,7 @@ public class BayanMediaPlugin extends Plugin {
 
                                 String encName = exportResult.videoEncoderName != null && !exportResult.videoEncoderName.isEmpty()
                                         ? exportResult.videoEncoderName
-                                        : (hwAvc != null ? hwAvc : "media3_h264");
+                                        : (hwAvc != null ? hwAvc : ("hevc".equalsIgnoreCase(codec) ? "media3_hevc" : "media3_h264"));
 
                                 JSObject res = new JSObject();
                                 res.put("filePath", outFile.getAbsolutePath());
@@ -868,7 +914,7 @@ public class BayanMediaPlugin extends Plugin {
                                 res.put("durationSec", exportResult.durationMs > 0 ? exportResult.durationMs / 1000.0 : finalDurationSec);
                                 res.put("width", exportResult.width > 0 ? exportResult.width : outW);
                                 res.put("height", exportResult.height > 0 ? exportResult.height : outH);
-                                res.put("encoderUsed", "media3:" + encName);
+                                res.put("encoderUsed", "media3:" + encName + ":" + finalQualityMode);
                                 call.resolve(res);
                             }
 
@@ -885,7 +931,7 @@ public class BayanMediaPlugin extends Plugin {
 
                 activeTransformers.put(exportId, transformer);
                 activeExportOutputs.put(exportId, outFile);
-                emitProgress(exportId, 4, "Hardware-accelerated Media3 render started (" + outW + "×" + outH + ")…");
+                emitProgress(exportId, 4, "Hardware Media3 render started (" + outW + "×" + outH + " · " + finalQualityMode + ")…");
                 transformer.start(editedItem, outFile.getAbsolutePath());
 
                 progressPoller[0] = () -> {
@@ -894,7 +940,14 @@ public class BayanMediaPlugin extends Plugin {
                     int state = active.getProgress(progressHolder);
                     if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
                         int pct = Math.max(5, Math.min(98, progressHolder.progress));
-                        emitProgress(exportId, pct, "Hardware encoding subtitled MP4 (" + pct + "%)…");
+                        double elapsedSec = Math.max(0.2, (System.currentTimeMillis() - startWallMs) / 1000.0);
+                        double doneMediaSec = finalDurationSec * (pct / 100.0);
+                        double speedX = doneMediaSec > 0.1 ? (doneMediaSec / elapsedSec) : 0.0;
+                        int etaSec = speedX > 0.05 ? (int) Math.max(0, Math.round((finalDurationSec - doneMediaSec) / speedX)) : 0;
+                        String stageMsg = speedX > 0.1
+                                ? String.format(java.util.Locale.US, "Hardware Media3 encoding (%d%% · %.1fx · ~%ds left)…", pct, speedX, etaSec)
+                                : "Hardware encoding subtitled MP4 (" + pct + "%)…";
+                        emitProgress(exportId, pct, stageMsg);
                     }
                     mainHandler.postDelayed(progressPoller[0], 250);
                 };

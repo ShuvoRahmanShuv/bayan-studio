@@ -217,9 +217,94 @@
           </div>
         </div>
 
-        <!-- VIEW 1: NEW VIDEO & RECENT PROJECTS -->
+        <!-- VIEW 1: WELCOME DASHBOARD, NEW VIDEO & RECENT PROJECTS -->
         <section id="view-home" class="view-section">
-          <div class="studio-hero-card">
+          <!-- V9.0.0 PREMIUM WELCOME DASHBOARD (Lightweight Motion + Direct Studio Toggle) -->
+          <section id="welcome-dashboard" class="welcome-dashboard" aria-label="Bayan Studio Welcome Dashboard">
+            <div class="welcome-hero-banner">
+              <div class="welcome-hero-copy">
+                <div class="welcome-eyebrow">
+                  <span class="cue-tick" aria-hidden="true"></span>
+                  <span>Bayan Studio v9 · Fast Hardware Export &amp; Gap-Free Multilingual AI</span>
+                </div>
+                <h1 id="welcome-greeting-title" class="welcome-title">Create studio-grade translated captions in minutes.</h1>
+                <p class="welcome-subtitle">
+                  Local hardware MP4 export (up to 7× realtime on Quick Sync &amp; streaming WebCodecs), VAD overlap gap recovery,
+                  Bangla &amp; English translation, and 17 handcrafted caption presets.
+                </p>
+                <div class="welcome-primary-actions">
+                  <button type="button" id="welcome-new-project-btn" class="btn btn-primary" data-momentum>
+                    + New Project
+                  </button>
+                  <button type="button" id="welcome-import-video-btn" class="btn btn-secondary">
+                    Import Video
+                  </button>
+                  <button type="button" id="welcome-sample-project-btn" class="btn btn-secondary">
+                    Open Sample Project
+                  </button>
+                  <button type="button" id="welcome-continue-btn" class="btn btn-ghost" hidden>
+                    Continue Last Edit →
+                  </button>
+                </div>
+              </div>
+              <div id="welcome-continue-card" class="welcome-continue-card" hidden>
+                <span class="welcome-card-kicker">Continue Editing</span>
+                <strong id="welcome-continue-title" class="welcome-continue-title">Recent project</strong>
+                <p id="welcome-continue-meta" class="welcome-continue-meta">0 captions</p>
+                <button type="button" id="welcome-continue-open-btn" class="btn btn-primary btn-sm">Resume in Editor</button>
+              </div>
+            </div>
+
+            <div class="welcome-quick-grid">
+              <div class="welcome-tile">
+                <div class="welcome-tile-head">
+                  <strong>Caption Templates</strong>
+                  <span class="mono-badge">8 Collections</span>
+                </div>
+                <p class="welcome-tile-desc">Launch directly with Cinematic, Social Media Karaoke, Islamic Lectures, or Elegant Arabic RTL styles.</p>
+                <div id="welcome-template-chips" class="welcome-template-chips"></div>
+              </div>
+
+              <div class="welcome-tile">
+                <div class="welcome-tile-head">
+                  <strong>AI Tools &amp; Routing</strong>
+                  <span class="mono-badge">$0 Free Pool</span>
+                </div>
+                <p class="welcome-tile-desc">Switch between Groq, Cloudflare ZDR, Qwen Singapore ASR, or run the AI Caption Style Generator.</p>
+                <div class="welcome-tile-actions">
+                  <button type="button" id="welcome-tool-ai-engine" class="btn btn-secondary btn-xs">AI Engine Selector</button>
+                  <button type="button" id="welcome-tool-ai-style" class="btn btn-secondary btn-xs">AI Style Generator</button>
+                  <button type="button" id="welcome-tool-glossary" class="btn btn-ghost btn-xs">Glossary</button>
+                </div>
+              </div>
+
+              <div class="welcome-tile">
+                <div class="welcome-tile-head">
+                  <strong>Quick Start &amp; Workspace</strong>
+                  <span class="mono-badge" id="welcome-stats-badge">0 projects · 0 MP4s</span>
+                </div>
+                <ol class="welcome-steps-list">
+                  <li>Drop any video — source footage never leaves your device.</li>
+                  <li>VAD overlapping chunks prevent mid-lecture subtitle drops.</li>
+                  <li>Style with presets or AI prompt, then render via Hardware Fast Export.</li>
+                </ol>
+                <div class="welcome-tile-actions">
+                  <button type="button" id="welcome-open-exports-btn" class="btn btn-ghost btn-xs">Export History</button>
+                  <button type="button" id="welcome-open-account-btn" class="btn btn-ghost btn-xs">Account &amp; Quota</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="welcome-footer-bar">
+              <label class="checkbox-field checkbox-compact" for="welcome-skip-pref">
+                <input type="checkbox" id="welcome-skip-pref" />
+                <span>Skip Welcome Dashboard next time and open New Project directly</span>
+              </label>
+              <button type="button" id="welcome-collapse-btn" class="btn btn-ghost btn-xs">Hide Welcome</button>
+            </div>
+          </section>
+
+          <div class="studio-hero-card" id="intake-studio-card">
             <div class="studio-hero-head">
               <div class="studio-head-title-wrap">
                 <h1 class="studio-page-title">
@@ -227,10 +312,11 @@
                   New project
                 </h1>
                 <p class="studio-page-desc">
-                  Video and MP4 rendering stay local. Compact mono audio routes to your selected AI engine.
+                  Video and MP4 rendering stay local. Compact sub-30s mono audio routes to your selected AI engine.
                 </p>
               </div>
               <div class="studio-status-chips">
+                <button type="button" id="show-welcome-btn" class="btn btn-ghost btn-xs" hidden>Show Welcome</button>
                 <span id="compute-accel-pill" class="accel-pill">Cloud AI ready</span>
               </div>
             </div>
@@ -344,6 +430,10 @@
                       <button type="button" class="ai-pill" data-provider-preset="cloudflare" role="radio" aria-checked="false">
                         <span class="status-dot available" data-dot-provider="cloudflare_workers_ai" aria-hidden="true"></span>
                         <span>Cloudflare</span>
+                      </button>
+                      <button type="button" class="ai-pill" data-provider-preset="qwen" role="radio" aria-checked="false">
+                        <span class="status-dot available" data-dot-provider="alibaba_qwen_ap_se1" aria-hidden="true"></span>
+                        <span>Qwen SG</span>
                       </button>
                       <button type="button" class="ai-pill" data-provider-preset="gemini" role="radio" aria-checked="false">
                         <span class="status-dot optin" data-dot-provider="google_gemini_free_consented" aria-hidden="true"></span>
@@ -605,6 +695,7 @@
                       <span class="audio-slate-tag">Audio Project — Export renders 720p Subtitled MP4</span>
                     </div>
                     <div id="live-caption-overlay" class="live-caption-overlay" aria-live="off"></div>
+                    <div id="safe-area-guide" class="safe-area-guide" hidden aria-hidden="true"></div>
                   </div>
 
                   <div class="transport-bar">
@@ -711,8 +802,43 @@
 
                 <!-- TAB 2: STYLE & PRESETS -->
                 <div id="inspector-style" class="inspector-pane" hidden>
+                  <!-- V9.0.0 AI CAPTION STYLE GENERATOR (Visual Styling Only — Never Modifies Text/Timestamps) -->
+                  <section id="ai-style-generator-card" class="style-section ai-style-card" aria-labelledby="ai-style-heading">
+                    <div class="ai-style-head">
+                      <div>
+                        <h3 id="ai-style-heading" class="sub-heading">AI Caption Style Generator</h3>
+                        <p class="caption-bg-hint">Describe a look in plain words — updates visual styling only (never edits text or timings).</p>
+                      </div>
+                      <span class="mono-badge">V9 AI Style</span>
+                    </div>
+                    <div class="ai-style-input-row">
+                      <input
+                        type="text"
+                        id="ai-style-prompt"
+                        class="text-input"
+                        placeholder="e.g. Warm golden Islamic lecture serif with soft dark bar and smooth fade…"
+                        maxlength="300"
+                      />
+                      <button type="button" id="ai-style-generate-btn" class="btn btn-primary btn-sm">Generate</button>
+                    </div>
+                    <div class="ai-style-chips" id="ai-style-quick-chips">
+                      <button type="button" class="bg-preset-chip" data-style-prompt="Warm golden Islamic lecture serif with soft dark panel and smooth fade">Islamic Gold</button>
+                      <button type="button" class="bg-preset-chip" data-style-prompt="Bold TikTok viral karaoke pop with vermilion active word pill">TikTok Karaoke</button>
+                      <button type="button" class="bg-preset-chip" data-style-prompt="Minimalist floating editorial cinema serif with subtle drop shadow">Cinema Minimal</button>
+                      <button type="button" class="bg-preset-chip" data-style-prompt="Crisp Noto Sans Bengali educational style with dark high contrast rounded background">Bangla Crisp</button>
+                    </div>
+                    <p id="ai-style-status" class="caption-bg-hint" aria-live="polite" hidden></p>
+                  </section>
+
                   <div class="style-section">
-                    <h3 class="sub-heading">Platform Presets</h3>
+                    <div class="caption-bg-head">
+                      <h3 class="sub-heading">Style Collections (17+ Presets)</h3>
+                      <div style="display:flex;gap:6px;align-items:center;">
+                        <button type="button" id="import-preset-btn" class="btn btn-ghost btn-xs">Import JSON</button>
+                        <input type="file" id="import-preset-input" accept=".json,application/json" hidden />
+                      </div>
+                    </div>
+                    <div id="preset-collection-tabs" class="preset-collection-tabs" role="tablist" aria-label="Preset collections"></div>
                     <div id="presets-grid" class="presets-grid"></div>
                   </div>
 
@@ -796,8 +922,12 @@
                       <div class="field">
                         <label for="st-font-weight">Font Weight</label>
                         <select id="st-font-weight" class="select-input">
-                          <option value="bold">Bold</option>
-                          <option value="normal">Regular</option>
+                          <option value="normal">Regular (400)</option>
+                          <option value="500">Medium (500)</option>
+                          <option value="600">SemiBold (600)</option>
+                          <option value="700">Bold (700)</option>
+                          <option value="800">ExtraBold (800)</option>
+                          <option value="bold">Classic Bold</option>
                         </select>
                       </div>
                       <div class="field">
@@ -809,8 +939,33 @@
                         <input type="color" id="st-highlight-color" value="#FFD43B" />
                       </div>
                       <div class="field">
+                        <label for="st-word-pill-color">Active Word Pill</label>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                          <input type="color" id="st-word-pill-color" value="#EC6A45" />
+                          <button type="button" id="st-word-pill-clear-btn" class="btn btn-ghost btn-xs" title="Disable active word pill background">Off</button>
+                        </div>
+                      </div>
+                      <div class="field">
                         <label for="st-secondary-color">Bilingual Original Color</label>
                         <input type="color" id="st-secondary-color" value="#E2E8F0" />
+                      </div>
+                      <div class="field field-span-2">
+                        <label class="checkbox-field checkbox-compact" for="st-grad-enabled">
+                          <input type="checkbox" id="st-grad-enabled" />
+                          <span>Enable Text Gradient (Live Preview &amp; Export Parity)</span>
+                        </label>
+                      </div>
+                      <div class="field" id="st-grad-start-wrap">
+                        <label for="st-grad-start">Gradient Start</label>
+                        <input type="color" id="st-grad-start" value="#FFFFFF" />
+                      </div>
+                      <div class="field" id="st-grad-end-wrap">
+                        <label for="st-grad-end">Gradient End</label>
+                        <input type="color" id="st-grad-end" value="#FDE68A" />
+                      </div>
+                      <div class="field field-span-2" id="st-grad-angle-wrap">
+                        <label for="st-grad-angle">Gradient Angle (<span id="st-grad-angle-val">90</span>°)</label>
+                        <input type="range" id="st-grad-angle" min="0" max="360" step="15" value="90" />
                       </div>
                       <div class="field">
                         <label for="st-outline-color">Outline / Stroke Color</label>
@@ -837,8 +992,24 @@
                         <input type="range" id="st-pos-y" min="6" max="95" value="86" />
                       </div>
                       <div class="field">
+                        <label for="st-safe-area">Safe-Area Margin (<span id="st-safe-area-val">6</span>%)</label>
+                        <input type="range" id="st-safe-area" min="0" max="16" step="1" value="6" />
+                      </div>
+                      <div class="field">
                         <label for="st-max-width">Caption Width (<span id="st-max-width-val">86</span>%)</label>
                         <input type="range" id="st-max-width" min="48" max="96" value="86" />
+                      </div>
+                      <div class="field">
+                        <label for="st-letter-spacing">Letter Spacing (<span id="st-letter-spacing-val">0.0</span>px)</label>
+                        <input type="range" id="st-letter-spacing" min="0" max="3" step="0.2" value="0" />
+                      </div>
+                      <div class="field">
+                        <label for="st-text-transform">Text Case</label>
+                        <select id="st-text-transform" class="select-input">
+                          <option value="none">Natural Case</option>
+                          <option value="uppercase">UPPERCASE</option>
+                          <option value="title">Title Case</option>
+                        </select>
                       </div>
                       <div class="field">
                         <label for="st-line-spacing">Line Spacing (<span id="st-line-spacing-val">1.28</span>)</label>
@@ -858,15 +1029,24 @@
                           <option value="none">None</option>
                           <option value="fade">Smooth Fade</option>
                           <option value="pop">Pop In</option>
+                          <option value="slide">Upward Slide</option>
+                          <option value="bounce">Spring Bounce</option>
+                          <option value="scale">Subtle Scale</option>
                           <option value="karaoke">Karaoke Active-Word Pop</option>
                         </select>
                       </div>
                     </div>
 
-                    <label class="checkbox-field" for="st-active-word">
-                      <input type="checkbox" id="st-active-word" checked />
-                      <span>Highlight active spoken word (preview &amp; burned-in MP4)</span>
-                    </label>
+                    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+                      <label class="checkbox-field" for="st-active-word">
+                        <input type="checkbox" id="st-active-word" checked />
+                        <span>Highlight active spoken word (preview &amp; burned-in MP4)</span>
+                      </label>
+                      <label class="checkbox-field" for="st-safe-guide-toggle">
+                        <input type="checkbox" id="st-safe-guide-toggle" />
+                        <span>Show broadcast/social safe-area frame overlay on video preview</span>
+                      </label>
+                    </div>
                   </div>
 
                   <form id="save-preset-form" class="save-preset-row">
@@ -894,10 +1074,25 @@
                         </select>
                       </div>
                       <div class="field">
+                        <label for="exp-quality-mode">Export Speed &amp; Quality</label>
+                        <select id="exp-quality-mode" class="select-input">
+                          <option value="fast">Fast Mode (Highest Speed · QSV/Hardware)</option>
+                          <option value="balanced" selected>Balanced Mode (Recommended)</option>
+                          <option value="best">Best Quality (Archival Bitrate)</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="exp-codec">Video Codec</label>
+                        <select id="exp-codec" class="select-input">
+                          <option value="h264" selected>H.264 / AVC (Universal MP4)</option>
+                          <option value="hevc">H.265 / HEVC (Compact Hardware)</option>
+                        </select>
+                      </div>
+                      <div class="field">
                         <label for="exp-encoder">Video Encoder</label>
                         <select id="exp-encoder" class="select-input">
                           <option value="auto">Auto (Hardware Accelerated → Fallback)</option>
-                          <option value="qsv">Intel Quick Sync (h264_qsv)</option>
+                          <option value="qsv">Intel Quick Sync (h264_qsv / hevc_qsv)</option>
                           <option value="cpu">CPU High-Compatibility (libx264)</option>
                         </select>
                       </div>

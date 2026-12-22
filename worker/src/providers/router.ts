@@ -49,6 +49,8 @@ import {
   runGroqDirectSpeechToEnglish,
 } from "./groq";
 import { getOpenRouterHealth, isOpenRouterEligible, runOpenRouterFreeTextTranslation } from "./openrouter";
+import { getQwenHealth, isQwenAsrEligible, runQwenSingaporeAsr } from "./qwen";
+import { getSambaNovaHealth, runSambaNovaBenchmarkTranslation } from "./sambanova";
 import {
   type AsrRequest,
   type AsrResult,
@@ -101,9 +103,11 @@ export function getAllProviderHealth(env: Env, q: QuotaBudgetContext): ProviderH
   return [
     getGroqHealth(env, q.groqAudioSecUsed, q.groqAudioSecBudget),
     getCloudflareHealth(env, q.cloudflareNeuronsUsed, q.cloudflareNeuronBudget),
+    getQwenHealth(env),
     getAzureSpeechHealth(env, q.azureMonthlyAudioSecUsed, q.azureMonthlyAudioSecBudget),
     getGeminiHealth(env),
     getOpenRouterHealth(env, q.openRouterDailyReqs),
+    getSambaNovaHealth(env),
   ];
 }
 
@@ -202,6 +206,7 @@ export async function routeAsrRequest(
   const cfCanRun = !cfCb.open && Boolean(env.AI) && q.cloudflareNeuronsUsed < q.cloudflareNeuronBudget;
   const azureCanRun = !azureCb.open && isAzureSpeechEligible(env, req, q.azureMonthlyAudioSecUsed);
   const geminiCanRun = !geminiCb.open && isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
+  const qwenCanRun = isQwenAsrEligible(env, req.audioBytes.byteLength);
   const allowFallback = req.allowFallback !== false;
   const pref = req.preferredAsrProvider && req.preferredAsrProvider !== "auto" ? req.preferredAsrProvider : null;
 
@@ -217,6 +222,76 @@ export async function routeAsrRequest(
       reason: f.reason,
       category: f.category,
     }));
+
+  // Explicit user-selected Alibaba Cloud Qwen Singapore ASR (Stop-on-Exhaust protected)
+  if (pref === "qwen") {
+    triedProviders.add("qwen");
+    if (!qwenCanRun) {
+      const reason = !env.QWEN_API_KEY?.trim()
+        ? "QWEN_UNCONFIGURED: Alibaba Cloud Qwen Singapore is not configured."
+        : "QUOTA_EXHAUSTED: Alibaba Cloud Qwen free quota exhausted (Stop-on-Exhaust active) or in cooldown.";
+      if (!allowFallback) throw new Error(reason);
+      failureNotes.push("Qwen: unavailable or Stop-on-Exhaust reached");
+      asrFailures.push({ from: "alibaba_qwen_ap_se1", reason: "free_quota_or_cooldown", category: "quota_exhausted" });
+      fallbackUsed = true;
+    } else {
+      try {
+        const asr = await runQwenSingaporeAsr(env, req);
+        recordProviderSuccess("alibaba_qwen_ap_se1");
+        return {
+          asr,
+          fallbackUsed: false,
+          fallbackEvents: [],
+          routeReason: `User-selected Singapore free-quota ASR route: Alibaba Cloud Qwen (${asr.model}, Stop-on-Exhaust active).`,
+          userStatus: "cloud_ai_ready",
+        };
+      } catch (err) {
+        const info = await recordProviderFailure(env, "alibaba_qwen_ap_se1", err);
+        if (!allowFallback) throw err;
+        failureNotes.push(`Qwen: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+        asrFailures.push({ from: "alibaba_qwen_ap_se1", reason: info.shortReason, category: info.category });
+        fallbackUsed = true;
+      }
+    }
+  }
+
+  // Gap-recovery verification mode: use full whisper-large-v3 (or Cloudflare cross-check) for missed spoken regions
+  if (req.gapRecovery && !pref) {
+    if (cfCanRun && !triedProviders.has("cloudflare")) {
+      triedProviders.add("cloudflare");
+      try {
+        const asr = await runCloudflareAsr(env, req);
+        if (asr.segments.length > 0) {
+          recordProviderSuccess("cloudflare_workers_ai");
+          return {
+            asr,
+            fallbackUsed: true,
+            fallbackEvents: [],
+            routeReason: `V9 missing-speech verification route: Cloudflare Workers AI (${asr.model}).`,
+            userStatus: "alternative_provider_active",
+          };
+        }
+      } catch {
+        /* continue to Groq whisper-large-v3 */
+      }
+    }
+    if (groqCanRun && !triedProviders.has("groq")) {
+      triedProviders.add("groq");
+      try {
+        const asr = await runGroqAsr(env, req, "whisper-large-v3");
+        recordProviderSuccess("groq_speech_api");
+        return {
+          asr,
+          fallbackUsed: true,
+          fallbackEvents: [],
+          routeReason: "V9 missing-speech verification route: Groq whisper-large-v3 (temperature 0.2).",
+          userStatus: "alternative_provider_active",
+        };
+      } catch {
+        /* fall through to standard chain */
+      }
+    }
+  }
 
   // Explicit user-selected ASR provider (honors consent, quota caps, and fallback preference strictly)
   if (pref === "gemini") {
@@ -580,6 +655,20 @@ export async function routeTextTranslation(
         mtFailureNotes.push(`Gemini MT: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
         mtFallbackTriggered = true;
       }
+    }
+  } else if (prefMt === "sambanova") {
+    // Strictly opt-in preview benchmark provider — NEVER used in automatic production customer routing
+    triedMt.add("sambanova");
+    try {
+      const res = await runSambaNovaBenchmarkTranslation(env, normalizedReq);
+      return {
+        result: res,
+        routeReason: `Explicit benchmark-only Preview route (${normTgt}): SambaNova Cloud (${res.modelUsed}).`,
+      };
+    } catch (err) {
+      if (!allowFallback) throw err;
+      mtFailureNotes.push(`SambaNova Preview: ${(err instanceof Error ? err.message : String(err)).slice(0, 90)}`);
+      mtFallbackTriggered = true;
     }
   } else if (prefMt === "openrouter") {
     triedMt.add("openrouter");

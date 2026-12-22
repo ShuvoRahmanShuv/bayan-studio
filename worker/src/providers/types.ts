@@ -13,6 +13,9 @@ export interface Env {
   AZURE_SPEECH_KEY?: string;
   AZURE_SPEECH_REGION?: string;
   OPENROUTER_API_KEY?: string;
+  QWEN_API_KEY?: string;
+  QWEN_BASE_URL?: string;
+  SAMBANOVA_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   PADDLE_WEBHOOK_SECRET?: string;
   PADDLE_ENVIRONMENT?: string;
@@ -38,6 +41,8 @@ export interface Env {
 export type ProviderId =
   | "groq_speech_api"
   | "cloudflare_workers_ai"
+  | "alibaba_qwen_ap_se1"
+  | "sambanova_preview_bench"
   | "azure_speech_f0"
   | "google_gemini_free_consented"
   | "openrouter_free_text";
@@ -108,8 +113,10 @@ export interface AsrRequest {
   allowGeminiFreeTierConsent?: boolean;
   groqModelOverride?: "whisper-large-v3-turbo" | "whisper-large-v3";
   groqDirectTranslate?: boolean;
-  preferredAsrProvider?: "auto" | "groq" | "cloudflare" | "azure" | "gemini";
+  preferredAsrProvider?: "auto" | "groq" | "cloudflare" | "qwen" | "azure" | "gemini";
   allowFallback?: boolean;
+  asrPrompt?: string;
+  gapRecovery?: boolean;
 }
 
 export interface AsrResult {
@@ -139,9 +146,10 @@ export interface TextTranslateRequest {
   glossary: GlossaryEntry[];
   allowGeminiFreeTierConsent?: boolean;
   allowOpenRouterFreeConsent?: boolean;
-  preferredMtProvider?: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
+  preferredMtProvider?: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | "sambanova";
   preferredMtModel?: string;
   allowFallback?: boolean;
+  previousContext?: string;
 }
 
 export interface TextTranslateResult {
@@ -775,10 +783,32 @@ export function validateSegmentTranslationCompleteness(
   };
 }
 
+export function buildArabicWhisperPrompt(
+  sourceLang: string,
+  glossary: GlossaryEntry[] = [],
+  customPrompt?: string,
+): string | undefined {
+  const parts: string[] = [];
+  if ((sourceLang || "").toLowerCase().startsWith("ar")) {
+    parts.push(
+      "القرآن الكريم، السنة النبوية، الفقه الإسلامي، المذهب، الجنازة، الإمام، الصبيان، الخناثى، ابن عثيمين، ابن تيمية، ابن القيم، أبو سعيد الخدري، ابن عباس، الخرقي، الشفاعة، الصواب، تقديم وتأخير.",
+    );
+  }
+  const glossTerms = (glossary || [])
+    .map((g) => (g.source_term || "").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  if (glossTerms.length) parts.push(glossTerms.join("، "));
+  if (customPrompt?.trim()) parts.push(customPrompt.trim().slice(0, 220));
+  const merged = parts.join(" ").trim();
+  return merged ? merged.slice(0, 480) : undefined;
+}
+
 export function buildTranslationSystemPrompt(
   sourceLangHint: string,
   targetLang: string,
   glossaryTerms: GlossaryEntry[] = [],
+  previousContext?: string,
 ): string {
   const normTgt = normalizeTargetLang(targetLang);
   const srcName = DIALECT_NAMES[sourceLangHint] || DIALECT_NAMES[sourceLangHint.slice(0, 2)] || sourceLangHint;
@@ -790,6 +820,9 @@ export function buildTranslationSystemPrompt(
         .map((g) => `- "${g.source_term}" -> "${g.target_term}"`)
         .join("\n")}`
     : "";
+  const ctxBlock = previousContext?.trim()
+    ? `\nPreceding subtitle context (maintain terminology & pronoun continuity, do NOT re-translate this context):\n${previousContext.trim().slice(0, 420)}`
+    : "";
 
   if (normTgt.code === "bn") {
     return (
@@ -797,10 +830,10 @@ export function buildTranslationSystemPrompt(
       `STRICT RULES:\n` +
       `1. EVERY SINGLE translation value MUST be written strictly in Bengali Unicode script (বাংলা লিপি). NEVER output English, NEVER output Hindi/Devanagari script, and NEVER output Romanized Banglish.\n` +
       `2. Write natural, smooth Bangladeshi standard Bangla suitable for video subtitles — avoid awkward literal word-for-word phrasing while preserving the speaker's exact meaning and tone.\n` +
-      `3. Understand spoken dialects accurately (Arabic MSA, Egyptian, Gulf, Levantine, Maghrebi, Urdu, Persian, Hindi, English, Turkish) and translate idioms naturally into Bangla.\n` +
-      `4. Preserve proper names, dates, numbers, and any Islamic or scholarly terminology faithfully in natural Bangladeshi Bangla usage ONLY when actually spoken in the source (e.g. হিজরি, ইমাম ইবনে তাইমিয়া, কুরআন, হাদিস, সুন্নাহ, (সা.), (রহ.), (রা.)). Never replace neutral or non-Islamic greetings with religious greetings or add terms the speaker did not say.\n` +
+      `3. Understand spoken dialects accurately (Arabic MSA, Egyptian, Gulf, Levantine, Maghrebi, Urdu, Persian, Hindi, English, Turkish) and translate idioms & classical Islamic Fiqh accurately (e.g. السنة = সুন্নাহ in religious context rather than "বছর"; المذهب = মাযহাব; الجنازة = জানাযা; الخناثى = খুনসা; الصواب = সঠিক মত; تقديم وتأخير = আগে-পরে বিন্যাস).\n` +
+      `4. Preserve proper names, dates, numbers, and any Islamic or scholarly terminology faithfully in natural Bangladeshi Bangla usage ONLY when actually spoken in the source (e.g. হিজরি, ইমাম ইবনে তাইমিয়া, ইবনু উসাইমীন, কুরআন, হাদিস, সুন্নাহ, (সা.), (রহ.), (রা.)). Never replace neutral or non-Islamic greetings with religious greetings or add terms the speaker did not say.\n` +
       `5. Do NOT invent information, drop cues, or merge/split cue IDs. Keep lines concise for subtitles.\n` +
-      `6. Return ONLY a valid JSON array matching the exact input IDs with no extra text: [{"id":0,"translation":"বাংলা অনুবাদ"}].${glossaryBlock}`
+      `6. Return ONLY a valid JSON array matching the exact input IDs with no extra text: [{"id":0,"translation":"বাংলা অনুবাদ"}].${glossaryBlock}${ctxBlock}`
     );
   }
 
@@ -808,10 +841,10 @@ export function buildTranslationSystemPrompt(
     return (
       `You are an expert subtitle translator converting spoken ${srcName} into natural, idiomatic English.\n` +
       `Rules:\n` +
-      `1. Translate each cue accurately in context of neighboring cues, understanding spoken dialects (Egyptian, Gulf, Levantine, Maghrebi, Urdu, Bengali, Persian, Turkish, Hindi).\n` +
-      `2. Preserve proper names, Hijri dates (e.g. "661 AH"), numbers, and Islamic/scholarly terminology faithfully.\n` +
+      `1. Translate each cue accurately in context of neighboring cues, understanding spoken dialects (Egyptian, Gulf, Levantine, Maghrebi, Urdu, Bengali, Persian, Turkish, Hindi) and classical Islamic Fiqh/Hadith terminology faithfully (e.g. السنة = the Sunnah in religious rulings, never "the year"; الجنازة = funeral prayer/Janazah; المذهب = the juristic school/Madhhab; الخناثى = intersex individuals, never slurs; أقرب للصواب = closer to what is correct; تقديم وتأخير = order of precedence/transposition).\n` +
+      `2. Preserve proper names (e.g. Ibn Uthaymeen, Abu Sa'id al-Khudri, Ibn Abbas, Al-Khiraqi), Hijri dates (e.g. "661 AH"), numbers, and scholarly expressions faithfully.\n` +
       `3. Do NOT fabricate missing speech or drop cues. Keep translations concise and subtitle-ready.\n` +
-      `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}`
+      `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}${ctxBlock}`
     );
   }
 
@@ -821,6 +854,6 @@ export function buildTranslationSystemPrompt(
     `1. EVERY translation value MUST be written in ${tgtName} in its native script — NEVER fall back to English unless ${tgtName} is English.\n` +
     `2. Translate each cue accurately in context of neighboring cues, preserving proper names, dates, numbers, and Islamic/scholarly terminology faithfully.\n` +
     `3. Do NOT fabricate missing speech or drop cues. Keep translations concise and subtitle-ready.\n` +
-    `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}`
+    `4. Return ONLY a valid JSON array matching the exact input IDs: [{"id":0,"translation":"..."}].${glossaryBlock}${ctxBlock}`
   );
 }

@@ -3,6 +3,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { probeHardwareEncoders, runNativeExport, cancelNativeExport } = require("./nativeExporter.cjs");
 const DESKTOP_PKG = require("./package.json");
 const APP_VERSION = String(DESKTOP_PKG.version || "8.4.0");
 const APP_SHORT_VERSION = APP_VERSION.split(".").slice(0, 2).join(".");
@@ -394,6 +395,35 @@ ipcMain.handle("bayan:open-downloads-folder", async () => {
   if (!dir || !fs.existsSync(dir)) return false;
   const err = await shell.openPath(dir);
   return err === "";
+});
+
+ipcMain.handle("bayan:reveal-file", (_ev, filePath) => {
+  if (typeof filePath === "string" && filePath.trim() && fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle("bayan:probe-native-export", (_ev, forceRefresh) => {
+  return probeHardwareEncoders(Boolean(forceRefresh));
+});
+
+ipcMain.handle("bayan:run-native-export", async (ev, payload) => {
+  const sender = ev.sender;
+  return runNativeExport(payload, (progressObj) => {
+    try {
+      if (!sender.isDestroyed()) {
+        sender.send("bayan:native-export-progress", progressObj);
+      }
+    } catch {
+      /* ignore closed window */
+    }
+  });
+});
+
+ipcMain.handle("bayan:cancel-native-export", (_ev, exportId) => {
+  return cancelNativeExport(exportId);
 });
 
 const gotLock = app.requestSingleInstanceLock();

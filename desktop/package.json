@@ -1,7 +1,7 @@
 {
   "name": "bayan-studio-desktop",
-  "version": "8.4.0",
-  "description": "Bayan Studio v8.4 — Multilingual AI Video Captioning, Bangla & Arabic Translation, and Local MP4 Export Studio",
+  "version": "9.0.0",
+  "description": "Bayan Studio v9.0 — Multilingual AI Video Captioning, Bangla & Arabic Translation, and Local MP4 Export Studio",
   "author": "Shuvo Rahman (Bayan Studio)",
   "license": "MIT",
   "main": "main.cjs",
@@ -26,6 +26,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "nativeExporter.cjs",
       "icon.ico",
       {
         "from": "../frontend/dist",

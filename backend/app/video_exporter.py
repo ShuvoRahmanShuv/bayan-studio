@@ -22,13 +22,29 @@ _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def detect_video_encoders() -> dict[str, bool]:
-    """Probe real FFmpeg H.264 encoder availability on this host."""
+    """Probe real FFmpeg H.264/HEVC encoder initialization & non-empty frame output on this host."""
     ffmpeg = shutil.which("ffmpeg")
+    default_map = {
+        "h264_qsv": False,
+        "hevc_qsv": False,
+        "h264_nvenc": False,
+        "h264_amf": False,
+        "h264_mf": False,
+        "libx264": False,
+    }
     if not ffmpeg:
-        return {"h264_qsv": False, "h264_mf": False, "libx264": False}
+        return default_map
 
-    results: dict[str, bool] = {"h264_qsv": False, "h264_mf": False, "libx264": False}
-    for enc in ("h264_qsv", "h264_mf", "libx264"):
+    probe_cmds: dict[str, list[str]] = {
+        "h264_qsv": ["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", "24", "-look_ahead", "0", "-pix_fmt", "nv12"],
+        "hevc_qsv": ["-c:v", "hevc_qsv", "-preset", "veryfast", "-global_quality", "25", "-look_ahead", "0", "-pix_fmt", "nv12"],
+        "h264_nvenc": ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "24", "-pix_fmt", "nv12"],
+        "h264_amf": ["-c:v", "h264_amf", "-quality", "speed", "-pix_fmt", "nv12"],
+        "h264_mf": ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "75", "-pix_fmt", "nv12"],
+        "libx264": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"],
+    }
+    results: dict[str, bool] = dict(default_map)
+    for enc, enc_args in probe_cmds.items():
         proc = subprocess.run(
             [
                 ffmpeg,
@@ -38,9 +54,8 @@ def detect_video_encoders() -> dict[str, bool]:
                 "-f",
                 "lavfi",
                 "-i",
-                "color=c=black:s=160x90:d=0.2:r=15",
-                "-c:v",
-                enc,
+                "testsrc2=size=320x180:rate=15:duration=0.2",
+                *enc_args,
                 "-f",
                 "null",
                 "-",
@@ -152,6 +167,8 @@ class VideoExportManager:
         style: CaptionStyle,
         resolution: str = "original",
         encoder: str = "auto",
+        quality_mode: str = "balanced",
+        codec: str = "h264",
         burn_in: bool = True,
         soft_subtitles: bool = False,
         include_speakers: bool = False,
@@ -193,6 +210,8 @@ class VideoExportManager:
                 style=style,
                 resolution=resolution,
                 encoder_req=encoder,
+                quality_mode=quality_mode,
+                codec=codec,
                 burn_in=burn_in,
                 soft_subtitles=soft_subtitles,
                 include_speakers=include_speakers,
@@ -236,6 +255,8 @@ class VideoExportManager:
         style: CaptionStyle,
         resolution: str,
         encoder_req: str,
+        quality_mode: str = "balanced",
+        codec: str = "h264",
         burn_in: bool,
         soft_subtitles: bool,
         include_speakers: bool,
@@ -294,13 +315,22 @@ class VideoExportManager:
                 srt_path = work_dir / "soft_subtitles.srt"
                 srt_path.write_text(srt_content, encoding="utf-8-sig")
 
-            # Choose primary encoder + fallback chain
-            if encoder_req == "cpu":
+            # Choose zero-reencode copy when burn_in=False & resolution="original", else real HW encoder chain
+            if not burn_in and resolution == "original" and is_video:
+                encoder_chain = ["copy", "h264_qsv", "libx264"] if self.encoders.get("h264_qsv") else ["copy", "libx264"]
+            elif codec == "hevc" and self.encoders.get("hevc_qsv"):
+                encoder_chain = ["hevc_qsv", "h264_qsv", "libx264"] if self.encoders.get("h264_qsv") else ["hevc_qsv", "libx264"]
+            elif encoder_req == "cpu":
                 encoder_chain = ["libx264"]
             elif encoder_req == "qsv":
-                encoder_chain = ["h264_qsv", "libx264"] if self.encoders.get("h264_qsv") else ["libx264"]
+                encoder_chain = [c for c in ("h264_qsv", "h264_mf", "libx264") if self.encoders.get(c)] or ["libx264"]
             else:
-                encoder_chain = ["h264_qsv", "libx264"] if self.encoders.get("h264_qsv") else ["libx264"]
+                encoder_chain = [c for c in ("h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libx264") if self.encoders.get(c)] or ["libx264"]
+
+            needs_complex_shaping = any(
+                any(ord(ch) > 0x024F for ch in ((s.original_text or "") + (s.english_text or "")))
+                for s in detail.segments
+            )
 
             used_encoder = encoder_chain[0]
             last_error = ""
@@ -329,6 +359,8 @@ class VideoExportManager:
                     ass_path=ass_path if burn_in else None,
                     srt_path=srt_path,
                     encoder=enc,
+                    quality_mode=quality_mode,
+                    needs_complex_shaping=needs_complex_shaping,
                     target_lang=detail.target_language,
                     output_path=output_path,
                 )
@@ -409,6 +441,8 @@ class VideoExportManager:
         ass_path: Path | None,
         srt_path: Path | None,
         encoder: str,
+        quality_mode: str = "balanced",
+        needs_complex_shaping: bool = True,
         target_lang: str,
         output_path: Path,
     ) -> list[str]:
@@ -446,12 +480,14 @@ class VideoExportManager:
 
         # Build video filter graph (run FFmpeg with cwd=work_dir so ass=captions.ass avoids all Windows path escaping issues)
         vf_parts: list[str] = []
-        if is_video and scale_filter:
-            vf_parts.append(scale_filter)
-        if ass_path is not None:
-            vf_parts.append(f"ass={ass_path.name}:shaping=complex")
-        if encoder == "h264_qsv":
-            vf_parts.append("format=nv12")
+        if encoder != "copy":
+            if is_video and scale_filter:
+                vf_parts.append(scale_filter)
+            if ass_path is not None:
+                shaping_arg = ":shaping=complex" if needs_complex_shaping else ""
+                vf_parts.append(f"ass={ass_path.name}{shaping_arg}")
+            if encoder in {"h264_qsv", "hevc_qsv", "h264_mf", "h264_nvenc", "h264_amf"}:
+                vf_parts.append("format=nv12")
 
         cmd.extend(["-map", f"{video_input_idx}:v:0", "-map", f"{audio_input_idx}:a:0"])
         if srt_input_idx is not None:
@@ -460,32 +496,31 @@ class VideoExportManager:
         if vf_parts:
             cmd.extend(["-vf", ",".join(vf_parts)])
 
-        if encoder == "h264_qsv":
-            cmd.extend(
-                [
-                    "-c:v",
-                    "h264_qsv",
-                    "-global_quality",
-                    "20",
-                    "-look_ahead",
-                    "0",
-                    "-pix_fmt",
-                    "nv12",
-                ]
-            )
+        q = quality_mode if quality_mode in {"fast", "balanced", "best"} else "balanced"
+        if encoder == "copy":
+            cmd.extend(["-c:v", "copy"])
+        elif encoder == "h264_qsv":
+            preset = "veryfast" if q == "fast" else ("medium" if q == "best" else "faster")
+            gq = "24" if q == "fast" else ("17" if q == "best" else "20")
+            cmd.extend(["-c:v", "h264_qsv", "-preset", preset, "-global_quality", gq, "-look_ahead", "0", "-pix_fmt", "nv12"])
+        elif encoder == "hevc_qsv":
+            preset = "veryfast" if q == "fast" else ("medium" if q == "best" else "faster")
+            gq = "26" if q == "fast" else ("19" if q == "best" else "22")
+            cmd.extend(["-c:v", "hevc_qsv", "-preset", preset, "-global_quality", gq, "-look_ahead", "0", "-tag:v", "hvc1", "-pix_fmt", "nv12"])
+        elif encoder == "h264_nvenc":
+            preset = "p2" if q == "fast" else ("p6" if q == "best" else "p4")
+            cq = "25" if q == "fast" else ("17" if q == "best" else "21")
+            cmd.extend(["-c:v", "h264_nvenc", "-preset", preset, "-cq", cq, "-pix_fmt", "nv12"])
+        elif encoder == "h264_amf":
+            qual = "speed" if q == "fast" else ("quality" if q == "best" else "balanced")
+            cmd.extend(["-c:v", "h264_amf", "-quality", qual, "-pix_fmt", "nv12"])
+        elif encoder == "h264_mf":
+            qual = "72" if q == "fast" else ("92" if q == "best" else "82")
+            cmd.extend(["-c:v", "h264_mf", "-rate_control", "quality", "-quality", qual, "-pix_fmt", "nv12"])
         else:
-            cmd.extend(
-                [
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "medium",
-                    "-crf",
-                    "18",
-                    "-pix_fmt",
-                    "yuv420p",
-                ]
-            )
+            preset = "superfast" if q == "fast" else ("medium" if q == "best" else "veryfast")
+            crf = "23" if q == "fast" else ("17" if q == "best" else "20")
+            cmd.extend(["-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p"])
 
         # Preserve AAC/MP3 audio cleanly when already MP4-compatible; else encode 192k AAC
         if audio_codec in {"aac", "mp3"}:

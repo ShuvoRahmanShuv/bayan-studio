@@ -1,9 +1,9 @@
 {
   "name": "bayan-studio-android",
-  "version": "8.4.0",
+  "version": "9.0.0",
   "license": "MIT",
   "private": true,
-  "description": "Bayan Studio v8.4 Android App — Multilingual Cloud AI Router, Translation Completeness, Independent Caption Background & Native AndroidX Media3 Video Export",
+  "description": "Bayan Studio v9.0 Android App — Multilingual Cloud AI Router, Translation Completeness, Independent Caption Background & Native AndroidX Media3 Video Export",
   "scripts": {
     "sync": "cap sync android",
     "copy": "cap copy android"

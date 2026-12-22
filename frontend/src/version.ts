@@ -2,12 +2,12 @@
  * AUTO-GENERATED FROM root version.json via scripts/sync-version.mjs
  * Do not edit hardcoded versions manually.
  */
-export const BAYAN_VERSION = "8.4.0" as const;
-export const BAYAN_SHORT_VERSION = "8.4" as const;
-export const BAYAN_ANDROID_VERSION_CODE = 840 as const;
-export const BAYAN_MSIX_VERSION = "8.4.0.0" as const;
+export const BAYAN_VERSION = "9.0.0" as const;
+export const BAYAN_SHORT_VERSION = "9.0" as const;
+export const BAYAN_ANDROID_VERSION_CODE = 900 as const;
+export const BAYAN_MSIX_VERSION = "9.0.0.0" as const;
 export const BAYAN_RELEASE_DATE = "2026-12-22" as const;
-export const BAYAN_RELEASE_CHANNEL = "stable" as const;
+export const BAYAN_RELEASE_CHANNEL = "staging-candidate" as const;
 export const BAYAN_REPOSITORY = "ShuvoRahmanShuv/bayan-studio" as const;
 
 export const MICROSOFT_STORE_META = {
@@ -18,7 +18,7 @@ export const MICROSOFT_STORE_META = {
   "listingUrl": "https://apps.microsoft.com/detail/9MZNZZ27GZFW",
   "protocolUri": "ms-windows-store://pdp/?productid=9MZNZZ27GZFW",
   "liveStoreVersion": "8.2.0.0",
-  "candidatePackageVersion": "8.4.0.0",
+  "candidatePackageVersion": "9.0.0.0",
   "status": "live_on_store"
 } as const;
 

@@ -88,6 +88,7 @@ import {
   saveUserPreferences,
   upsertJobRecord,
 } from "./db";
+import { generateAiCaptionStyle } from "./providers/aiStyleGenerator";
 import {
   type QuotaBudgetContext,
   computeOverallUserStatus,
@@ -1288,9 +1289,12 @@ export default {
       let allowOpenRouterConsent = openRouterConsentHeader;
       let groqModelOverride: "whisper-large-v3-turbo" | "whisper-large-v3" | undefined;
       let groqDirectTranslate = false;
-      let preferredAsrProvider: "auto" | "groq" | "cloudflare" | "azure" | "gemini" | undefined;
-      let preferredMtProvider: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | undefined;
+      let preferredAsrProvider: "auto" | "groq" | "cloudflare" | "qwen" | "azure" | "gemini" | undefined;
+      let preferredMtProvider: "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | "sambanova" | undefined;
       let preferredMtModel: string | undefined;
+      let previousContext: string | undefined;
+      let asrPrompt: string | undefined;
+      let gapRecovery = false;
       let allowFallback = (request.headers.get("X-Bayan-Allow-Fallback") || "").trim().toLowerCase() !== "false";
 
       // Header defaults (also supports native Android uploads without native code rebuilds)
@@ -1305,7 +1309,7 @@ export default {
           origin,
         );
       }
-      if (hdrPrefAsr === "auto" || hdrPrefAsr === "groq" || hdrPrefAsr === "cloudflare" || hdrPrefAsr === "azure" || hdrPrefAsr === "gemini") {
+      if (hdrPrefAsr === "auto" || hdrPrefAsr === "groq" || hdrPrefAsr === "cloudflare" || hdrPrefAsr === "qwen" || hdrPrefAsr === "azure" || hdrPrefAsr === "gemini") {
         preferredAsrProvider = hdrPrefAsr;
       }
       const hdrAsrModel = (request.headers.get("X-Bayan-Asr-Model") || "").trim();
@@ -1313,7 +1317,7 @@ export default {
         groqModelOverride = hdrAsrModel;
       }
       const hdrPrefMt = (request.headers.get("X-Bayan-Preferred-Mt") || "").trim().toLowerCase();
-      if (hdrPrefMt === "auto" || hdrPrefMt === "groq" || hdrPrefMt === "cloudflare" || hdrPrefMt === "gemini" || hdrPrefMt === "openrouter") {
+      if (hdrPrefMt === "auto" || hdrPrefMt === "groq" || hdrPrefMt === "cloudflare" || hdrPrefMt === "gemini" || hdrPrefMt === "openrouter" || hdrPrefMt === "sambanova") {
         preferredMtProvider = hdrPrefMt;
       }
       const hdrMtModel = (request.headers.get("X-Bayan-Mt-Model") || "").trim();
@@ -1367,12 +1371,19 @@ export default {
               origin,
             );
           }
-          if (rawPrefAsr === "auto" || rawPrefAsr === "groq" || rawPrefAsr === "cloudflare" || rawPrefAsr === "azure" || rawPrefAsr === "gemini") {
+          if (rawPrefAsr === "auto" || rawPrefAsr === "groq" || rawPrefAsr === "cloudflare" || rawPrefAsr === "qwen" || rawPrefAsr === "azure" || rawPrefAsr === "gemini") {
             preferredAsrProvider = rawPrefAsr;
           }
           const rawPrefMt = String(form.get("preferred_translation_provider") || form.get("preferred_mt_provider") || "").trim().toLowerCase();
-          if (rawPrefMt === "auto" || rawPrefMt === "groq" || rawPrefMt === "cloudflare" || rawPrefMt === "gemini" || rawPrefMt === "openrouter") {
+          if (rawPrefMt === "auto" || rawPrefMt === "groq" || rawPrefMt === "cloudflare" || rawPrefMt === "gemini" || rawPrefMt === "openrouter" || rawPrefMt === "sambanova") {
             preferredMtProvider = rawPrefMt;
+          }
+          const rawPrevCtx = String(form.get("previous_context") || "").trim();
+          if (rawPrevCtx) previousContext = rawPrevCtx.slice(0, 480);
+          const rawAsrPrompt = String(form.get("asr_prompt") || "").trim();
+          if (rawAsrPrompt) asrPrompt = rawAsrPrompt.slice(0, 320);
+          if (String(form.get("gap_recovery") || "").trim().toLowerCase() === "true") {
+            gapRecovery = true;
           }
           const rawMtModel = String(form.get("translation_model") || form.get("mt_model") || "").trim();
           if (rawMtModel && rawMtModel !== "auto") {
@@ -1597,6 +1608,8 @@ export default {
             groqDirectTranslate,
             preferredAsrProvider,
             allowFallback,
+            asrPrompt,
+            gapRecovery,
           },
           qCtx,
           byok,
@@ -1692,6 +1705,7 @@ export default {
             preferredMtProvider,
             preferredMtModel,
             allowFallback,
+            previousContext,
           },
           {
             ...qCtx,
@@ -1924,6 +1938,25 @@ export default {
         await saveIdempotentChunk(env, idemKey, responseBody);
       }
       return jsonResponse(responseBody, 200, origin);
+    }
+
+    // ----------------------------------------------------------------
+    // ----------------------------------------------------------------
+    // POST /v1/generate-style — AI Caption Style Generator (Validated Visual Properties ONLY)
+    // ----------------------------------------------------------------
+    if (request.method === "POST" && url.pathname === "/v1/generate-style") {
+      const rl = await consumeRateLimit(env, `rl:style_ip:${ipHash}`, 40, 3600, 0);
+      if (!rl.allowed) {
+        return jsonResponse({ code: "RATE_LIMITED", message: "Style generator rate limit reached. Try again shortly." }, 429, origin);
+      }
+      const parsed = await readBoundedJson<{ prompt?: string; target_language?: string }>(request, 4096);
+      if (!parsed.ok) return jsonResponse({ code: parsed.code, message: parsed.message }, parsed.status, origin);
+      const promptText = String(parsed.data.prompt || "").trim().slice(0, 320);
+      if (!promptText) {
+        return jsonResponse({ code: "EMPTY_PROMPT", message: "Describe the caption style you want to generate." }, 400, origin);
+      }
+      const res = await generateAiCaptionStyle(env, promptText, String(parsed.data.target_language || "en"));
+      return jsonResponse({ ok: true, style: res.style, rationale: res.rationale, provider: res.provider }, 200, origin);
     }
 
     // ----------------------------------------------------------------

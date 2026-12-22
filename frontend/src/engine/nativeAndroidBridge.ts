@@ -8,7 +8,7 @@
  * - Native AndroidX Media3 Transformer hardware-accelerated MP4 export with HarfBuzz RTL overlays
  * - Native Share Sheet + temp file cleanup
  */
-import type { CaptionStyle, SegmentItem } from "../types";
+import type { CaptionStyle, ExportCodec, ExportQualityMode, SegmentItem } from "../types";
 
 export interface NativeDeviceMemoryInfo {
   totalRamMb: number;
@@ -81,6 +81,8 @@ interface BayanMediaPluginContract {
     sourceLanguage: string;
     targetLanguage: string;
     resolution: "original" | "1080p" | "720p";
+    qualityMode?: ExportQualityMode;
+    codec?: ExportCodec;
     burnIn: boolean;
     includeSpeakers: boolean;
   }): Promise<NativeExportResult>;
@@ -147,7 +149,7 @@ export async function nativePickMediaFile(): Promise<NativePickedMedia | null> {
 
 export async function nativeExtractAudioChunks(
   uri: string,
-  chunkDurationSec = 60,
+  chunkDurationSec = 26,
 ): Promise<{ chunks: NativeAudioChunk[]; totalDurationSec: number; extractorUsed: string }> {
   const plugin = getBayanMediaPlugin();
   if (!plugin) throw new Error("Native Android audio extractor unavailable");
@@ -182,6 +184,8 @@ export async function nativeExportSubtitledVideo(opts: {
   sourceLanguage: string;
   targetLanguage: string;
   resolution: "original" | "1080p" | "720p";
+  qualityMode?: ExportQualityMode;
+  codec?: ExportCodec;
   burnIn: boolean;
   includeSpeakers: boolean;
   onProgress: (pct: number, stage: string) => void;
@@ -205,6 +209,8 @@ export async function nativeExportSubtitledVideo(opts: {
       sourceLanguage: opts.sourceLanguage,
       targetLanguage: opts.targetLanguage,
       resolution: opts.resolution,
+      qualityMode: opts.qualityMode ?? "balanced",
+      codec: opts.codec ?? "h264",
       burnIn: opts.burnIn,
       includeSpeakers: opts.includeSpeakers,
     });

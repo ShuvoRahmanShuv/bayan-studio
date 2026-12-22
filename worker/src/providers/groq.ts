@@ -18,6 +18,7 @@ import {
   type TextTranslateRequest,
   type TextTranslateResult,
   type WordStamp,
+  buildArabicWhisperPrompt,
   buildTranslationSystemPrompt,
   extractJsonArray,
   normalizeLangShort,
@@ -143,8 +144,10 @@ export async function runGroqAsr(
   form.append("response_format", "verbose_json");
   form.append("timestamp_granularities[]", "word");
   form.append("timestamp_granularities[]", "segment");
-  form.append("temperature", "0");
+  form.append("temperature", req.gapRecovery ? "0.2" : "0");
   if (req.whisperLang) form.append("language", req.whisperLang);
+  const whisperPrompt = buildArabicWhisperPrompt(req.sourceLanguage, [], req.asrPrompt);
+  if (whisperPrompt) form.append("prompt", whisperPrompt);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);
@@ -327,7 +330,7 @@ export async function runGroqContextualTranslation(
 
   for (let i = 0; i < req.cues.length; i += batchSize) {
     const batch = req.cues.slice(i, i + batchSize);
-    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary);
+    const systemPrompt = buildTranslationSystemPrompt(req.sourceLanguage, normTgt, req.glossary, req.previousContext);
     const userPayload = JSON.stringify(batch.map((b) => ({ id: b.id, text: b.text })));
 
     let batchResolved = false;

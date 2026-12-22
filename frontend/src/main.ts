@@ -8,6 +8,7 @@ import {
   cancelModelDownload,
   createJob,
   createPreset,
+  createSampleProject,
   createVideoExport,
   deleteExport,
   deleteGlossaryEntry,
@@ -83,6 +84,7 @@ import {
   fetchCloudProvidersCatalog,
   formatDailyResetLabel,
   formatModelDisplayName,
+  generateAiCaptionStyleCloud,
   getActiveByokProviderNames,
   getCloudAiRoutingPrefs,
   getProviderUiStatus,
@@ -98,10 +100,13 @@ import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMed
 import { checkApprovedUpdate, detectInstalledAppInfo } from "./engine/updateChecker";
 import {
   CAPTION_BG_PRESETS,
+  STYLE_COLLECTION_ORDER,
+  exportPresetToJson,
   extractBgFromStyle,
   formatSourceLanguageLabel,
   formatTargetLanguageLabel,
   normalizeCaptionStyle,
+  parseImportedPresetJson,
   resolveEffectiveCaptionBg,
 } from "./engine/stylePresets";
 import { renderLiveCaptionOverlay } from "./overlay";
@@ -119,6 +124,8 @@ import type {
   CloudEnginePreset,
   CloudMtProviderChoice,
   CloudProviderSnapshot,
+  ExportCodec,
+  ExportQualityMode,
   ExportRecord,
   GlossaryEntry,
   HealthResponse,
@@ -127,6 +134,7 @@ import type {
   ModelStatusItem,
   SegmentItem,
   StylePresetItem,
+  TextTransformMode,
 } from "./types";
 
 const ACTIVE_JOB_STATUSES = new Set([
@@ -453,11 +461,58 @@ class BayanVideoStudio {
   private stMaxLines = byId<HTMLSelectElement>("st-max-lines");
   private stAnimation = byId<HTMLSelectElement>("st-animation");
   private stActiveWord = byId<HTMLInputElement>("st-active-word");
+  private stWordPillColor = document.getElementById("st-word-pill-color") as HTMLInputElement | null;
+  private stWordPillClearBtn = document.getElementById("st-word-pill-clear-btn") as HTMLButtonElement | null;
+  private stGradEnabled = document.getElementById("st-grad-enabled") as HTMLInputElement | null;
+  private stGradStart = document.getElementById("st-grad-start") as HTMLInputElement | null;
+  private stGradEnd = document.getElementById("st-grad-end") as HTMLInputElement | null;
+  private stGradAngle = document.getElementById("st-grad-angle") as HTMLInputElement | null;
+  private stGradAngleVal = document.getElementById("st-grad-angle-val");
+  private stSafeArea = document.getElementById("st-safe-area") as HTMLInputElement | null;
+  private stSafeAreaVal = document.getElementById("st-safe-area-val");
+  private stLetterSpacing = document.getElementById("st-letter-spacing") as HTMLInputElement | null;
+  private stLetterSpacingVal = document.getElementById("st-letter-spacing-val");
+  private stTextTransform = document.getElementById("st-text-transform") as HTMLSelectElement | null;
+  private stSafeGuideToggle = document.getElementById("st-safe-guide-toggle") as HTMLInputElement | null;
+  private safeAreaGuide = document.getElementById("safe-area-guide");
+  private presetCollectionTabs = document.getElementById("preset-collection-tabs");
+  private importPresetBtn = document.getElementById("import-preset-btn") as HTMLButtonElement | null;
+  private importPresetInput = document.getElementById("import-preset-input") as HTMLInputElement | null;
+  private aiStylePrompt = document.getElementById("ai-style-prompt") as HTMLInputElement | null;
+  private aiStyleGenerateBtn = document.getElementById("ai-style-generate-btn") as HTMLButtonElement | null;
+  private aiStyleQuickChips = document.getElementById("ai-style-quick-chips");
+  private aiStyleStatus = document.getElementById("ai-style-status");
   private savePresetForm = byId<HTMLFormElement>("save-preset-form");
   private customPresetName = byId<HTMLInputElement>("custom-preset-name");
+  private activeStyleCollection = "All";
+
+  // Welcome Dashboard (V9.0.0)
+  private welcomeDashboard = document.getElementById("welcome-dashboard");
+  private welcomeGreetingTitle = document.getElementById("welcome-greeting-title");
+  private welcomeNewProjectBtn = document.getElementById("welcome-new-project-btn") as HTMLButtonElement | null;
+  private welcomeImportVideoBtn = document.getElementById("welcome-import-video-btn") as HTMLButtonElement | null;
+  private welcomeSampleProjectBtn = document.getElementById("welcome-sample-project-btn") as HTMLButtonElement | null;
+  private welcomeContinueBtn = document.getElementById("welcome-continue-btn") as HTMLButtonElement | null;
+  private welcomeContinueCard = document.getElementById("welcome-continue-card");
+  private welcomeContinueTitle = document.getElementById("welcome-continue-title");
+  private welcomeContinueMeta = document.getElementById("welcome-continue-meta");
+  private welcomeContinueOpenBtn = document.getElementById("welcome-continue-open-btn") as HTMLButtonElement | null;
+  private welcomeTemplateChips = document.getElementById("welcome-template-chips");
+  private welcomeToolAiEngine = document.getElementById("welcome-tool-ai-engine") as HTMLButtonElement | null;
+  private welcomeToolAiStyle = document.getElementById("welcome-tool-ai-style") as HTMLButtonElement | null;
+  private welcomeToolGlossary = document.getElementById("welcome-tool-glossary") as HTMLButtonElement | null;
+  private welcomeStatsBadge = document.getElementById("welcome-stats-badge");
+  private welcomeOpenExportsBtn = document.getElementById("welcome-open-exports-btn") as HTMLButtonElement | null;
+  private welcomeOpenAccountBtn = document.getElementById("welcome-open-account-btn") as HTMLButtonElement | null;
+  private welcomeSkipPref = document.getElementById("welcome-skip-pref") as HTMLInputElement | null;
+  private welcomeCollapseBtn = document.getElementById("welcome-collapse-btn") as HTMLButtonElement | null;
+  private showWelcomeBtn = document.getElementById("show-welcome-btn") as HTMLButtonElement | null;
+  private intakeStudioCard = document.getElementById("intake-studio-card");
 
   // Inspector Export
   private expResolution = byId<HTMLSelectElement>("exp-resolution");
+  private expQualityMode = document.getElementById("exp-quality-mode") as HTMLSelectElement | null;
+  private expCodec = document.getElementById("exp-codec") as HTMLSelectElement | null;
   private expEncoder = byId<HTMLSelectElement>("exp-encoder");
   private expBurnIn = byId<HTMLInputElement>("exp-burn-in");
   private expSoftSub = byId<HTMLInputElement>("exp-soft-sub");
@@ -1133,7 +1188,91 @@ class BayanVideoStudio {
       this.stFontSizeVal.textContent = String(v);
     });
     bindStyleInput(this.stFontWeight, "change", () => {
-      this.activeJob!.style.font_weight = this.stFontWeight.value as "normal" | "bold";
+      this.activeJob!.style.font_weight = this.stFontWeight.value as CaptionStyle["font_weight"];
+    });
+    if (this.stWordPillColor) {
+      bindStyleInput(this.stWordPillColor, "input", () => {
+        this.activeJob!.style.word_pill_color = this.stWordPillColor!.value;
+        this.activeJob!.style.active_word_highlight = true;
+        this.stActiveWord.checked = true;
+      });
+    }
+    this.stWordPillClearBtn?.addEventListener("click", () => {
+      if (!this.activeJob) return;
+      this.pushStyleUndoDebounced();
+      this.activeJob.style.word_pill_color = "";
+      this.scheduleStyleSave();
+      this.updateFrameSync();
+      this.showToast("Active word highlight pill turned off.");
+    });
+    if (this.stGradEnabled) {
+      bindStyleInput(this.stGradEnabled, "change", () => {
+        this.activeJob!.style.text_gradient_enabled = this.stGradEnabled!.checked;
+      });
+    }
+    if (this.stGradStart) {
+      bindStyleInput(this.stGradStart, "input", () => {
+        this.activeJob!.style.text_gradient_start = this.stGradStart!.value;
+        this.activeJob!.style.text_gradient_enabled = true;
+        if (this.stGradEnabled) this.stGradEnabled.checked = true;
+      });
+    }
+    if (this.stGradEnd) {
+      bindStyleInput(this.stGradEnd, "input", () => {
+        this.activeJob!.style.text_gradient_end = this.stGradEnd!.value;
+        this.activeJob!.style.text_gradient_enabled = true;
+        if (this.stGradEnabled) this.stGradEnabled.checked = true;
+      });
+    }
+    if (this.stGradAngle) {
+      bindStyleInput(this.stGradAngle, "input", () => {
+        const v = Number(this.stGradAngle!.value);
+        this.activeJob!.style.text_gradient_angle = v;
+        if (this.stGradAngleVal) this.stGradAngleVal.textContent = String(v);
+      });
+    }
+    if (this.stSafeArea) {
+      bindStyleInput(this.stSafeArea, "input", () => {
+        const v = Number(this.stSafeArea!.value);
+        this.activeJob!.style.safe_area_pct = v;
+        if (this.stSafeAreaVal) this.stSafeAreaVal.textContent = String(v);
+        this.syncSafeAreaGuideOverlay();
+      });
+    }
+    if (this.stLetterSpacing) {
+      bindStyleInput(this.stLetterSpacing, "input", () => {
+        const v = Number(this.stLetterSpacing!.value);
+        this.activeJob!.style.letter_spacing = v;
+        if (this.stLetterSpacingVal) this.stLetterSpacingVal.textContent = v.toFixed(1);
+      });
+    }
+    if (this.stTextTransform) {
+      bindStyleInput(this.stTextTransform, "change", () => {
+        this.activeJob!.style.text_transform = this.stTextTransform!.value as TextTransformMode;
+      });
+    }
+    this.stSafeGuideToggle?.addEventListener("change", () => this.syncSafeAreaGuideOverlay());
+
+    this.aiStyleGenerateBtn?.addEventListener("click", () => void this.handleGenerateAiStyle());
+    this.aiStylePrompt?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void this.handleGenerateAiStyle();
+      }
+    });
+    this.aiStyleQuickChips?.querySelectorAll<HTMLButtonElement>("[data-style-prompt]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (!this.aiStylePrompt) return;
+        this.aiStylePrompt.value = chip.dataset.stylePrompt || "";
+        void this.handleGenerateAiStyle();
+      });
+    });
+
+    this.importPresetBtn?.addEventListener("click", () => this.importPresetInput?.click());
+    this.importPresetInput?.addEventListener("change", () => {
+      const f = this.importPresetInput?.files?.[0];
+      if (f) void this.handleImportPresetJson(f);
+      if (this.importPresetInput) this.importPresetInput.value = "";
     });
     bindStyleInput(this.stTextColor, "input", () => {
       this.activeJob!.style.text_color = this.stTextColor.value;
@@ -1237,6 +1376,8 @@ class BayanVideoStudio {
 
     // Video Export controls
     this.expResolution.addEventListener("change", () => void this.updateExportEstimate());
+    this.expQualityMode?.addEventListener("change", () => void this.updateExportEstimate());
+    this.expCodec?.addEventListener("change", () => void this.updateExportEstimate());
     this.renderMp4Btn.addEventListener("click", () => void this.handleStartVideoExport());
 
     this.downloadExportBtn.addEventListener("click", () => {
@@ -1271,6 +1412,7 @@ class BayanVideoStudio {
 
     this.initByokSettingsUi();
     this.initAccountUi();
+    this.initWelcomeDashboardUi();
     try {
       const entryPage = (sessionStorage.getItem("bayan_entry_page") || "/studio/").slice(0, 48);
       const entryChannel = (sessionStorage.getItem("bayan_entry_channel") || "direct").slice(0, 32);
@@ -1655,6 +1797,7 @@ class BayanVideoStudio {
       { value: "groq|whisper-large-v3-turbo", label: "Groq — Whisper Large-v3 Turbo (Fastest · Word Timestamps)" },
       { value: "groq|whisper-large-v3", label: "Groq — Whisper Large-v3 (Highest Accuracy)" },
       { value: "cloudflare|@cf/openai/whisper-large-v3-turbo", label: "Cloudflare AI — Whisper Large-v3 Turbo (Zero Data Retention)" },
+      { value: "qwen|qwen-audio-3.1-asr-flash", label: "Alibaba Qwen (SG) — Qwen 3.1 Audio ASR Flash (Free Quota · Stop-on-Exhaust)" },
       { value: "gemini|gemini-3.5-transcribe", label: "Google Gemini — Gemini 3.5 Transcribe (Opt-In Consent)" },
     ];
     if (azureAvailable) {
@@ -1685,6 +1828,8 @@ class BayanVideoStudio {
       { value: "openrouter|openrouter/free", label: "OpenRouter — Free Verified Router (openrouter/free · Opt-In)" },
       { value: "openrouter|nvidia/nemotron-3.5-lightning:free", label: "OpenRouter — NVIDIA Nemotron 3.5 Lightning (:free · Opt-In)" },
       { value: "openrouter|google/gemma-4-26b-a4b-it:free", label: "OpenRouter — Google Gemma 4 26B (:free · Opt-In)" },
+      { value: "sambanova|gpt-oss-120b", label: "SambaNova — GPT-OSS-120B (Preview / Benchmark-Only · 20 RPD)" },
+      { value: "sambanova|gemma-4-31B-it", label: "SambaNova — Gemma 4 31B (Preview / Benchmark-Only · 20 RPD)" },
     ];
   }
 
@@ -1754,7 +1899,9 @@ class BayanVideoStudio {
             ? "Groq AI"
             : activePreset === "cloudflare"
               ? "Cloudflare AI"
-              : activePreset === "gemini"
+              : activePreset === "qwen"
+                ? "Alibaba Qwen (SG)"
+                : activePreset === "gemini"
                 ? "Google Gemini"
                 : activePreset === "openrouter"
                   ? "OpenRouter Translation"
@@ -1851,6 +1998,8 @@ class BayanVideoStudio {
     const gemSt = getProviderUiStatus(gemSnap);
     const orSnap = snapMap.get("openrouter_free_text");
     const orSt = getProviderUiStatus(orSnap);
+    const qwenSnap = snapMap.get("alibaba_qwen_ap_se1");
+    const qwenSt = getProviderUiStatus(qwenSnap);
     const azSnap = snapMap.get("azure_speech_f0");
     const azSt = getProviderUiStatus(azSnap);
 
@@ -1891,6 +2040,17 @@ class BayanVideoStudio {
           : cfSnap?.limits.free_quota_summary || "10,000 Free Neurons/day (~125-160 audio min/day).",
         audioLine: "Compact <=60s audio chunks leave device; original video stays local.",
         selectable: Boolean(cfSnap?.configured ?? true),
+      },
+      {
+        preset: "qwen",
+        title: "Alibaba Cloud Qwen (Singapore)",
+        statusLabel: qwenSt.label,
+        statusTone: qwenSt.tone,
+        modelsLine: "Speech: qwen-audio-3.1-asr-flash (ap-southeast-1) · Translate: Auto ZDR",
+        privacyLine: qwenSnap?.privacy.policy_summary || "Singapore workspace with Stop-on-Exhaust (HTTP 403 at $0) enforced — zero PAYG billing.",
+        quotaLine: qwenSnap?.limits.free_quota_summary || "1M free quota per Speech ASR model in ap-southeast-1 (Stop-on-Exhaust enabled).",
+        audioLine: "Compact sub-30s audio chunks leave device; original video stays local.",
+        selectable: Boolean(qwenSnap?.configured),
       },
       {
         preset: "gemini",
@@ -2310,9 +2470,34 @@ class BayanVideoStudio {
             this.expResolution.value = "720p";
           }
         } else {
-          this.expEncoderBadge.textContent = caps.hasWebCodecs
-            ? "On-Device WebCodecs H.264 + AAC"
-            : "On-Device MediaRecorder Fallback";
+          const deskCapsFn = (window as unknown as {
+            bayanDesktop?: {
+              getExportCapabilities?: () => Promise<{
+                ffmpegAvailable?: boolean;
+                encoders?: { h264_qsv?: boolean; hevc_qsv?: boolean; h264_mf?: boolean; libx264?: boolean };
+              }>;
+            };
+          }).bayanDesktop?.getExportCapabilities;
+          if (deskCapsFn) {
+            const deskCaps = await deskCapsFn().catch(() => null);
+            if (deskCaps?.ffmpegAvailable && deskCaps.encoders?.h264_qsv) {
+              this.expEncoderBadge.textContent = deskCaps.encoders.hevc_qsv
+                ? "Native Intel Quick Sync (h264_qsv + hevc_qsv · 3–7× RT)"
+                : "Native Intel Quick Sync (h264_qsv · Hardware Accelerated)";
+            } else if (deskCaps?.ffmpegAvailable && deskCaps.encoders?.h264_mf) {
+              this.expEncoderBadge.textContent = "Native Windows Media Foundation Hardware (h264_mf)";
+            } else if (deskCaps?.ffmpegAvailable) {
+              this.expEncoderBadge.textContent = "Native FFmpeg Multi-Core CPU (libx264)";
+            } else {
+              this.expEncoderBadge.textContent = caps.hasWebCodecs
+                ? "Streaming WebCodecs H.264 + Raw AAC Copy"
+                : "On-Device MediaRecorder Fallback";
+            }
+          } else {
+            this.expEncoderBadge.textContent = caps.hasWebCodecs
+              ? "Streaming WebCodecs H.264 Hardware + Raw AAC Copy"
+              : "On-Device MediaRecorder Fallback";
+          }
           if (caps.isLowRamDevice) {
             this.expResolution.value = "720p";
           }
@@ -2392,6 +2577,7 @@ class BayanVideoStudio {
       );
 
       this.renderPresetsGallery();
+      this.refreshWelcomeDashboard();
       this.updateProviderNotes();
     } catch (err) {
       this.healthPill.textContent = `Backend offline (${err instanceof Error ? err.message : "error"})`;
@@ -2535,6 +2721,7 @@ class BayanVideoStudio {
   private renderProjectsGrid(): void {
     this.projectsGrid.replaceChildren();
     this.renderSidebarRecentProjects();
+    this.refreshWelcomeDashboard();
     if (this.jobs.length === 0) {
       const p = document.createElement("p");
       p.className = "history-empty";
@@ -2810,6 +2997,19 @@ class BayanVideoStudio {
     }
     if (job.duration_sec !== null) tags.push({ text: formatTimeShort(job.duration_sec) });
     tags.push({ text: `${job.segments.length} captions` });
+    if (job.speech_coverage) {
+      const sc = job.speech_coverage;
+      const gapNote =
+        sc.recovered_gaps > 0
+          ? ` · ${sc.recovered_gaps} gap${sc.recovered_gaps === 1 ? "" : "s"} recovered`
+          : sc.unresolved_gaps > 0
+            ? ` · ${sc.unresolved_gaps} span${sc.unresolved_gaps === 1 ? "" : "s"} flagged`
+            : " · 0 gaps";
+      tags.push({
+        text: `Speech ${sc.coverage_pct}%${gapNote}`,
+        title: "V9 VAD speech-coverage verification across overlapping sub-30s chunks",
+      });
+    }
     for (const t of tags) {
       const s = document.createElement("span");
       s.className = "mono-badge";
@@ -2916,8 +3116,217 @@ class BayanVideoStudio {
     this.stMaxLines.value = String(s.max_lines);
     this.stAnimation.value = s.animation;
     this.stActiveWord.checked = s.active_word_highlight;
+    if (this.stWordPillColor) this.stWordPillColor.value = s.word_pill_color || "#EC6A45";
+    if (this.stGradEnabled) this.stGradEnabled.checked = Boolean(s.text_gradient_enabled);
+    if (this.stGradStart) this.stGradStart.value = s.text_gradient_start || "#FFFFFF";
+    if (this.stGradEnd) this.stGradEnd.value = s.text_gradient_end || "#FDE68A";
+    if (this.stGradAngle) this.stGradAngle.value = String(s.text_gradient_angle ?? 90);
+    if (this.stGradAngleVal) this.stGradAngleVal.textContent = String(s.text_gradient_angle ?? 90);
+    if (this.stSafeArea) this.stSafeArea.value = String(s.safe_area_pct ?? 6);
+    if (this.stSafeAreaVal) this.stSafeAreaVal.textContent = String(s.safe_area_pct ?? 6);
+    if (this.stLetterSpacing) this.stLetterSpacing.value = String(s.letter_spacing ?? 0);
+    if (this.stLetterSpacingVal) this.stLetterSpacingVal.textContent = Number(s.letter_spacing ?? 0).toFixed(1);
+    if (this.stTextTransform) this.stTextTransform.value = s.text_transform || "none";
+    this.syncSafeAreaGuideOverlay();
     this.syncCaptionBgUi();
     this.renderPresetsGallery();
+  }
+
+  private syncSafeAreaGuideOverlay(): void {
+    if (!this.safeAreaGuide) return;
+    const show = Boolean(this.stSafeGuideToggle?.checked);
+    this.safeAreaGuide.hidden = !show;
+    if (show) {
+      const pct = Math.max(0, Math.min(18, this.activeJob?.style.safe_area_pct ?? 6));
+      this.safeAreaGuide.style.inset = `${pct}%`;
+    }
+  }
+
+  private initWelcomeDashboardUi(): void {
+    if (!this.welcomeDashboard) return;
+    const skipKey = "bayan_v9_skip_welcome";
+    const savedSkip = (() => {
+      try { return localStorage.getItem(skipKey) === "1"; } catch { return false; }
+    })();
+    if (this.welcomeSkipPref) this.welcomeSkipPref.checked = savedSkip;
+    this.setWelcomeVisible(!savedSkip);
+
+    this.welcomeSkipPref?.addEventListener("change", () => {
+      const skip = Boolean(this.welcomeSkipPref?.checked);
+      try { localStorage.setItem(skipKey, skip ? "1" : "0"); } catch { /* ignore */ }
+      if (skip) this.setWelcomeVisible(false);
+    });
+    this.welcomeCollapseBtn?.addEventListener("click", () => this.setWelcomeVisible(false));
+    this.showWelcomeBtn?.addEventListener("click", () => this.setWelcomeVisible(true));
+
+    this.welcomeNewProjectBtn?.addEventListener("click", () => {
+      this.intakeStudioCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+      this.dropzone.focus();
+    });
+    this.welcomeImportVideoBtn?.addEventListener("click", () => {
+      this.intakeStudioCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+      this.dropzone.click();
+    });
+    this.welcomeSampleProjectBtn?.addEventListener("click", () => void this.handleOpenSampleProject());
+    this.welcomeContinueBtn?.addEventListener("click", () => {
+      if (this.jobs[0]) void this.openProjectInEditor(this.jobs[0].id);
+    });
+    this.welcomeContinueOpenBtn?.addEventListener("click", () => {
+      if (this.jobs[0]) void this.openProjectInEditor(this.jobs[0].id);
+    });
+    this.welcomeToolAiEngine?.addEventListener("click", () => this.openProviderModalBtn.click());
+    this.welcomeToolAiStyle?.addEventListener("click", async () => {
+      if (this.activeJob) {
+        this.switchView("editor");
+        this.switchInspector("style");
+        this.aiStylePrompt?.focus();
+      } else if (this.jobs[0]) {
+        await this.openProjectInEditor(this.jobs[0].id);
+        this.switchInspector("style");
+        this.aiStylePrompt?.focus();
+      } else {
+        await this.handleOpenSampleProject("majlis_warm_gold");
+        this.switchInspector("style");
+        this.aiStylePrompt?.focus();
+      }
+    });
+    this.welcomeToolGlossary?.addEventListener("click", () => this.switchView("settings"));
+    this.welcomeOpenExportsBtn?.addEventListener("click", () => this.switchView("exports"));
+    this.welcomeOpenAccountBtn?.addEventListener("click", () => this.accountSidebarBtn.click());
+  }
+
+  private setWelcomeVisible(visible: boolean): void {
+    if (this.welcomeDashboard) this.welcomeDashboard.hidden = !visible;
+    if (this.showWelcomeBtn) this.showWelcomeBtn.hidden = visible;
+  }
+
+  private refreshWelcomeDashboard(): void {
+    if (!this.welcomeDashboard) return;
+    const hr = new Date().getHours();
+    const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+    const userName = this.authSession.authenticated && this.authSession.user?.display_name
+      ? `, ${this.authSession.user.display_name}`
+      : "";
+    if (this.welcomeGreetingTitle) {
+      this.welcomeGreetingTitle.textContent = `${greet}${userName} — create studio-grade translated captions faster.`;
+    }
+    if (this.welcomeStatsBadge) {
+      const doneExports = this.allExports.filter((e) => e.status === "completed").length;
+      this.welcomeStatsBadge.textContent = `${this.jobs.length} project${this.jobs.length === 1 ? "" : "s"} · ${doneExports} MP4${doneExports === 1 ? "" : "s"}`;
+    }
+    const latest = this.jobs[0] || null;
+    if (this.welcomeContinueBtn) this.welcomeContinueBtn.hidden = !latest;
+    if (this.welcomeContinueCard) this.welcomeContinueCard.hidden = !latest;
+    if (latest) {
+      if (this.welcomeContinueTitle) this.welcomeContinueTitle.textContent = latest.filename;
+      if (this.welcomeContinueMeta) {
+        this.welcomeContinueMeta.textContent = `${latest.segment_count} captions · ${formatSourceLanguageLabel(latest.detected_language || latest.source_language)} → ${formatTargetLanguageLabel(latest.target_language)}`;
+      }
+    }
+    if (this.welcomeTemplateChips && this.presets.length > 0) {
+      this.welcomeTemplateChips.replaceChildren();
+      const picks = [
+        "cinema_champagne_grad",
+        "tiktok_karaoke",
+        "lecture_bilingual",
+        "naskh_royal_gold",
+        "academy_bangla_crisp",
+        "podcast_studio_slate",
+      ];
+      for (const pid of picks) {
+        const preset = this.presets.find((p) => p.id === pid);
+        if (!preset) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bg-preset-chip";
+        btn.textContent = preset.name;
+        btn.title = `${preset.category}: ${preset.description}`;
+        btn.addEventListener("click", () => {
+          this.initialPresetSelect.value = preset.id;
+          this.intakeStudioCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+          this.showToast(`Selected "${preset.name}" template — drop a video or click Sample Project.`);
+        });
+        this.welcomeTemplateChips.appendChild(btn);
+      }
+    }
+  }
+
+  private async handleOpenSampleProject(presetId = "lecture_bilingual"): Promise<void> {
+    if (this.welcomeSampleProjectBtn) this.welcomeSampleProjectBtn.disabled = true;
+    try {
+      const created = await createSampleProject(presetId);
+      await this.refreshProjects();
+      await this.openProjectInEditor(created.id);
+      this.showToast("Opened interactive Arabic → English sample project. Try Style Presets, AI Style Generator, or Fast Export!");
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Could not create sample project.");
+    } finally {
+      if (this.welcomeSampleProjectBtn) this.welcomeSampleProjectBtn.disabled = false;
+    }
+  }
+
+  private async handleGenerateAiStyle(): Promise<void> {
+    if (!this.activeJob || !this.aiStylePrompt || !this.aiStyleGenerateBtn) return;
+    const prompt = this.aiStylePrompt.value.trim();
+    if (!prompt) {
+      this.showToast("Describe your desired caption look first.");
+      this.aiStylePrompt.focus();
+      return;
+    }
+    this.aiStyleGenerateBtn.disabled = true;
+    this.aiStyleGenerateBtn.textContent = "Styling…";
+    if (this.aiStyleStatus) {
+      this.aiStyleStatus.hidden = false;
+      this.aiStyleStatus.textContent = "Generating visual caption style (text & timestamps stay untouched)…";
+    }
+    try {
+      const res = await generateAiCaptionStyleCloud(prompt, this.activeJob.style);
+      this.pushUndoSnapshot();
+      this.activeJob.style = normalizeCaptionStyle({
+        ...this.activeJob.style,
+        ...res.style,
+        preset_id: "ai_generated",
+      });
+      this.syncStyleInputsFromJob(this.activeJob.style);
+      this.scheduleStyleSave();
+      this.updateFrameSync();
+      if (this.aiStyleStatus) {
+        this.aiStyleStatus.hidden = false;
+        this.aiStyleStatus.textContent = `Applied "${res.styleName}" (${res.provider}) — ${res.rationale}`;
+      }
+      this.showToast(`Applied AI style "${res.styleName}" (captions & timings untouched).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not generate style.";
+      if (this.aiStyleStatus) {
+        this.aiStyleStatus.hidden = false;
+        this.aiStyleStatus.textContent = msg;
+      }
+      this.showToast(msg);
+    } finally {
+      this.aiStyleGenerateBtn.disabled = false;
+      this.aiStyleGenerateBtn.textContent = "Generate";
+    }
+  }
+
+  private async handleImportPresetJson(file: File): Promise<void> {
+    try {
+      const raw = await file.text();
+      const parsed = parseImportedPresetJson(raw);
+      await createPreset(parsed);
+      this.presets = await fetchPresets();
+      this.activeStyleCollection = "Custom";
+      this.renderPresetsGallery();
+      if (this.activeJob) {
+        this.pushUndoSnapshot();
+        this.activeJob.style = normalizeCaptionStyle({ ...parsed.style });
+        this.syncStyleInputsFromJob(this.activeJob.style);
+        this.scheduleStyleSave();
+        this.updateFrameSync();
+      }
+      this.showToast(`Imported preset "${parsed.name}" into Custom collection.`);
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Invalid preset JSON file.");
+    }
   }
 
   private getSelectedSegment(): SegmentItem | null {
@@ -3620,21 +4029,83 @@ class BayanVideoStudio {
     this.presetsGrid.replaceChildren();
     const activePresetId = this.activeJob?.style.preset_id;
 
-    for (const preset of this.presets) {
+    // Render Collection Tabs (All + 8 built-in collections + Custom)
+    if (this.presetCollectionTabs) {
+      this.presetCollectionTabs.replaceChildren();
+      const cats = ["All", ...STYLE_COLLECTION_ORDER];
+      for (const catName of cats) {
+        const count = catName === "All"
+          ? this.presets.length
+          : this.presets.filter((p) => p.category === catName).length;
+        if (catName !== "All" && count === 0) continue;
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = `preset-tab${this.activeStyleCollection === catName ? " active" : ""}`;
+        tab.textContent = catName === "All" ? `All (${count})` : catName;
+        tab.addEventListener("click", () => {
+          this.activeStyleCollection = catName;
+          this.renderPresetsGallery();
+        });
+        this.presetCollectionTabs.appendChild(tab);
+      }
+    }
+
+    const visiblePresets =
+      this.activeStyleCollection === "All"
+        ? this.presets
+        : this.presets.filter((p) => p.category === this.activeStyleCollection);
+
+    for (const preset of visiblePresets) {
       const card = document.createElement("div");
       card.className = `preset-card${preset.id === activePresetId ? " active" : ""}`;
+      card.title = preset.description;
 
       const top = document.createElement("div");
       top.className = "preset-card-top";
+      const nameWrap = document.createElement("div");
+      nameWrap.style.display = "flex";
+      nameWrap.style.alignItems = "center";
+      nameWrap.style.gap = "6px";
+      const swatch = document.createElement("span");
+      swatch.className = "preset-mini-swatch";
+      swatch.style.background = preset.style.text_gradient_enabled
+        ? `linear-gradient(${preset.style.text_gradient_angle ?? 90}deg, ${preset.style.text_gradient_start || "#FFF"}, ${preset.style.text_gradient_end || "#FDE68A"})`
+        : preset.style.text_color;
+      swatch.style.borderColor = preset.style.highlight_color;
       const name = document.createElement("span");
       name.className = "preset-name";
       name.textContent = preset.name;
-      top.appendChild(name);
+      nameWrap.append(swatch, name);
+      top.appendChild(nameWrap);
+
+      const miniActions = document.createElement("div");
+      miniActions.style.display = "flex";
+      miniActions.style.gap = "2px";
+
+      const expBtn = document.createElement("button");
+      expBtn.type = "button";
+      expBtn.className = "btn btn-ghost btn-xs";
+      expBtn.textContent = "↓";
+      expBtn.title = "Export preset as JSON";
+      expBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const blob = new Blob([exportPresetToJson(preset)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${preset.id}_bayan_preset.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+        this.showToast(`Exported "${preset.name}" JSON preset.`);
+      });
+      miniActions.appendChild(expBtn);
 
       if (!preset.builtin) {
         const rm = document.createElement("button");
         rm.type = "button";
-        rm.className = "btn btn-ghost btn-sm";
+        rm.className = "btn btn-ghost btn-xs";
         rm.textContent = "×";
         rm.title = "Delete custom preset";
         rm.addEventListener("click", async (e) => {
@@ -3643,12 +4114,13 @@ class BayanVideoStudio {
           this.presets = await fetchPresets();
           this.renderPresetsGallery();
         });
-        top.appendChild(rm);
+        miniActions.appendChild(rm);
       }
+      top.appendChild(miniActions);
 
       const cat = document.createElement("span");
       cat.className = "preset-cat";
-      cat.textContent = preset.category;
+      cat.textContent = `${preset.category}${preset.style.animation !== "none" ? ` · ${preset.style.animation}` : ""}`;
 
       card.append(top, cat);
       card.addEventListener("click", () => {
@@ -3734,15 +4206,19 @@ class BayanVideoStudio {
     this.renderMp4Btn.disabled = true;
     try {
       await saveJobStyle(this.activeJob.id, this.activeJob.style);
+      const qualityMode = (this.expQualityMode?.value || "balanced") as ExportQualityMode;
+      const codec = (this.expCodec?.value || "h264") as ExportCodec;
       const exp = await createVideoExport(this.activeJob.id, {
         resolution: this.expResolution.value as "original" | "1080p" | "720p",
         encoder: this.expEncoder.value as "auto" | "qsv" | "cpu",
+        quality_mode: qualityMode,
+        codec,
         burn_in: this.expBurnIn.checked,
         soft_subtitles: this.expSoftSub.checked,
         include_speakers: false,
         style: this.activeJob.style,
       });
-      this.showToast(`Started MP4 render (${exp.resolution})...`);
+      this.showToast(`Started ${qualityMode} ${codec.toUpperCase()} MP4 render (${exp.resolution})...`);
       void trackProductEvent("mp4_exported", { resolution: exp.resolution, burn_in: this.expBurnIn.checked });
       const fresh = await fetchJob(this.activeJob.id);
       this.activeJob = fresh;
@@ -3809,7 +4285,15 @@ class BayanVideoStudio {
       const meta = document.createElement("div");
       meta.className = "job-meta-row";
       const chips = [exp.resolution, exp.caption_mode];
+      if (exp.quality_mode) chips.push(exp.quality_mode);
+      if (exp.codec && exp.codec !== "h264") chips.push(exp.codec.toUpperCase());
       if (exp.encoder_used) chips.push(exp.encoder_used);
+      if (typeof exp.speed_ratio === "number" && exp.speed_ratio > 0) chips.push(`${exp.speed_ratio}× RT`);
+      if (ACTIVE_EXPORT_STATUSES.has(exp.status) && typeof exp.eta_sec === "number" && exp.eta_sec > 0) {
+        chips.push(`~${Math.round(exp.eta_sec)}s left`);
+      } else if (exp.status === "completed" && typeof exp.elapsed_sec === "number" && exp.elapsed_sec > 0) {
+        chips.push(`${exp.elapsed_sec}s`);
+      }
       if (exp.file_size_bytes > 0) chips.push(formatBytes(exp.file_size_bytes));
       if (exp.soft_subtitles) chips.push("+soft-sub");
       for (const c of chips) {

@@ -24,6 +24,15 @@ import {
   nativeExtractAudioChunks,
   nativeUploadAudioChunk,
 } from "./nativeAndroidBridge";
+import {
+  computeSpeechCoverageSummary,
+  deduplicateOverlapCues,
+  detectSpeechRegions,
+  findMissingSpeechGaps,
+  planOverlappingVadChunks,
+  type SpeechCoverageSummary,
+  type VadSpeechRegion,
+} from "./vadGapEngine";
 
 export const DEFAULT_CLOUD_API_BASE =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_CLOUD_API_URL ||
@@ -164,9 +173,9 @@ export function getCloudAiRoutingPrefs(): CloudAiRoutingPrefs {
     const raw = localStorage.getItem(ROUTING_PREFS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_CLOUD_ROUTING_PREFS };
     const parsed = JSON.parse(raw) as Partial<CloudAiRoutingPrefs>;
-    const validAsr: CloudAsrProviderChoice[] = ["auto", "groq", "cloudflare", "gemini", "azure"];
-    const validMt: CloudMtProviderChoice[] = ["auto", "groq", "cloudflare", "gemini", "openrouter"];
-    const validPresets: CloudEnginePreset[] = ["auto", "groq", "cloudflare", "gemini", "openrouter", "azure", "custom"];
+    const validAsr: CloudAsrProviderChoice[] = ["auto", "groq", "cloudflare", "qwen", "gemini", "azure"];
+    const validMt: CloudMtProviderChoice[] = ["auto", "groq", "cloudflare", "gemini", "openrouter", "sambanova"];
+    const validPresets: CloudEnginePreset[] = ["auto", "groq", "cloudflare", "qwen", "gemini", "openrouter", "azure", "custom"];
     return {
       preset: parsed.preset && validPresets.includes(parsed.preset) ? parsed.preset : "auto",
       asrProvider: parsed.asrProvider && validAsr.includes(parsed.asrProvider) ? parsed.asrProvider : "auto",
@@ -222,6 +231,15 @@ export function applyCloudProviderPreset(preset: CloudEnginePreset): CloudAiRout
       mtModel: "@cf/meta/llama-4-scout-17b-16e-instruct",
     });
   }
+  if (preset === "qwen") {
+    return setCloudAiRoutingPrefs({
+      preset: "qwen",
+      asrProvider: "qwen",
+      asrModel: "qwen-audio-3.1-asr-flash",
+      mtProvider: "auto",
+      mtModel: "auto",
+    });
+  }
   if (preset === "gemini") {
     return setCloudAiRoutingPrefs({
       preset: "gemini",
@@ -260,6 +278,7 @@ export function inferPresetFromPrefs(prefs: CloudAiRoutingPrefs): CloudEnginePre
   if (prefs.asrProvider === "auto" && prefs.mtProvider === "auto") return "auto";
   if (prefs.asrProvider === "groq" && prefs.mtProvider === "groq") return "groq";
   if (prefs.asrProvider === "cloudflare" && prefs.mtProvider === "cloudflare") return "cloudflare";
+  if (prefs.asrProvider === "qwen" && prefs.mtProvider === "auto") return "qwen";
   if (prefs.asrProvider === "gemini" && prefs.mtProvider === "gemini") return "gemini";
   if (prefs.asrProvider === "auto" && prefs.mtProvider === "openrouter") return "openrouter";
   if (prefs.asrProvider === "azure" && prefs.mtProvider === "auto") return "azure";
@@ -283,6 +302,14 @@ export function formatProviderShortName(providerId: string | null | undefined): 
     case "azure":
     case "azure_speech_f0":
       return "Azure Speech F0";
+    case "qwen":
+    case "alibaba_qwen_ap_se1":
+    case "alibaba_qwen_singapore":
+      return "Alibaba Qwen (SG)";
+    case "sambanova":
+    case "sambanova_preview_bench":
+    case "sambanova_free_preview":
+      return "SambaNova Preview";
     case "passthrough":
       return "No Translation Needed";
     case "local_whisper":
@@ -316,6 +343,10 @@ export function formatModelDisplayName(providerId: string | null | undefined, mo
   if (m === "nvidia/nemotron-3.5-lightning:free") return "OpenRouter Nemotron 3.5 (:free)";
   if (m === "google/gemma-4-26b-a4b-it:free") return "OpenRouter Gemma 4 26B (:free)";
   if (m === "azure-speech-f0-realtime-rest-v1") return "Azure Speech F0";
+  if (m === "qwen-audio-3.1-asr-flash") return "Qwen 3.1 Audio ASR Flash (SG)";
+  if (m === "fun-asr-flash-2026-06-15") return "Alibaba Fun-ASR Flash (SG)";
+  if (m === "gpt-oss-120b") return "SambaNova GPT-OSS-120B (Preview)";
+  if (m === "gemma-4-31B-it") return "SambaNova Gemma 4 31B (Preview)";
   if (m === "passthrough") return "Passthrough";
   if (m.endsWith(":free")) return `OpenRouter ${m}`;
   return `${p} ${m}`;
@@ -354,9 +385,11 @@ export function describeEffectiveCloudRouting(
         ? "groq_speech_api"
         : prefs.asrProvider === "cloudflare"
           ? "cloudflare_workers_ai"
-          : prefs.asrProvider === "gemini"
-            ? "google_gemini_free_consented"
-            : "azure_speech_f0";
+          : prefs.asrProvider === "qwen"
+            ? "alibaba_qwen_ap_se1"
+            : prefs.asrProvider === "gemini"
+              ? "google_gemini_free_consented"
+              : "azure_speech_f0";
 
   const asrModel =
     prefs.asrProvider === "auto"
@@ -369,9 +402,11 @@ export function describeEffectiveCloudRouting(
           ? "whisper-large-v3-turbo"
           : prefs.asrProvider === "cloudflare"
             ? "@cf/openai/whisper-large-v3-turbo"
-            : prefs.asrProvider === "gemini"
-              ? "gemini-3.5-transcribe"
-              : "azure-speech-f0-realtime-rest-v1";
+            : prefs.asrProvider === "qwen"
+              ? "qwen-audio-3.1-asr-flash"
+              : prefs.asrProvider === "gemini"
+                ? "gemini-3.5-transcribe"
+                : "azure-speech-f0-realtime-rest-v1";
 
   const mtProviderId =
     prefs.mtProvider === "auto"
@@ -380,9 +415,11 @@ export function describeEffectiveCloudRouting(
         ? "groq_speech_api"
         : prefs.mtProvider === "cloudflare"
           ? "cloudflare_workers_ai"
-          : prefs.mtProvider === "gemini"
-            ? "google_gemini_free_consented"
-            : "openrouter_free_text";
+          : prefs.mtProvider === "sambanova"
+            ? "sambanova_preview_bench"
+            : prefs.mtProvider === "gemini"
+              ? "google_gemini_free_consented"
+              : "openrouter_free_text";
 
   const mtModel =
     prefs.mtProvider === "auto"
@@ -395,9 +432,11 @@ export function describeEffectiveCloudRouting(
           ? (isBanglaTarget ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b")
           : prefs.mtProvider === "cloudflare"
             ? (isBanglaTarget ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : "@cf/meta/llama-4-scout-17b-16e-instruct")
-            : prefs.mtProvider === "gemini"
-              ? "gemini-3.5-flash-lite"
-              : "openrouter/free";
+            : prefs.mtProvider === "sambanova"
+              ? "gpt-oss-120b"
+              : prefs.mtProvider === "gemini"
+                ? "gemini-3.5-flash-lite"
+                : "openrouter/free";
 
   const requiresGeminiConsent = prefs.asrProvider === "gemini" || prefs.mtProvider === "gemini";
   const requiresOpenRouterConsent = prefs.mtProvider === "openrouter";
@@ -644,6 +683,7 @@ export interface CloudJobResult {
   durationSec: number;
   chunkCount: number;
   cues: CloudTranscriptCue[];
+  speechCoverage?: SpeechCoverageSummary;
   quota?: CloudHealthInfo["quota"];
 }
 
@@ -857,11 +897,11 @@ interface BrowserAudioChunk {
 }
 
 /**
- * Low-RAM browser audio extraction for Cloud AI:
- * - Small audio files (<= 3.6 MB) upload directly with ZERO Web Audio decode!
- * - Video / larger audio files decode ONCE (no arrBuf.slice(0) double copy!),
- *   immediately downmix to 16 kHz mono 16-bit WAV chunks (60s = 1.92 MB each),
- *   and release the source AudioBuffer right away.
+ * V9.0.0 VAD-Guided Overlapping Sub-30s Audio Extractor:
+ * - Decodes source audio ONCE into a compact 16 kHz mono Float32Array (no double ArrayBuffer copy!).
+ * - Runs fast adaptive RMS+ZCR Voice Activity Detection (<40 ms) to separate speech from silence.
+ * - Plans overlapping sub-30s chunks (<= 28.5s, 2.0s overlap, snapped to natural pauses) so Whisper
+ *   NEVER drops speech after its native 30.0-second encoder window (~33s truncation bug eliminated!).
  */
 async function extractCompactBrowserChunks(
   file: Blob,
@@ -869,14 +909,20 @@ async function extractCompactBrowserChunks(
   mediaKind: "video" | "audio",
   knownDurationSec: number | null,
   onProgress: (pct: number, msg: string) => void,
-): Promise<{ chunks: BrowserAudioChunk[]; totalDurationSec: number }> {
-  const CHUNK_SEC = 60;
-  const MAX_DIRECT_AUDIO_BYTES = 3_600_000;
+): Promise<{
+  chunks: BrowserAudioChunk[];
+  totalDurationSec: number;
+  speechRegions: VadSpeechRegion[];
+  pcm16k: Float32Array | null;
+}> {
+  const MAX_DIRECT_AUDIO_BYTES = 1_800_000;
 
   if (
     mediaKind === "audio" &&
     file.size <= MAX_DIRECT_AUDIO_BYTES &&
-    (!knownDurationSec || knownDurationSec <= 90)
+    knownDurationSec !== null &&
+    knownDurationSec > 0 &&
+    knownDurationSec <= 28.5
   ) {
     return {
       chunks: [
@@ -885,10 +931,12 @@ async function extractCompactBrowserChunks(
           blob: file,
           filename: filename || "audio.mp3",
           offsetSec: 0,
-          durationSec: knownDurationSec || Math.max(5, Math.round(file.size / 16000)),
+          durationSec: knownDurationSec,
         },
       ],
-      totalDurationSec: knownDurationSec || 10,
+      totalDurationSec: knownDurationSec,
+      speechRegions: [{ startSec: 0, endSec: knownDurationSec, avgRms: 0.05 }],
+      pcm16k: null,
     };
   }
 
@@ -901,13 +949,12 @@ async function extractCompactBrowserChunks(
     );
   }
 
-  onProgress(8, "Extracting lightweight 16 kHz mono audio track…");
+  onProgress(6, "Extracting 16 kHz mono audio & running Voice Activity Detection (VAD)…");
   const AudioCtx =
     window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx({ sampleRate: 16000 });
   let decoded: AudioBuffer;
   try {
-    // Pass ArrayBuffer directly without .slice(0) so RAM never doubles!
     const rawBuf = await file.arrayBuffer();
     decoded = await ctx.decodeAudioData(rawBuf);
   } finally {
@@ -915,51 +962,53 @@ async function extractCompactBrowserChunks(
   }
 
   const totalDur = decoded.duration;
-  const srcSr = decoded.sampleRate;
   const targetSr = 16000;
   const numCh = decoded.numberOfChannels;
+  const totalOutLen = Math.max(1, Math.round(totalDur * targetSr));
+  const fullMono = new Float32Array(totalOutLen);
+  const ratio = decoded.length / totalOutLen;
+  const ch0 = decoded.getChannelData(0);
+  const ch1 = numCh > 1 ? decoded.getChannelData(1) : null;
+  for (let i = 0; i < totalOutLen; i++) {
+    const sPos = i * ratio;
+    const i0 = Math.min(decoded.length - 1, Math.floor(sPos));
+    const i1 = Math.min(decoded.length - 1, i0 + 1);
+    const frac = sPos - i0;
+    let val = ch0[i0] * (1 - frac) + ch0[i1] * frac;
+    if (ch1) val = 0.5 * (val + (ch1[i0] * (1 - frac) + ch1[i1] * frac));
+    fullMono[i] = val;
+  }
 
-  // Downmix & resample chunk-by-chunk directly into compact 60s mono WAV blobs (<= 1.92 MB each)
+  const vad = detectSpeechRegions(fullMono, targetSr);
+  const planned = planOverlappingVadChunks(totalDur, vad.speechRegions, 26, 28.5, 2.0);
   const chunks: BrowserAudioChunk[] = [];
-  const totalChunks = Math.max(1, Math.ceil(totalDur / CHUNK_SEC));
 
-  for (let idx = 0; idx < totalChunks; idx++) {
-    const startSec = idx * CHUNK_SEC;
-    const chunkDur = Math.min(CHUNK_SEC, totalDur - startSec);
-    if (chunkDur < 0.25) break;
-
-    const srcStart = Math.floor(startSec * srcSr);
-    const srcEnd = Math.min(decoded.length, Math.ceil((startSec + chunkDur) * srcSr));
-    const outLen = Math.max(1, Math.round(chunkDur * targetSr));
-    const mono = new Float32Array(outLen);
-    const ratio = (srcEnd - srcStart) / outLen;
-
-    const ch0 = decoded.getChannelData(0);
-    const ch1 = numCh > 1 ? decoded.getChannelData(1) : null;
-
-    for (let i = 0; i < outLen; i++) {
-      const sPos = srcStart + i * ratio;
-      const i0 = Math.min(srcEnd - 1, Math.floor(sPos));
-      const i1 = Math.min(srcEnd - 1, i0 + 1);
-      const frac = sPos - i0;
-      let val = ch0[i0] * (1 - frac) + ch0[i1] * frac;
-      if (ch1) {
-        val = 0.5 * (val + (ch1[i0] * (1 - frac) + ch1[i1] * frac));
-      }
-      mono[i] = val;
-    }
-
-    const wavBlob = encodePcmSliceToWav(mono, targetSr);
+  for (const plan of planned) {
+    if (!plan.hasSpeech && planned.length > 1) continue;
+    const sIdx = Math.max(0, Math.floor(plan.startSec * targetSr));
+    const eIdx = Math.min(fullMono.length, Math.ceil(plan.endSec * targetSr));
+    if (eIdx - sIdx < 1600) continue;
+    const wavBlob = encodePcmSliceToWav(fullMono.subarray(sIdx, eIdx), targetSr);
     chunks.push({
-      index: idx,
+      index: chunks.length,
       blob: wavBlob,
-      filename: `chunk_${idx}.wav`,
-      offsetSec: startSec,
-      durationSec: Number(chunkDur.toFixed(2)),
+      filename: `chunk_${chunks.length}.wav`,
+      offsetSec: plan.startSec,
+      durationSec: Number(((eIdx - sIdx) / targetSr).toFixed(2)),
     });
   }
 
-  return { chunks, totalDurationSec: totalDur };
+  if (!chunks.length) {
+    chunks.push({
+      index: 0,
+      blob: encodePcmSliceToWav(fullMono, targetSr),
+      filename: "chunk_0.wav",
+      offsetSec: 0,
+      durationSec: Number(totalDur.toFixed(2)),
+    });
+  }
+
+  return { chunks, totalDurationSec: totalDur, speechRegions: vad.speechRegions, pcm16k: fullMono };
 }
 
 function parseWorkerError(status: number, bodyText: string): Error {
@@ -1127,6 +1176,9 @@ export async function runCloudAiPipeline(opts: {
   let lastQuota: CloudHealthInfo["quota"] | undefined;
   let totalDurationSec = opts.knownDurationSec || 0;
   let chunkCount = 1;
+  let vadSpeechRegions: VadSpeechRegion[] = [];
+  let pcmForGapRecovery: Float32Array | null = null;
+  let previousChunkContext = "";
 
   // ------------------------------------------------------------------
   // PATH A: NATIVE ANDROID STREAMING (MediaExtractor -> Native HTTPS Upload, 0 MB JS Heap!)
@@ -1234,6 +1286,13 @@ export async function runCloudAiPipeline(opts: {
         }
         const segs = Array.isArray(data.segments) ? data.segments : [];
         allCues.push(...segs);
+        if (segs.length) {
+          previousChunkContext = segs
+            .slice(-2)
+            .map((s) => `${s.original_text}${s.translated_text ? ` => ${s.translated_text}` : ""}`)
+            .join(" | ")
+            .slice(0, 420);
+        }
         if (!isPartial && opts.onChunkCompleted) {
           await opts.onChunkCompleted({
             chunkIndex: ch.index,
@@ -1277,6 +1336,8 @@ export async function runCloudAiPipeline(opts: {
     );
     totalDurationSec = extracted.totalDurationSec || totalDurationSec;
     chunkCount = Math.max(1, extracted.chunks.length);
+    vadSpeechRegions = extracted.speechRegions;
+    pcmForGapRecovery = extracted.pcm16k;
 
     for (let i = 0; i < extracted.chunks.length; i++) {
       if (opts.isCancelled()) throw new Error("Job cancelled by user");
@@ -1340,6 +1401,7 @@ export async function runCloudAiPipeline(opts: {
         }
         form.append("allow_fallback", prefs.allowFallback ? "true" : "false");
         if (glossaryJson) form.append("glossary_json", glossaryJson);
+        if (previousChunkContext) form.append("previous_context", previousChunkContext);
         if (geminiConsentActive) {
           form.append("allow_gemini_free_tier_consent", "true");
         }
@@ -1413,6 +1475,13 @@ export async function runCloudAiPipeline(opts: {
         }
         const segs = Array.isArray(data.segments) ? data.segments : [];
         allCues.push(...segs);
+        if (segs.length) {
+          previousChunkContext = segs
+            .slice(-2)
+            .map((s) => `${s.original_text}${s.translated_text ? ` => ${s.translated_text}` : ""}`)
+            .join(" | ")
+            .slice(0, 420);
+        }
         if (!isPartial && opts.onChunkCompleted) {
           await opts.onChunkCompleted({
             chunkIndex: ch.index,
@@ -1442,6 +1511,87 @@ export async function runCloudAiPipeline(opts: {
     }
   }
 
+  // V9.0.0 Step 4: Overlap Seam Deduplication + Speech-Coverage Verification & Automatic Missing-Region Recovery
+  let dedupedCues = deduplicateOverlapCues(allCues);
+  let recoveredGapCount = 0;
+  let initialMissingGapCount = 0;
+
+  if (vadSpeechRegions.length > 0 && pcmForGapRecovery && !opts.isCancelled()) {
+    const missingGaps = findMissingSpeechGaps(vadSpeechRegions, dedupedCues, 2.5);
+    initialMissingGapCount = missingGaps.length;
+
+    if (missingGaps.length > 0) {
+      opts.onProgress("transcribing", 91, `Detected ${missingGaps.length} uncaptioned spoken region(s) — running automatic gap recovery…`);
+      for (let gi = 0; gi < Math.min(4, missingGaps.length); gi++) {
+        if (opts.isCancelled()) break;
+        const gap = missingGaps[gi];
+        const padStart = Math.max(0, Number((gap.startSec - 0.8).toFixed(2)));
+        const padEnd = Math.min(totalDurationSec, Number((gap.endSec + 0.8).toFixed(2)));
+        const sIdx = Math.floor(padStart * 16000);
+        const eIdx = Math.min(pcmForGapRecovery.length, Math.ceil(padEnd * 16000));
+        if (eIdx - sIdx < 3200) continue;
+
+        try {
+          const gapWav = encodePcmSliceToWav(pcmForGapRecovery.subarray(sIdx, eIdx), 16000);
+          const form = new FormData();
+          form.append("audio", gapWav, `gap_${gi}.wav`);
+          form.append("source_language", detectedLanguage || opts.sourceLanguage || "auto");
+          form.append("target_language", opts.targetLanguage || "en");
+          form.append("offset_sec", String(padStart));
+          form.append("duration_sec", String(Number(((eIdx - sIdx) / 16000).toFixed(2))));
+          form.append("chunk_index", String(900 + gi));
+          form.append("job_id", `${opts.jobId}_gap`);
+          form.append("preferred_asr_provider", "auto");
+          form.append("preferred_translation_provider", prefs.mtProvider);
+          form.append("allow_fallback", "true");
+          form.append("gap_recovery", "true");
+          if (glossaryJson) form.append("glossary_json", glossaryJson);
+          if (previousChunkContext) form.append("previous_context", previousChunkContext);
+
+          const resp = await fetch(endpointUrl, {
+            method: "POST",
+            headers: {
+              "X-Bayan-Session": sessionId,
+              "X-Bayan-Job-Id": `${opts.jobId}_gap`,
+              "X-Bayan-Chunk-Index": String(900 + gi),
+              ...routingHeaders,
+            },
+            credentials: "include",
+            body: form,
+          });
+          if (resp.ok) {
+            const gData = safeParseJson<{ segments?: CloudTranscriptCue[] }>(await resp.text());
+            if (gData?.segments?.length) {
+              dedupedCues = deduplicateOverlapCues([...dedupedCues, ...gData.segments]);
+              recoveredGapCount++;
+            }
+          }
+        } catch {
+          /* keep primary cues untouched if gap retry fails transiently */
+        }
+      }
+    }
+    pcmForGapRecovery = null;
+  }
+
+  const speechCoverage = vadSpeechRegions.length
+    ? computeSpeechCoverageSummary(totalDurationSec, vadSpeechRegions, dedupedCues, initialMissingGapCount, recoveredGapCount)
+    : undefined;
+
+  // Never fabricate words for genuinely unintelligible remaining spoken spans; flag transparently for human review
+  if (speechCoverage && speechCoverage.unresolvedGaps.length > 0) {
+    for (const ug of speechCoverage.unresolvedGaps.slice(0, 4)) {
+      dedupedCues.push({
+        start_sec: ug.startSec,
+        end_sec: ug.endSec,
+        original_text: "[Unverified speech — review audio]",
+        translated_text: "",
+        words: [],
+      });
+    }
+    dedupedCues.sort((a, b) => a.start_sec - b.start_sec);
+  }
+
   const finalAsrLabel = formatModelDisplayName(providerName, asrModel);
   const finalMtLabel =
     translationProvider && translationProvider !== "passthrough"
@@ -1452,11 +1602,12 @@ export async function runCloudAiPipeline(opts: {
     95,
     partialTranslation
       ? `Saved transcript with ${missingTranslationCount} missing translation(s) ready for targeted retry…`
-      : finalMtLabel
-        ? `Finalizing verified captions (${finalAsrLabel} → ${finalMtLabel})…`
-        : `Finalizing verified captions (${finalAsrLabel})…`,
+      : speechCoverage && recoveredGapCount > 0
+        ? `Recovered ${recoveredGapCount} missed spoken region(s) · ${speechCoverage.coveragePct}% speech coverage verified`
+        : finalMtLabel
+          ? `Finalizing verified captions (${finalAsrLabel} → ${finalMtLabel})…`
+          : `Finalizing verified captions (${finalAsrLabel})…`,
   );
-  allCues.sort((a, b) => a.start_sec - b.start_sec);
 
   return {
     provider: providerName,
@@ -1475,7 +1626,8 @@ export async function runCloudAiPipeline(opts: {
     detectedLanguage,
     durationSec: totalDurationSec,
     chunkCount,
-    cues: allCues,
+    cues: dedupedCues,
+    speechCoverage,
     quota: lastQuota,
   };
 }
@@ -1612,4 +1764,221 @@ export async function retranslateSegmentsCloud(opts: {
     fallbackEvents,
     diagnosticId,
   };
+}
+
+/**
+ * V9.0.0 — Natural-Language AI Caption Style Generator (POST /v1/generate-style).
+ * Strictly generates visual CaptionStyle properties ONLY; never touches transcript text or timestamps.
+ * Falls back cleanly to deterministic local style synthesis if offline or unreachable.
+ */
+export async function generateAiCaptionStyleCloud(
+  prompt: string,
+  currentStyle?: Partial<import("../types").CaptionStyle>,
+): Promise<{
+  provider: string;
+  model: string;
+  styleName: string;
+  rationale: string;
+  style: Partial<import("../types").CaptionStyle>;
+}> {
+  const cleanPrompt = prompt.trim().slice(0, 420);
+  if (!cleanPrompt) throw new Error("Describe the caption style you want first.");
+
+  const localFallback = (): {
+    provider: string;
+    model: string;
+    styleName: string;
+    rationale: string;
+    style: Partial<import("../types").CaptionStyle>;
+  } => {
+    const p = cleanPrompt.toLowerCase();
+    const isGold = /gold|islamic|lecture|scholar|arabic|warm|majlis|quran|fiqh/.test(p);
+    const isViral = /tiktok|reel|short|viral|karaoke|pop|bold|bounce|energetic/.test(p);
+    const isMinimal = /minimal|clean|simple|subtle|floating|transparent|no box/.test(p);
+    const isCinema = /cinema|film|movie|editorial|documentary|serif/.test(p);
+    const isBangla = /bangla|bengali|বাংলা/.test(p);
+
+    if (isGold) {
+      return {
+        provider: "local_style_engine",
+        model: "bayan-style-synthesizer-v9",
+        styleName: "Scholarly Warm Gold",
+        rationale: "Warm champagne-gold gradient over deep charcoal framing with generous safe area.",
+        style: {
+          font_family: isBangla ? "Noto Sans Bengali" : /arabic|naskh|rtl/.test(p) ? "Noto Naskh Arabic" : "Georgia",
+          font_size: 40,
+          font_weight: "600",
+          text_color: "#FBF7EE",
+          text_gradient_enabled: true,
+          text_gradient_start: "#FFFFFF",
+          text_gradient_end: "#E8C778",
+          text_gradient_angle: 90,
+          highlight_color: "#E8C778",
+          word_pill_color: "",
+          bg_enabled: !isMinimal,
+          bg_color: "#141311",
+          bg_opacity: isMinimal ? 0 : 74,
+          bg_padding_x: 18,
+          bg_padding_y: 8,
+          bg_border_radius: 12,
+          outline_color: "#000000",
+          outline_width: 1.4,
+          shadow_depth: 1.8,
+          alignment: "bottom",
+          position_y_pct: 88,
+          safe_area_pct: 7,
+          animation: /pop/.test(p) ? "pop" : "fade",
+          active_word_highlight: /karaoke|word/.test(p),
+        },
+      };
+    }
+    if (isViral) {
+      return {
+        provider: "local_style_engine",
+        model: "bayan-style-synthesizer-v9",
+        styleName: "Creator Karaoke Pop",
+        rationale: "High-impact vertical social typography with active-word emphasis pill and energetic motion.",
+        style: {
+          font_family: isBangla ? "Noto Sans Bengali" : "Plus Jakarta Sans",
+          font_size: 48,
+          font_weight: "800",
+          text_color: "#FFFFFF",
+          text_gradient_enabled: /gradient/.test(p),
+          text_gradient_start: "#FFFFFF",
+          text_gradient_end: "#FDE047",
+          text_gradient_angle: 135,
+          highlight_color: "#FACC15",
+          word_pill_color: /pill|vermilion|red|orange/.test(p) ? "#EC6A45" : "",
+          bg_enabled: /pill|box|background/.test(p),
+          bg_color: "#161513",
+          bg_opacity: /pill|box|background/.test(p) ? 74 : 0,
+          bg_padding_x: 16,
+          bg_padding_y: 8,
+          bg_border_radius: 14,
+          outline_color: "#000000",
+          outline_width: 3.4,
+          shadow_depth: 2.2,
+          alignment: "bottom",
+          position_y_pct: 78,
+          safe_area_pct: 6,
+          animation: /bounce/.test(p) ? "bounce" : /karaoke/.test(p) ? "karaoke" : "pop",
+          active_word_highlight: true,
+        },
+      };
+    }
+    if (isCinema) {
+      return {
+        provider: "local_style_engine",
+        model: "bayan-style-synthesizer-v9",
+        styleName: "Editorial Cinema",
+        rationale: "Refined warm ivory serif with subtle film drop shadow and wide safe-area breathing room.",
+        style: {
+          font_family: isBangla ? "Noto Sans Bengali" : "Instrument Serif",
+          font_size: 40,
+          font_weight: "normal",
+          text_color: "#F7F3E9",
+          text_gradient_enabled: false,
+          highlight_color: "#E6B85C",
+          word_pill_color: "",
+          bg_enabled: false,
+          bg_opacity: 0,
+          outline_color: "#0A0A09",
+          outline_width: 1.8,
+          shadow_depth: 2.6,
+          alignment: "bottom",
+          position_y_pct: 90,
+          safe_area_pct: 8,
+          letter_spacing: 0.4,
+          animation: "fade",
+          active_word_highlight: false,
+        },
+      };
+    }
+    return {
+      provider: "local_style_engine",
+      model: "bayan-style-synthesizer-v9",
+      styleName: isMinimal ? "Minimalist Clean" : "Studio Balanced",
+      rationale: "Crisp high-legibility subtitle geometry tuned for instant preview and fast MP4 export.",
+      style: {
+        font_family: isBangla ? "Noto Sans Bengali" : "Plus Jakarta Sans",
+        font_size: 42,
+        font_weight: "700",
+        text_color: "#FFFFFF",
+        text_gradient_enabled: false,
+        highlight_color: "#FACC15",
+        word_pill_color: "",
+        bg_enabled: !isMinimal,
+        bg_color: "#141416",
+        bg_opacity: isMinimal ? 0 : 66,
+        bg_padding_x: 16,
+        bg_padding_y: 8,
+        bg_border_radius: 10,
+        outline_color: "#000000",
+        outline_width: isMinimal ? 2.2 : 1.2,
+        shadow_depth: 1.6,
+        alignment: "bottom",
+        position_y_pct: 87,
+        safe_area_pct: 6,
+        animation: /slide/.test(p) ? "slide" : "fade",
+        active_word_highlight: /highlight|karaoke/.test(p),
+      },
+    };
+  };
+
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Bayan-Requested-With": "BayanStudio",
+      "X-Bayan-Session": getCloudSessionId(),
+    };
+    let hasAuth = false;
+    try {
+      const t = localStorage.getItem("bayan_v7_auth_token");
+      if (t && t.length >= 32) {
+        headers.Authorization = `Bearer ${t}`;
+        hasAuth = true;
+      }
+    } catch {
+      /* ignore */
+    }
+    if (!hasAuth) {
+      const gs = await ensureSignedGuestSession();
+      if (gs.token) headers["X-Bayan-Guest-Token"] = gs.token;
+    }
+
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 14_000);
+    try {
+      const resp = await fetch(`${DEFAULT_CLOUD_API_BASE}/v1/generate-style`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          current_style: currentStyle || undefined,
+        }),
+      });
+      if (!resp.ok) return localFallback();
+      const data = safeParseJson<{
+        provider?: string;
+        model?: string;
+        style_name?: string;
+        rationale?: string;
+        style?: Partial<import("../types").CaptionStyle>;
+      }>(await resp.text());
+      if (!data?.style || typeof data.style !== "object") return localFallback();
+      return {
+        provider: data.provider || "cloud_ai",
+        model: data.model || "style-generator-v9",
+        styleName: data.style_name || "AI Generated Style",
+        rationale: data.rationale || "Generated from your style description without modifying caption text.",
+        style: data.style,
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  } catch {
+    return localFallback();
+  }
 }

@@ -15,6 +15,16 @@ contextBridge.exposeInMainWorld("bayanDesktop", {
   getSidecarUrl: () => ipcRenderer.invoke("bayan:get-sidecar-url"),
   getAppInfo: () => ipcRenderer.invoke("bayan:get-app-info"),
   openDownloadsFolder: () => ipcRenderer.invoke("bayan:open-downloads-folder"),
+  revealFile: (filePath) => ipcRenderer.invoke("bayan:reveal-file", filePath),
+  probeNativeExport: (forceRefresh = false) => ipcRenderer.invoke("bayan:probe-native-export", Boolean(forceRefresh)),
+  runNativeExport: (payload) => ipcRenderer.invoke("bayan:run-native-export", payload),
+  cancelNativeExport: (exportId) => ipcRenderer.invoke("bayan:cancel-native-export", exportId),
+  onNativeExportProgress: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const handler = (_ev, data) => cb(data);
+    ipcRenderer.on("bayan:native-export-progress", handler);
+    return () => ipcRenderer.removeListener("bayan:native-export-progress", handler);
+  },
 });
 
 // Microsoft Store policy hygiene (Policy 10.2.2): inside the Store MSIX package,

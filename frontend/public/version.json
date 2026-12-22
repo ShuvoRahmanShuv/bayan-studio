@@ -1,10 +1,10 @@
 {
   "app": "Bayan Studio",
-  "latestBuildVersion": "8.4.0",
+  "latestBuildVersion": "9.0.0",
   "latestApprovedVersion": "8.4.0",
-  "androidVersionCode": 840,
-  "msixVersion": "8.4.0.0",
-  "releaseChannel": "stable",
+  "androidVersionCode": 900,
+  "msixVersion": "9.0.0.0",
+  "releaseChannel": "staging-candidate",
   "releaseDate": "2026-12-22",
   "downloads": {
     "androidApk": {

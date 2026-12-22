@@ -742,6 +742,14 @@ async function runCloudJobPipeline(job: StoredJob, file: Blob | null): Promise<v
         missing: missingSegIds.length,
         complete: isComplete,
       },
+      speech_coverage: result.speechCoverage
+        ? {
+            coverage_pct: result.speechCoverage.coveragePct,
+            missing_gaps_detected: result.speechCoverage.missingGapsInitial,
+            recovered_gaps: result.speechCoverage.recoveredGaps,
+            unresolved_gaps: result.speechCoverage.unresolvedGaps.length,
+          }
+        : null,
       chunk_count: result.chunkCount,
       segment_count: savedSegs.length,
       uncertain_count: savedSegs.filter((s) => s.uncertain).length,
@@ -1616,6 +1624,8 @@ export async function browserCreateVideoExport(
   body: {
     resolution: "original" | "1080p" | "720p";
     encoder: "auto" | "qsv" | "cpu";
+    quality_mode?: "fast" | "balanced" | "best";
+    codec?: "h264" | "hevc";
     burn_in: boolean;
     soft_subtitles: boolean;
     include_speakers: boolean;
@@ -1653,6 +1663,8 @@ export async function browserCreateVideoExport(
   const outName = `${baseName}_${body.style.caption_mode}_${effectiveRes}.mp4`;
   const now = nowIso();
 
+  const qualityMode = body.quality_mode || "balanced";
+  const codec = body.codec || "h264";
   const record: ExportRecord = {
     id: expId,
     job_id: jobId,
@@ -1660,14 +1672,19 @@ export async function browserCreateVideoExport(
     status: "preparing",
     progress: 2,
     stage_message: useNativeAndroid
-      ? "Preparing native Android Media3 hardware MP4 export…"
-      : "Preparing source video for on-device MP4 render…",
+      ? `Preparing native Android Media3 hardware MP4 export (${qualityMode})…`
+      : `Preparing ${qualityMode} hardware-accelerated MP4 render…`,
     resolution: effectiveRes,
+    quality_mode: qualityMode,
+    codec,
     encoder_requested: body.encoder,
-    encoder_used: useNativeAndroid ? "android_media3_transformer" : "webcodecs",
+    encoder_used: useNativeAndroid ? "android_media3_transformer" : "webcodecs_stream",
+    speed_ratio: null,
+    eta_sec: null,
+    elapsed_sec: 0,
     caption_mode: body.style.caption_mode,
     burn_in: body.burn_in,
-    soft_subtitles: false,
+    soft_subtitles: body.soft_subtitles,
     output_path: useNativeAndroid ? `Movies/BayanStudio/${outName}` : `device-downloads://${outName}`,
     output_filename: outName,
     download_url: "",
@@ -1704,6 +1721,8 @@ export async function browserCreateVideoExport(
           sourceLanguage: job.detected_language || job.source_language || "ar",
           targetLanguage: job.target_language || "en",
           resolution: effectiveRes,
+          qualityMode,
+          codec,
           burnIn: body.burn_in,
           includeSpeakers: body.include_speakers,
           onProgress: (pct, stage) => {
@@ -1745,45 +1764,70 @@ export async function browserCreateVideoExport(
     return record;
   }
 
-  // Browser WebCodecs/Canvas path (lazy-loads mp4-muxer only on export!)
+  // Browser Streaming WebCodecs / Desktop Native Hardware FFmpeg QSV/MF path
   void (async () => {
     try {
       const { renderBurnedInVideoClientSide } = await import("./videoBurnIn");
+      const softSrtText = body.soft_subtitles
+        ? buildSubtitleFileContent(
+            segments,
+            "srt",
+            body.style.caption_mode === "original" ? "original" : body.style.caption_mode === "bilingual" ? "bilingual" : "english",
+            body.style,
+            job.detected_language || job.source_language,
+            job.target_language,
+          )
+        : undefined;
       const res = await renderBurnedInVideoClientSide({
         mediaBlob: mediaRec!.blob,
         mediaKind: job.media_kind,
+        sourceFilename: job.filename,
         segments,
         style: body.style,
         sourceLanguage: job.detected_language || job.source_language || "ar",
         targetLanguage: job.target_language || "en",
         resolution: effectiveRes,
+        qualityMode,
+        codec,
+        encoderPreference: body.encoder,
         includeSpeakers: body.include_speakers,
         burnIn: body.burn_in,
-        onProgress: (pct, stage, phase) => {
+        softSrtText,
+        onProgress: (pct, stage, phase, telemetry) => {
           record.status = phase || (pct >= 94 ? "muxing" : pct >= 86 ? "encoding" : pct >= 10 ? "rendering" : "preparing");
           record.progress = pct;
           record.stage_message = stage;
+          if (telemetry) {
+            record.speed_ratio = telemetry.speedRatio;
+            record.eta_sec = telemetry.etaSec;
+            record.elapsed_sec = telemetry.elapsedSec;
+            if (telemetry.encoderUsed) record.encoder_used = telemetry.encoderUsed;
+          }
           record.updated_at = nowIso();
           void enqueueExportSave();
         },
         isCancelled: () => cancelledExports.has(expId),
       });
 
-      const finalName = outName.replace(/\.mp4$/i, res.extension);
-      const blobUrl = URL.createObjectURL(res.blob);
-      exportObjectUrls.set(expId, blobUrl);
+      const finalName = res.nativeFilename || outName.replace(/\.mp4$/i, res.extension);
+      const blobUrl = res.blob ? URL.createObjectURL(res.blob) : "";
+      if (blobUrl) exportObjectUrls.set(expId, blobUrl);
 
       record.status = "completed";
       record.progress = 100;
-      record.stage_message = `Rendered on-device via ${res.encoderUsed}`;
+      record.stage_message = `Rendered via ${res.encoderUsed} (${res.speedRatio}× realtime · ${res.elapsedSec}s)`;
       record.encoder_used = res.encoderUsed;
+      record.speed_ratio = res.speedRatio;
+      record.eta_sec = 0;
+      record.elapsed_sec = res.elapsedSec;
       record.output_filename = finalName;
-      record.output_path = `device-downloads://${finalName}`;
-      record.download_url = blobUrl;
-      record.file_size_bytes = res.blob.size;
+      record.output_path = res.nativeFilePath || `device-downloads://${finalName}`;
+      record.native_file_path = res.nativeFilePath || null;
+      record.download_url = blobUrl || (res.nativeFilePath || "");
+      record.file_size_bytes = res.blob ? res.blob.size : (res.sizeBytes || 0);
       record.duration_sec = res.durationSec;
       record.updated_at = nowIso();
-      await enqueueExportSave(res.blob);
+      await enqueueExportSave(res.blob || undefined);
 
       const latestJob = await idbGetJob(jobId);
       if (latestJob) {
@@ -1872,11 +1916,20 @@ export async function browserSaveOrShareExport(exportId: string, shareOnMobile =
     return;
   }
 
-  // Windows Electron Desktop: Open Downloads folder when requested
+  // Windows Electron Desktop: Reveal native exported MP4 directly in Explorer or open Downloads folder
   const desk =
     typeof window !== "undefined"
-      ? (window as unknown as { bayanDesktop?: { openDownloadsFolder?: () => Promise<boolean> } }).bayanDesktop
+      ? (window as unknown as {
+          bayanDesktop?: {
+            openDownloadsFolder?: () => Promise<boolean>;
+            revealFile?: (filePath: string) => Promise<boolean>;
+          };
+        }).bayanDesktop
       : undefined;
+  if (rec.native_file_path && desk?.revealFile) {
+    const shown = await desk.revealFile(rec.native_file_path);
+    if (shown) return;
+  }
   if (shareOnMobile && desk?.openDownloadsFolder) {
     const opened = await desk.openDownloadsFolder();
     if (opened) return;
@@ -1977,4 +2030,130 @@ export async function browserDownloadSubtitleTrack(
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function buildSilentToneSampleWav(durationSec = 12, sampleRate = 16000): Blob {
+  const numSamples = Math.round(durationSec * sampleRate);
+  const dataSize = numSamples * 2;
+  const buf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buf);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataSize, true);
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const env = Math.min(1, t * 2) * Math.min(1, (durationSec - t) * 2);
+    const val = Math.sin(2 * Math.PI * 220 * t) * 0.04 * env;
+    view.setInt16(44 + i * 2, Math.round(val * 32767), true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+/**
+ * V9.0.0 — Creates an instant offline interactive Sample Project (Arabic → English bilingual
+ * with word-level timings) so new users can explore Caption Styling, AI Style Generator,
+ * Translation, Timeline Editing, and Fast MP4 Export in 1 click without uploading a file.
+ */
+export async function browserCreateSampleProject(presetId = "lecture_bilingual"): Promise<JobSummary> {
+  const jobId = makeId("sample");
+  const now = nowIso();
+  const sampleWav = buildSilentToneSampleWav(12, 16000);
+  const style = normalizeCaptionStyle({ ...getPresetStyle(presetId), caption_mode: "bilingual" });
+  const job: StoredJob = {
+    id: jobId,
+    filename: "Sample_Arabic_Lecture_Bayan_V9.wav",
+    media_kind: "audio",
+    file_size_bytes: sampleWav.size,
+    duration_sec: 12,
+    video_width: 1280,
+    video_height: 720,
+    video_fps: 24,
+    status: "completed",
+    stage_message: "Interactive sample project ready — try Style Presets, AI Style Generator, or Fast Export.",
+    progress: 100,
+    asr_provider: "sample_demo",
+    translation_provider: "sample_demo",
+    translation_model: "bayan-v9-demo",
+    whisper_model: "bayan-v9-demo",
+    source_language: "ar",
+    target_language: "en",
+    detected_language: "ar",
+    detected_language_probability: 0.99,
+    is_rtl: true,
+    target_is_rtl: false,
+    enable_diarization: false,
+    chunk_count: 1,
+    segment_count: 4,
+    uncertain_count: 0,
+    export_count: 0,
+    speech_coverage: {
+      coverage_pct: 100,
+      missing_gaps_detected: 0,
+      recovered_gaps: 0,
+      unresolved_gaps: 0,
+    },
+    error_message: null,
+    created_at: now,
+    updated_at: now,
+    style,
+  };
+  await idbSaveJob(job);
+  await idbSaveMediaBlob(jobId, sampleWav, job.filename);
+
+  const rawSamples = [
+    {
+      start_sec: 0.2,
+      end_sec: 3.0,
+      original_text: "بسم الله الرحمن الرحيم والحمد لله رب العالمين",
+      english_text: "In the Name of Allah, the Most Merciful, and all praise belongs to Allah.",
+    },
+    {
+      start_sec: 3.1,
+      end_sec: 6.0,
+      original_text: "طلب العلم فريضة ومن سلك طريقا يلتمس فيه علما سهل الله له طريقا إلى الجنة",
+      english_text: "Whoever walks a path seeking beneficial knowledge, Allah makes easy a path to Paradise.",
+    },
+    {
+      start_sec: 6.1,
+      end_sec: 9.0,
+      original_text: "قال الشيخ ابن عثيمين رحمه الله الإخلاص أساس قبول الأعمال",
+      english_text: "Shaykh Ibn Uthaymeen (may Allah have mercy on him) said: Sincerity is the foundation of accepted deeds.",
+    },
+    {
+      start_sec: 9.1,
+      end_sec: 11.8,
+      original_text: "جرب الآن تغيير الخط والأنيميشن وتصدير الفيديو بسرعة فائقة",
+      english_text: "Try switching presets, testing the AI Style Generator, or exporting a fast MP4 now.",
+    },
+  ];
+  const segInputs: Omit<SegmentItem, "id">[] = rawSamples.map((s, idx) => ({
+    job_id: jobId,
+    seq: idx + 1,
+    start_sec: s.start_sec,
+    end_sec: s.end_sec,
+    speaker: null,
+    original_text: s.original_text,
+    english_text: s.english_text,
+    confidence: 0.99,
+    cps: computeCps(s.english_text, s.start_sec, s.end_sec),
+    uncertain: false,
+    uncertainty_reason: null,
+    edited: false,
+    words: projectWordTimings(s.start_sec, s.end_sec, s.english_text),
+  }));
+  await idbReplaceSegments(jobId, segInputs);
+  return job;
 }

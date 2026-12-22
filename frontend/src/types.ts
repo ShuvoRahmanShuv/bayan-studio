@@ -16,7 +16,10 @@ export type JobStatus =
 export type ModelState = "not_downloaded" | "downloading" | "ready" | "corrupted" | "error";
 export type CaptionMode = "translated" | "original" | "bilingual";
 export type CaptionAlignment = "bottom" | "middle" | "top";
-export type CaptionAnimation = "none" | "fade" | "pop" | "karaoke";
+export type CaptionAnimation = "none" | "fade" | "pop" | "slide" | "bounce" | "scale" | "karaoke";
+export type ExportQualityMode = "fast" | "balanced" | "best";
+export type ExportCodec = "h264" | "hevc";
+export type TextTransformMode = "none" | "uppercase" | "title";
 export type ExportStatus =
   | "ready"
   | "queued"
@@ -71,9 +74,14 @@ export interface CaptionStyle {
   caption_mode: CaptionMode;
   font_family: string;
   font_size: number;
-  font_weight: "normal" | "bold";
+  font_weight: "normal" | "bold" | "500" | "600" | "700" | "800";
   text_color: string;
+  text_gradient_enabled?: boolean;
+  text_gradient_start?: string;
+  text_gradient_end?: string;
+  text_gradient_angle?: number;
   highlight_color: string;
+  word_pill_color?: string;
   secondary_color: string;
   bg_enabled: boolean;
   bg_color: string;
@@ -86,6 +94,9 @@ export interface CaptionStyle {
   shadow_depth: number;
   alignment: CaptionAlignment;
   position_y_pct: number;
+  safe_area_pct?: number;
+  letter_spacing?: number;
+  text_transform?: TextTransformMode;
   line_spacing: number;
   max_lines: number;
   max_width_pct: number;
@@ -143,8 +154,13 @@ export interface ExportRecord {
   progress: number;
   stage_message: string;
   resolution: string;
+  quality_mode?: ExportQualityMode;
+  codec?: ExportCodec;
   encoder_requested: string;
   encoder_used: string;
+  speed_ratio?: number | null;
+  eta_sec?: number | null;
+  elapsed_sec?: number | null;
   caption_mode: string;
   burn_in: boolean;
   soft_subtitles: boolean;
@@ -164,9 +180,9 @@ export interface OfflineSettingResponse {
   privacy_notice: string;
 }
 
-export type CloudAsrProviderChoice = "auto" | "groq" | "cloudflare" | "gemini" | "azure";
-export type CloudMtProviderChoice = "auto" | "groq" | "cloudflare" | "gemini" | "openrouter";
-export type CloudEnginePreset = "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | "azure" | "custom";
+export type CloudAsrProviderChoice = "auto" | "groq" | "cloudflare" | "qwen" | "gemini" | "azure";
+export type CloudMtProviderChoice = "auto" | "groq" | "cloudflare" | "gemini" | "openrouter" | "sambanova";
+export type CloudEnginePreset = "auto" | "groq" | "cloudflare" | "qwen" | "gemini" | "openrouter" | "azure" | "custom";
 
 export interface CloudAiRoutingPrefs {
   preset: CloudEnginePreset;
@@ -316,6 +332,12 @@ export interface JobSummary {
   diagnostic_id?: string | null;
   missing_translation_ids?: number[];
   translation_coverage?: { total: number; translated: number; missing: number; complete: boolean } | null;
+  speech_coverage?: {
+    coverage_pct: number;
+    missing_gaps_detected: number;
+    recovered_gaps: number;
+    unresolved_gaps: number;
+  } | null;
   source_language: string;
   target_language: string;
   detected_language: string | null;
