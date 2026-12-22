@@ -99,7 +99,8 @@ cd android
 4. **Privacy Boundaries:** Never upload user video files to remote servers, never store or log user BYOK keys, and never bypass opt-in consent gates for training-eligible providers (Google Gemini Free / OpenRouter `:free`). See [docs/PRIVACY_AND_DATA_FLOW.md](docs/PRIVACY_AND_DATA_FLOW.md).
 5. **Zero Paid Fallbacks:** Never introduce automatic fallback to paid cloud APIs or unguarded paid model identifiers.
 6. **Licensing & Provenance:**
-   - Root `LICENSE` publication is currently **pending explicit owner approval** (see [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md)). Confirm licensing terms before submitting substantial external code contributions.
+   - Original source code contributions to Bayan Studio are accepted under the repository's [MIT License](LICENSE) (scoped to original Bayan Studio-owned source code only; see [docs/LICENSE_SCOPE.md](docs/LICENSE_SCOPE.md)).
+   - Third-party libraries, fonts, media/audio, AI model weights, and standalone assets retain their own upstream licenses.
    - **Do not** commit proprietary assets, unlicensed third-party files, API keys, `.env` files, or Android keystores.
    - **Do not** commit AI model weight files (`.onnx`, `.bin`, `.gguf`) or non-commercial (`CC-BY-NC`) code into Git. If you add a new dependency, verify its license is compatible and update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 7. **Verify Before Opening a PR:** Run the relevant build and test checks for every workspace you modified and paste exact commands and observed results in your PR description.

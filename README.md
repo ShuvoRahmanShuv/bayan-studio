@@ -2,14 +2,14 @@
 
 [![Live Web Studio](https://img.shields.io/badge/Live%20Web%20Studio-bayan--studio.pages.dev-EC6A45?style=flat-square)](https://bayan-studio.pages.dev/)
 [![Latest Release](https://img.shields.io/badge/Release-v8.4.0-161513?style=flat-square)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.4.0)
-[![License Status](https://img.shields.io/badge/License-Pending%20Owner%20Approval-6B7280?style=flat-square)](docs/oss/LICENSING_AUDIT.md)
+[![Source License: MIT](https://img.shields.io/badge/Source%20Code-MIT-blue?style=flat-square)](LICENSE)
 
 **Bayan Studio** is a cross-platform AI video captioning, multilingual subtitle translation, and local burned-in MP4 export studio for **Web**, **Installable PWA**, **Windows x64 (`Electron 45.8.2` direct installer & Microsoft Store MSIX)**, and **Android (`Capacitor 7 + AndroidX Media3 1.5.1`)**, with an optional local Python/FFmpeg desktop backend.
 
 - **Live Website:** [https://bayan-studio.pages.dev/](https://bayan-studio.pages.dev/)
 - **Web Studio:** [https://bayan-studio.pages.dev/studio/](https://bayan-studio.pages.dev/studio/)
 - **Releases & Checksums:** [GitHub Releases (`v8.4.0`)](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.4.0) · [All Releases](https://github.com/ShuvoRahmanShuv/bayan-studio/releases)
-- **Licensing Status:** Root `LICENSE` publication is **pending explicit owner approval** — see [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md). Third-party dependencies, fonts, hosted APIs, and optional runtime-downloaded AI weights (including Meta's non-commercial **CC-BY-NC-4.0** NLLB-200) are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Source Code License:** **MIT** ([LICENSE](LICENSE)) — **original Bayan Studio-owned source code only** ([docs/LICENSE_SCOPE.md](docs/LICENSE_SCOPE.md)). Third-party dependencies, fonts, media/audio, documentation/branding unless separately authorized, hosted APIs, and optional runtime-downloaded AI weights (including Meta's non-commercial **CC-BY-NC-4.0** NLLB-200) retain their original licenses and are **not** relicensed under MIT ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ---
 
@@ -247,8 +247,9 @@ All platforms share one authoritative version defined in root `version.json`. Se
 
 ## Licensing & Third-Party Attribution
 
-- **Licensing Status (Pending Owner Approval):** The root `LICENSE` file has **not yet been published** pending explicit owner approval of the final license scope and historical Git cleanup options documented in [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md). Existing `package.json` manifests contain `"license": "MIT"` placeholders from earlier drafts; until the owner approves and publishes a root `LICENSE`, do not assume a confirmed license grant beyond what is explicitly stated in the repository.
-- **Third-Party Components:** Dependencies, 7 SIL OFL webfonts, hosted cloud AI APIs, and local AI model licenses are detailed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Original Bayan Studio-Owned Source Code ONLY:** Licensed under the **MIT License** — see [LICENSE](LICENSE) (`Copyright (c) 2026 Shuvo Rahman`) and the exact included/excluded path list in [docs/LICENSE_SCOPE.md](docs/LICENSE_SCOPE.md).
+- **What Is NOT Covered by MIT:** Third-party libraries and dependencies, 7 SIL OFL fonts, third-party images/media/audio, external AI model weights, hosted cloud AI APIs, third-party development skills (`.agents/skills/`, removed from `main`), documentation/branding/standalone assets unless separately authorized, and any material not owned by the project maintainer retain their original licenses and rights.
+- **Third-Party Notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md).
 - **Important Non-Commercial Model Notice (`NLLB-200`):** Optional offline translation models (`Xenova/nllb-200-distilled-600M`, `JustFrederik/nllb-200-distilled-*-ct2-int8`) derive from Meta AI's **NLLB-200**, licensed under **CC-BY-NC-4.0 (Non-Commercial)**. Weights are never committed in Git and download only on explicit Desktop Local AI opt-in. Commercial deployments must exclude NLLB-200.
 
 ---
@@ -274,6 +275,6 @@ All platforms share one authoritative version defined in root `version.json`. Se
 ## Documentation Directory
 
 - **Project & Design:** [PROJECT_STATE.md](PROJECT_STATE.md) · [DESIGN.md](DESIGN.md) · [docs/PRIVACY_AND_DATA_FLOW.md](docs/PRIVACY_AND_DATA_FLOW.md) · [docs/CROSS_PLATFORM_RELEASE_ARCHITECTURE.md](docs/CROSS_PLATFORM_RELEASE_ARCHITECTURE.md) · [docs/AI_PROVIDER_FAILOVER.md](docs/AI_PROVIDER_FAILOVER.md)
-- **Open-Source Readiness & Codex Plan:** [docs/OPEN_SOURCE_IMPACT_AND_USAGE.md](docs/OPEN_SOURCE_IMPACT_AND_USAGE.md) · [docs/CODEX_MAINTAINER_WORKFLOW.md](docs/CODEX_MAINTAINER_WORKFLOW.md) · [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- **Open-Source Readiness & Codex Plan:** [docs/LICENSE_SCOPE.md](docs/LICENSE_SCOPE.md) · [docs/OPEN_SOURCE_IMPACT_AND_USAGE.md](docs/OPEN_SOURCE_IMPACT_AND_USAGE.md) · [docs/CODEX_MAINTAINER_WORKFLOW.md](docs/CODEX_MAINTAINER_WORKFLOW.md) · [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Security & Operations:** [SECURITY.md](SECURITY.md) · [docs/SECURITY_THREAT_MODEL.md](docs/SECURITY_THREAT_MODEL.md) · [docs/SECURITY_AUDIT_REPORT.md](docs/SECURITY_AUDIT_REPORT.md) · [docs/SECURITY_REMEDIATION_LOG.md](docs/SECURITY_REMEDIATION_LOG.md) · [docs/SECURITY_TEST_RESULTS.md](docs/SECURITY_TEST_RESULTS.md) · [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)
 - **Platform & QA Reports:** [docs/WINDOWS_APP_GUIDE.md](docs/WINDOWS_APP_GUIDE.md) · [docs/ANDROID_INSTALLATION_GUIDE.md](docs/ANDROID_INSTALLATION_GUIDE.md) · [docs/V8_4_TEST_RESULTS.md](docs/V8_4_TEST_RESULTS.md) · [docs/DOWNLOAD_DISTRIBUTION_REPORT.md](docs/DOWNLOAD_DISTRIBUTION_REPORT.md)

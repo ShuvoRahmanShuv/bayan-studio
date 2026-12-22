@@ -28,7 +28,7 @@ Paste concise command output / exit codes here
 
 ## Licensing, Privacy & Guardrail Checklist
 
-- [ ] I authored all original code in this PR (or clearly attributed third-party snippets) and understand repository licensing is pending explicit owner approval (`docs/oss/LICENSING_AUDIT.md`).
+- [ ] All original source code I authored in this PR is contributed under the repository's MIT License ([`LICENSE`](LICENSE); scope defined in [`docs/LICENSE_SCOPE.md`](docs/LICENSE_SCOPE.md)).
 - [ ] No API keys, signing keystores, `.env` files, or AI model weight binaries are included.
 - [ ] Any new third-party dependencies are OSI-compatible and documented in `THIRD_PARTY_NOTICES.md`.
 - [ ] Local-video privacy boundaries, opt-in provider consent gates, and zero-paid-fallback limits remain intact.

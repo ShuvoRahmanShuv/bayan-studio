@@ -1,12 +1,12 @@
 # Third-Party Notices, AI Model Licenses & Attribution
 
-## Scope of Bayan Studio's Original Source Code & Pending License Approval
+## Scope of Bayan Studio's MIT License
 
-A root `LICENSE` file is **proposed (MIT License draft) and pending explicit owner approval** — it has not yet been published as a confirmed grant. See [docs/oss/LICENSING_AUDIT.md](docs/oss/LICENSING_AUDIT.md) for the complete ownership review, scope boundaries, and open licensing decisions (including historical Git tracking of `.agents/skills/` and `edge-tts` demo narration audio).
+The root [`LICENSE`](LICENSE) (**MIT License**, `Copyright (c) 2026 Shuvo Rahman`) applies **solely to original Bayan Studio-owned source code** as enumerated in [`docs/LICENSE_SCOPE.md`](docs/LICENSE_SCOPE.md).
 
-Any future license granted by the project owner will apply **solely** to the original source code, original vector/icon brand assets, build scripts, and original documentation authored for Bayan Studio (`frontend/`, `worker/`, `backend/`, `desktop/`, `mobile/android/app/src/main/java/com/bayanstudio/app/`, `scripts/`, and original documents in `docs/`).
+**Third-party libraries and dependencies, third-party fonts and typography, third-party images/media/audio, external AI model weights and downloads (including Meta's non-commercial `CC-BY-NC-4.0` NLLB-200), hosted AI services and APIs, third-party skills/development resources, documentation/branding/standalone assets unless separately authorized, and any other material not owned by the project maintainer are NOT covered by MIT and remain governed strictly by their original licenses, copyrights, and terms.**
 
-**Third-party libraries, fonts, runtime-downloaded AI model weights, external cloud AI services, and third-party development reference files remain governed strictly by their own upstream licenses and terms.** Applying an open-source license to Bayan Studio's original source code does **not** relicense any third-party dependency, model weight, font, or asset.
+For the full included/excluded path list, see [`docs/LICENSE_SCOPE.md`](docs/LICENSE_SCOPE.md). For historical Git provenance details, see [`docs/oss/LICENSING_AUDIT.md`](docs/oss/LICENSING_AUDIT.md).
 
 ---
 
