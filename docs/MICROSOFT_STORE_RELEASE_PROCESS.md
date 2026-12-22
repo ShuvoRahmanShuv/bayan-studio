@@ -32,20 +32,20 @@ Never create a duplicate Microsoft Store listing. Update the existing `Bayan Stu
 
 ---
 
-## 4. V8.4.0.0 Pre-Submission Verification Checklist (Verified 2026-12-21 — NOT YET SUBMITTED)
+## 4. V8.4.0.0 Submission Verification Record (Submitted 2026-12-22 — In Certification)
 
-| Check Item | Required Value / Rule | Verified Candidate Result | Status |
+| Check Item | Required Value / Rule | Verified Final Submission Result | Status |
 |---|---|---|---|
-| **Candidate Package Path** | `releases/v8.4.0-candidate/BayanStudio-v8.4.0.0-x64-Store.msix` | Present (`165,276,600 B`, `157.62 MB`, Electron `45.8.2`) | **PASS** |
-| **SHA-256 Digest** | Matches `SHA256SUMS.txt` & `RELEASE_MANIFEST.json` | `c458889ebf8bfcf00075552105b552c572561a087047877b850901b0afbb2668` | **PASS** |
+| **Final Package Path** | `releases/v8.4.0/BayanStudio-v8.4.0.0-x64-Store.msix` | Present (`165,277,701 B`, `157.62 MB`, Electron `45.8.2`, Studio scroll fix) | **PASS** |
+| **SHA-256 Digest** | Matches `SHA256SUMS.txt` & `RELEASE_MANIFEST.json` | `b6770074a5ca141318f69ef79f375dd6af013abf348e4b268f05dc90d84a197` | **PASS** |
 | **Identity Name** | `ShuvoRahmanShuv.BayanStudio` | `ShuvoRahmanShuv.BayanStudio` | **PASS** |
 | **Publisher** | `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5` | `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5` | **PASS** |
 | **Publisher Display Name** | `Shuvo Rahman Shuv` | `Shuvo Rahman Shuv` | **PASS** |
-| **Package Version** | `8.4.0.0` (strictly greater than live Store `8.2.0.0`) | `8.4.0.0` (`ProcessorArchitecture="x64"`) | **PASS** |
+| **Package Version** | `8.4.0.0` (strictly greater than live Store `8.2.0.0`) | `8.4.0.0` (`ProcessorArchitecture="x64"`, `8.2.0.0` removed from Submission 2) | **PASS** |
 | **TargetDeviceFamily** | `Windows.Desktop` (`10.0.19041.0` – `10.0.26100.0`) | `MinVersion="10.0.19041.0"`, `MaxVersionTested="10.0.26100.0"` | **PASS** |
 | **Capabilities** | Minimal required set | `internetClient`, `rescap:runFullTrust`, `microphone` | **PASS** |
 | **Visual Assets** | Complete Store icon & tile matrix | `45` PNG assets (`StoreLogo`, `Square44/71/150/310`, `Wide310`) | **PASS** |
 | **Package Signature** | Unsigned for Partner Center Store signing (`HasAppxSignature=False`) | `HasAppxSignature: False` | **PASS** |
 | **WACK UAC Hygiene** | `0` `elevate.exe` binaries | `ElevateExeCount: 0` | **PASS** |
 | **Policy 10.2.2 Marker** | `app/resources/msix-store-package.json` bundled | `HasStoreMarkerJson: True` (suppresses external `.exe` update links) | **PASS** |
-| **Submission & Certification** | Owner manual upload in Partner Center after approval | **Pending owner approval** (Store remains live on `8.2.0.0`) | **HOLD (PENDING APPROVAL)** |
+| **Partner Center Submission** | Update existing product `9MZNZZ27GZFW` | **Submission 2 (`1152921505702798393`) submitted `2026-12-22`** — **Pre-processing / In certification** (public Store remains on `8.2.0.0` until Microsoft certifies and publishes `8.4.0.0`) | **SUBMITTED (IN CERTIFICATION)** |
