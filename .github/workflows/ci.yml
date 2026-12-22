@@ -26,18 +26,26 @@ jobs:
       - name: Verify cross-platform single-source version parity
         run: node scripts/sync-version.mjs --check
 
-      - name: Check required documentation and community files
+      - name: Check required license, governance, and documentation files
         run: |
-          for f in README.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md THIRD_PARTY_NOTICES.md docs/PRIVACY_AND_DATA_FLOW.md docs/OPEN_SOURCE_IMPACT_AND_USAGE.md docs/CODEX_MAINTAINER_WORKFLOW.md; do
+          for f in LICENSE docs/LICENSE_SCOPE.md README.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md THIRD_PARTY_NOTICES.md docs/PRIVACY_AND_DATA_FLOW.md docs/OPEN_SOURCE_IMPACT_AND_USAGE.md docs/CODEX_MAINTAINER_WORKFLOW.md; do
             test -f "$f" || { echo "Missing required file: $f"; exit 1; }
           done
-          echo "All required documentation files present."
+          test -z "$(git ls-files -- .agents)" || { echo "Prohibited .agents/ files found in Git index"; exit 1; }
+          echo "All required documentation and license files present; .agents/ absent from index."
 
       - name: Build frontend (TypeScript, Vite, 27 static SEO/docs pages & validator)
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      - name: Upload built frontend/dist for backend integration test
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
 
       - name: Typecheck Cloudflare Worker API
         working-directory: worker
@@ -63,9 +71,15 @@ jobs:
 
   backend-tests:
     name: Python Backend Pytest
+    needs: frontend-and-worker
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Download built frontend/dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
