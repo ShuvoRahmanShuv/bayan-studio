@@ -36,8 +36,8 @@ Never create a duplicate Microsoft Store listing. Update the existing `Bayan Stu
 
 | Check Item | Required Value / Rule | Verified Candidate Result | Status |
 |---|---|---|---|
-| **Candidate Package Path** | `releases/v8.4.0-candidate/BayanStudio-v8.4.0.0-x64-Store.msix` | Present (`126,913,595 B`, `121.03 MB`) | **PASS** |
-| **SHA-256 Digest** | Matches `SHA256SUMS.txt` & `RELEASE_MANIFEST.json` | `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79` | **PASS** |
+| **Candidate Package Path** | `releases/v8.4.0-candidate/BayanStudio-v8.4.0.0-x64-Store.msix` | Present (`165,276,600 B`, `157.62 MB`, Electron `45.8.2`) | **PASS** |
+| **SHA-256 Digest** | Matches `SHA256SUMS.txt` & `RELEASE_MANIFEST.json` | `c458889ebf8bfcf00075552105b552c572561a087047877b850901b0afbb2668` | **PASS** |
 | **Identity Name** | `ShuvoRahmanShuv.BayanStudio` | `ShuvoRahmanShuv.BayanStudio` | **PASS** |
 | **Publisher** | `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5` | `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5` | **PASS** |
 | **Publisher Display Name** | `Shuvo Rahman Shuv` | `Shuvo Rahman Shuv` | **PASS** |

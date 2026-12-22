@@ -39,8 +39,8 @@ All 4 native V8.4.0 artifacts were built in a single run via `scripts/build-rele
 |---|---|---|---:|---|---|
 | **`BayanStudio-Android.apk`** | Android Direct | `8.4.0` (`840`) | `8,846,088 B` (`8.44 MB`) | `a21907a7f4dc3589d0c68728e0fe8c7cdd45234f3ce17a884148aae30239de55` | `apksigner verify` PASS (v1+v2, 1 signer); `com.bayanstudio.app`, `minSdk 23`, `targetSdk 35` |
 | **`BayanStudio-Android.aab`** | Google Play Bundle | `8.4.0` (`840`) | `8,614,165 B` (`8.22 MB`) | `029504439a2b1bf32af39b891fdc6def6be2d34fa718321cdd127c37b38b0253` | Gradle `signReleaseBundle` + `bundleRelease` exit `0`; signed with preserved release keystore |
-| **`BayanStudio-Setup.exe`** | Windows x64 Direct | `8.4.0` | `92,929,571 B` (`88.62 MB`) | `ea5ac0fca96141881349e2d5a7f307c025b87e9edbfd107339f46bcedc4e0075` | Electron NSIS x64 build exit `0`; `main.cjs` & `preload.cjs` syntax verified |
-| **`BayanStudio-v8.4.0.0-x64-Store.msix`** | Microsoft Store x64 | `8.4.0.0` | `126,913,595 B` (`121.03 MB`) | `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79` | Unpacked `AppxManifest.xml` verified exact Partner Center Identity `ShuvoRahmanShuv.BayanStudio`, Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`, `elevate.exe` count `0`, unsigned ready for Store signing |
+| **`BayanStudio-Setup.exe`** | Windows x64 Direct | `8.4.0` (Electron `45.8.2`) | `122,968,048 B` (`117.27 MB`) | `ed974e1addb7582829942e2cef5e8a8d6730e66abd1147107e09c5e4ff2d5343` | Electron 45.8.2 NSIS x64 build exit `0`; isolated launch verified `crossOriginIsolated: true`, `sandbox`, `dnsRebind: 403`, `cleanExit: 0` |
+| **`BayanStudio-v8.4.0.0-x64-Store.msix`** | Microsoft Store x64 | `8.4.0.0` (Electron `45.8.2`) | `165,276,600 B` (`157.62 MB`) | `c458889ebf8bfcf00075552105b552c572561a087047877b850901b0afbb2668` | Unpacked `AppxManifest.xml` verified Partner Center Identity `ShuvoRahmanShuv.BayanStudio`, Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`, `45` assets, `elevate.exe` count `0`, unsigned for Store signing |
 
 Metadata manifests written alongside artifacts:
 - `releases/v8.4.0-candidate/RELEASE_MANIFEST.json`
