@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bayan-studio-shell-v8.3.0";
+const SHELL_CACHE = "bayan-studio-shell-v8.4.0";
 const SHELL_CORE_URLS = [
   "/",
   "/studio/",
@@ -20,7 +20,13 @@ self.addEventListener("install", (event) => {
           SHELL_CORE_URLS.map((u) => cache.add(new Request(u, { cache: "reload" }))),
         ),
       )
-      .then(() => self.skipWaiting()),
+      .then(() => {
+        // First-ever install activates immediately; upgrades wait for user confirmation so active Studio sessions are never interrupted
+        if (!self.registration.active) {
+          return self.skipWaiting();
+        }
+        return undefined;
+      }),
   );
 });
 
@@ -41,7 +47,12 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", async (event) => {
   const data = event.data;
-  if (!data || data.type !== "CHECK_OFFLINE_STATUS") return;
+  if (!data) return;
+  if (data.type === "SKIP_WAITING") {
+    await self.skipWaiting();
+    return;
+  }
+  if (data.type !== "CHECK_OFFLINE_STATUS") return;
   try {
     const cache = await caches.open(SHELL_CACHE);
     const keys = await cache.keys();

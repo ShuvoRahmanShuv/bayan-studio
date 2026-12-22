@@ -6,12 +6,30 @@ export interface BeforeInstallPromptEvent extends Event {
 export interface PwaController {
   canInstall: () => boolean;
   isStandalone: () => boolean;
+  hasPendingUpdate: () => boolean;
+  onUpdateReady: (cb: () => void) => void;
+  applyPendingUpdate: () => void;
   promptInstall: () => Promise<"accepted" | "dismissed" | "unavailable">;
   checkAppShellOffline: () => Promise<{ shellReady: boolean; cachedAssetCount: number }>;
 }
 
 export function initPwaSupport(onInstallAvailabilityChange: (available: boolean) => void): PwaController {
   let deferredPrompt: BeforeInstallPromptEvent | null = null;
+  let waitingWorker: ServiceWorker | null = null;
+  let reloadOnControllerChange = false;
+  const updateListeners = new Set<() => void>();
+
+  const notifyUpdateReady = (worker: ServiceWorker | null) => {
+    if (!worker) return;
+    waitingWorker = worker;
+    for (const cb of updateListeners) {
+      try {
+        cb();
+      } catch {
+        /* ignore listener errors */
+      }
+    }
+  };
 
   const isStandalone = (): boolean => {
     if (typeof window === "undefined") return false;
@@ -47,26 +65,31 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
       "serviceWorker" in navigator &&
       (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
     ) {
-      const hadController = Boolean(navigator.serviceWorker.controller);
-      const bootTs = Date.now();
-      const swReloadKey = "bayan_sw_upgraded_v8_0";
-
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!hadController) return;
-        if (Date.now() - bootTs > 5000) return;
-        try {
-          if (window.sessionStorage.getItem(swReloadKey)) return;
-          window.sessionStorage.setItem(swReloadKey, "1");
-        } catch {
-          return;
-        }
+        // Reload ONLY when the user explicitly confirmed applying an update (never disrupt active editing)
+        if (!reloadOnControllerChange) return;
+        reloadOnControllerChange = false;
         window.location.reload();
       });
 
       window.addEventListener("load", () => {
         navigator.serviceWorker
           .register("/sw.js", { scope: "/", updateViaCache: "none" })
-          .then((reg) => reg.update().catch(() => undefined))
+          .then((reg) => {
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              notifyUpdateReady(reg.waiting);
+            }
+            reg.addEventListener("updatefound", () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener("statechange", () => {
+                if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                  notifyUpdateReady(reg.waiting || installing);
+                }
+              });
+            });
+            return reg.update().catch(() => undefined);
+          })
           .catch(() => {
             /* Non-fatal if SW unavailable in embedded view */
           });
@@ -77,6 +100,25 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
   return {
     canInstall: () => Boolean(deferredPrompt) && !isStandalone(),
     isStandalone,
+    hasPendingUpdate: () => Boolean(waitingWorker),
+    onUpdateReady(cb: () => void) {
+      updateListeners.add(cb);
+      if (waitingWorker) {
+        try {
+          cb();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    applyPendingUpdate() {
+      if (waitingWorker) {
+        reloadOnControllerChange = true;
+        waitingWorker.postMessage({ type: "SKIP_WAITING" });
+      } else if (typeof window !== "undefined") {
+        window.location.reload();
+      }
+    },
     async promptInstall() {
       if (!deferredPrompt) return "unavailable";
       await deferredPrompt.prompt();
@@ -95,14 +137,13 @@ export function initPwaSupport(onInstallAvailabilityChange: (available: boolean)
         const reg = await navigator.serviceWorker.getRegistration("/");
         const active = reg?.active || navigator.serviceWorker.controller;
         if (!active) {
-          // Check Cache API directly in case SW just installed
           if (typeof caches !== "undefined") {
             const allKeys = await caches.keys();
             const shellName =
               allKeys
                 .filter((k) => k.startsWith("bayan-studio-shell-"))
                 .sort()
-                .pop() || "bayan-studio-shell-v7.3";
+                .pop() || "bayan-studio-shell-v8.4.0";
             const c = await caches.open(shellName);
             const ks = await c.keys();
             return { shellReady: ks.length >= 2, cachedAssetCount: ks.length };

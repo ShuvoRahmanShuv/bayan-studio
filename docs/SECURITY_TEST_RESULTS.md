@@ -47,3 +47,22 @@
 - `frontend`: `npm run build` (`tsc --noEmit && vite build && generate_seo_pages.mjs && validate_seo.mjs`) — **Exit `0`** (`27` public pages, `27` sitemap URLs, `0` warnings, `0` errors).
 - `desktop`: `node --check desktop/main.cjs` & `node --check desktop/preload.cjs` — **Exit `0`**.
 - `backend`: `pytest tests/test_core_logic.py tests/test_api_workflow.py -q` — **`12 passed`**, **Exit `0`**.
+
+---
+
+## 4. V8.4.0 Release Candidate Verification Addendum (2026-12-21)
+
+- **Pure-Logic & Security Unit Suite (`v84_unit_security_checks.mts`, Exit `0`):**
+  - Per-segment translation completeness validator (`validateSegmentTranslationCompleteness` & `isSingleCueTranslationValid`): **`5/5 passed`** (catches dropped cues, empty text, unchanged Arabic source echoed as Bangla/English, and verifies clean `ar→bn` / `ar→en` completions).
+  - Provider circuit-breaker error taxonomy & cooldown classification (`circuitBreaker.ts`): **`8/8 passed`** (`429` rate limits, `503` upstream outages, timeouts, auth errors, client `400` non-trip).
+  - Secret hygiene scan across `125` source & built files: **`0` leaks**.
+  - Microsoft Store identity & MSIX manifest verification: **`PASS`** (`ShuvoRahmanShuv.BayanStudio`, `8.4.0.0`, `0` `elevate.exe`).
+- **Local V8.4.0 Worker Integration Verification (`wrangler dev --local`, Exit `0`):**
+  - `GET /v1/health` returned `version: "8.4.0"`.
+  - `GET /v1/plans` returned all `5` plan tiers with daily quotas intact.
+  - `POST /v1/guest/session` issued a signed HMAC guest token cleanly.
+  - `GET /v1/projects` without authentication returned **`401`**.
+  - `POST /v1/events` accepted allowlisted `installer_download_clicked` (**`200`**) and rejected non-allowlisted event names (**`400`**).
+- **Production Dependency Audit (`npm audit --omit=dev`):** `frontend`, `worker`, `mobile`, `desktop` all returned **`0` production vulnerabilities** (Exit `0`).
+- **Python Backend Regression (`pytest tests/test_core_logic.py tests/test_api_workflow.py -q`):** **`12 passed`**, Exit `0`.
+- **Cloudflare Pages Preview Security Headers (`https://v8-4-preview.bayan-studio.pages.dev`):** Verified `200 OK`, CSP (`0` console violations), HSTS (`max-age=31536000; includeSubDomains`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, crawler-safe `/` & `/pricing/` (`COOP/COEP: null`), and isolated `/studio/` (`COOP: same-origin`, `COEP: credentialless`, `window.crossOriginIsolated === true`).

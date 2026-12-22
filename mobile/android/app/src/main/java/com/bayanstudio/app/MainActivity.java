@@ -27,13 +27,17 @@ public class MainActivity extends BridgeActivity {
         });
         super.onCreate(savedInstanceState);
 
-        // Enforce proper Android 15 (API 35) edge-to-edge system bar insets so status & gesture bars never overlap the Studio UI
+        // Enforce proper Android 15 (API 35) edge-to-edge system bar & IME insets so status, gesture bars & keyboard never trap or cover Editor scrolling
         View content = findViewById(android.R.id.content);
         if (content != null) {
             ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.ime()
+                );
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return windowInsets;
+                return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(content);
         }

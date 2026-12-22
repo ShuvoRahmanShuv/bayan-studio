@@ -52,3 +52,26 @@
 3. **Cloudflare Turnstile / Managed Bot Challenge:** `TURNSTILE_SECRET_KEY` support is already implemented in `worker/src/index.ts`, but Turnstile is not yet enabled on production (keep Turnstile sitekey/secret optional until bot volume warrants interactive challenge friction).
 4. **Electron Major Upgrade (`electron` 45.x):** Deferred to a dedicated desktop dependency maintenance PR after testing NSIS + Store MSIX compatibility.
 5. **Email Delivery for Password Reset & Verification:** Password-reset tokens generate securely in D1, but outbound email delivery awaits custom-domain DNS/SPF/DKIM verification; MFA/TOTP is a roadmap item once email delivery is active.
+
+---
+
+## 4. V8.4.0 Release Candidate Re-Audit Addendum (2026-12-21)
+
+- **Production Dependency Audit (`npm audit --omit=dev`):** Executed across all 4 JavaScript/TypeScript workspaces (`frontend/`, `worker/`, `mobile/`, `desktop/`): **`0 critical, 0 high, 0 moderate, 0 low`** production runtime vulnerabilities across all 4 packages. (Build-time `devDependencies` advisories in `desktop` Electron 35.7.5 and `mobile` `@capacitor/cli` remain tracked as documented residual risks above.)
+- **Source & Built Artifact Secret Scan (`v84_unit_security_checks.mts`):** Scanned `125` source and built bundle files across `frontend/`, `worker/`, `desktop/`, and `mobile/` for provider keys (`gsk_*`, `sk-or-v1-*`, `cfat_*`, `AIza*`, `AQ.*`), private keys, and keystore credentials → **`0` matches**.
+- **Native Packaging Security Checks:**
+  - `BayanStudio-Android.apk`: Verified signed (`apksigner verify` PASS, v1+v2), `allowBackup="false"`, `usesCleartextTraffic="false"`, scoped `FileProvider`, `minSdk 23`, `targetSdk 35`.
+  - `BayanStudio-v8.4.0.0-x64-Store.msix`: Unpacked `AppxManifest.xml` verified exact Partner Center identity `ShuvoRahmanShuv.BayanStudio` and Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`; verified **`0`** `elevate.exe` binaries bundled; unsigned for Partner Center Store signing.
+- **Open Owner Security Action Preserved:** Prior chat-exposed API keys (`SEC-10`) remain flagged for owner rotation (deferred to next day by owner instruction) via interactive `npx wrangler secret put` per `docs/INCIDENT_RESPONSE.md`.
+
+### Detailed Breakdown of Desktop (`desktop/`) Security Upgrade (`electron@45.8.2`, Verified 2026-12-22)
+
+- **Resolved in V8.4.0 (`feat/v8.4-universal-release`):** Upgraded `desktop/package.json` from `electron@^35.0.0` (`35.7.5`) to the official current patched stable release **`electron@^45.8.2`** (`Chrome/156.0.8078.159`).
+  - **All 12 High Electron Runtime Advisories (`GHSA-532v-xpq5-8h95` through `GHSA-jr5w-w6x2-84p9`) → RESOLVED (`0` remaining).**
+  - **Both `extract-zip@2.0.1` High Advisories (`GHSA-jmr9-qjv8-65gv`, `GHSA-7pqw-9j4j-h8q3`) → RESOLVED (`0` remaining).**
+  - **Isolated Runtime Verification:** Rebuilt `BayanStudio-Setup.exe` and `BayanStudio-v8.4.0.0-x64-Store.msix` on Electron `45.8.2`, launched `win-unpacked\Bayan Studio.exe` in an isolated temp `--user-data-dir`, and verified `crossOriginIsolated: true`, `hasNodeRequire: false`, `hasNodeProcess: false`, `dnsRebindStatus: 403`, `cleanExitCode: 0`, and `AsarBuildToolHits: 0`.
+- **Remaining Build-Host-Only `devDependencies` Advisories (Zero Packaged Runtime Exposure):**
+  - `desktop/` `npm audit` reports `5` High + `5` Moderate advisories solely inside `electron-builder@26.18.0` build-host packaging dependencies (`@electron/osx-sign`, `@electron/universal`, `app-builder-lib`, `plist`, `tar <=8.0.1`). Confirmed **`0` matches** in `npx asar list app.asar` — none of these packages ship inside `BayanStudio-Setup.exe` or `BayanStudio-v8.4.0.0-x64-Store.msix`.
+  - `mobile/` `npm audit` retains `1` High build-host-only `tar` advisory inside `@capacitor/cli` (never bundled into APK/AAB).
+  - Production runtime dependencies (`npm audit --omit=dev`): **`0` vulnerabilities** across all 4 packages (`frontend`, `worker`, `mobile`, `desktop`).
+- **Remaining Owner Security Action (Today):** Rotate previously chat-exposed Groq, Gemini, OpenRouter, Azure, and Cloudflare credentials via provider dashboards + interactive `npx wrangler secret put` (and optionally add dedicated `GUEST_TOKEN_SECRET` + `ADMIN_DASHBOARD_KEY`) per `docs/INCIDENT_RESPONSE.md`.

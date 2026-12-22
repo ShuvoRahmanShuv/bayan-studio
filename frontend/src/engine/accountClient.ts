@@ -343,7 +343,13 @@ export function trackProductEvent(
     | "project_created"
     | "transcription_completed"
     | "translation_completed"
+    | "translation_partial"
+    | "provider_fallback"
+    | "job_failed"
     | "mp4_exported"
+    | "export_failed"
+    | "download_failed"
+    | "installer_download_clicked"
     | "account_registered"
     | "return_visit"
     | "upgrade_interest",

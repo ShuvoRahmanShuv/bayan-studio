@@ -3,6 +3,9 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const DESKTOP_PKG = require("./package.json");
+const APP_VERSION = String(DESKTOP_PKG.version || "8.4.0");
+const APP_SHORT_VERSION = APP_VERSION.split(".").slice(0, 2).join(".");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -215,7 +218,7 @@ function createSplashWindow(iconPath) {
       <rect x="27" y="40.6" width="11.5" height="3.2" rx="1.6" fill="#FAF9F6" fill-opacity="0.92"/>
     </svg>
     <div class="title">Bayan Studio</div>
-    <div class="sub">Version 8.3 · Daily Quotas &amp; Hardened Hybrid AI</div>
+    <div class="sub">Version ${APP_SHORT_VERSION} · Universal Cross-Platform Hybrid AI</div>
     <div class="bar"><i></i></div>
     <div class="note">Initializing local studio workspace…</div>
   </body></html>`;
@@ -228,7 +231,7 @@ function showAboutDialog() {
   void dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "About Bayan Studio",
-    message: "Bayan Studio v8.3.0",
+    message: `Bayan Studio v${APP_VERSION}`,
     detail:
       "Independent Zero-Cost AI Video Captioning, Bangla (বাংলা) & Multilingual Translation Studio.\n\n" +
       "• Customer-First Daily Quotas: 30 min/day Guest & 60 min/day Free Account (UTC / 06:00 AM BST daily reset; failed jobs never charged) + unlimited local MP4 & offline Desktop AI\n" +
@@ -292,7 +295,7 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Bayan Studio v8.3.0 — AI Video Caption & Translation Studio",
+    title: `Bayan Studio v${APP_VERSION} — AI Video Caption & Translation Studio`,
     backgroundColor: "#0A0D14",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
@@ -363,6 +366,7 @@ async function createMainWindow() {
   const searchParams = new URLSearchParams();
   if (sidecarBaseUrl) searchParams.set("sidecar", sidecarBaseUrl);
   if (storeBuild) searchParams.set("store", "1");
+  searchParams.set("v", APP_VERSION);
   const queryString = searchParams.toString();
   const query = queryString ? `?${queryString}` : "";
   const entryRoute = fs.existsSync(path.join(webRoot, "studio", "index.html")) ? "/studio/" : "/";
@@ -379,6 +383,18 @@ ipcMain.handle("bayan:pick-folder", async () => {
 });
 
 ipcMain.handle("bayan:get-sidecar-url", () => sidecarBaseUrl);
+ipcMain.handle("bayan:get-app-info", () => ({
+  version: APP_VERSION,
+  isStorePackage: isStorePackage(),
+  platform: process.platform,
+  storeId: "9MZNZZ27GZFW",
+}));
+ipcMain.handle("bayan:open-downloads-folder", async () => {
+  const dir = app.getPath("downloads");
+  if (!dir || !fs.existsSync(dir)) return false;
+  const err = await shell.openPath(dir);
+  return err === "";
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

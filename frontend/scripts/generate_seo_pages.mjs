@@ -11,12 +11,21 @@ import { fileURLToPath } from "node:url";
 import { EXPANSION_PAGES } from "./seo_pages_expansion.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const VERSION_CFG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "version.json"), "utf8"));
+const APP_VERSION = VERSION_CFG.version;
+const APP_SHORT_VERSION = VERSION_CFG.shortVersion;
+const PUB_REL = VERSION_CFG.publishedDownloadRelease;
+const LIVE_VERSION = PUB_REL.version;
+const MS_STORE = VERSION_CFG.microsoftStore;
+const MS_STORE_URL = MS_STORE.listingUrl;
+const IS_CANDIDATE = VERSION_CFG.releaseChannel === "candidate";
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const SITE_ORIGIN = "https://bayan-studio.pages.dev";
 const API_ORIGIN = "https://bayan-studio-api.bayan-studio.workers.dev";
-const GITHUB_URL = "https://github.com/ShuvoRahmanShuv/bayan-studio";
-const RELEASE_V62_URL = `${GITHUB_URL}/releases/tag/v8.3.0`;
-const LASTMOD = "2026-12-21";
+const GITHUB_URL = `https://github.com/${VERSION_CFG.repository}`;
+const RELEASE_V62_URL = PUB_REL.releasePageUrl;
+const LASTMOD = VERSION_CFG.releaseDate;
 const INDEXNOW_KEY = "bayanstudio7v0indexnowkey20261211";
 
 const SEO_CSS = `:root {
@@ -597,11 +606,11 @@ function renderPage(page) {
         <span class="brand-wordmark"><strong>Bayan Studio</strong></span>
       </a>
       <ul class="nav-links">
-        <li><a href="/video-caption-generator/"${navCurrent("/video-caption-generator/")}>Captions</a></li>
+        <li><a href="/#install"><strong>Install</strong></a></li>
+        <li><a href="/studio/"><strong>Studio</strong></a></li>
+        <li><a href="/pricing/"${navCurrent("/pricing/")}><strong>Plans</strong></a></li>
         <li><a href="/languages/"${navCurrent("/languages/")}>Languages</a></li>
-        <li><a href="/pricing/"${navCurrent("/pricing/")}>Pricing</a></li>
         <li><a href="/privacy/"${navCurrent("/privacy/")}>Privacy</a></li>
-        <li><a href="/guides/"${navCurrent("/guides/")}>Guides</a></li>
         <li><a href="/bn/" lang="bn"${navCurrent("/bn/")}>বাংলা</a></li>
       </ul>
       <div class="header-actions">
@@ -610,7 +619,8 @@ function renderPage(page) {
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
           </svg>
         </button>
-        <a class="btn btn-primary btn-sm" href="/studio/">Open Studio</a>
+        <a class="btn btn-secondary btn-sm" href="/#install">Install</a>
+        <a class="btn btn-primary btn-sm" href="/studio/">Studio</a>
         <button type="button" id="seo-menu-open" class="icon-btn mobile-menu-btn" aria-label="Open menu">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
@@ -635,6 +645,9 @@ function renderPage(page) {
         </button>
       </div>
       <ul class="drawer-nav">
+        <li><a href="/#install"><strong>Install (Android &amp; Windows)</strong></a></li>
+        <li><a href="/studio/"><strong>Open Studio</strong></a></li>
+        <li><a href="/pricing/"><strong>Plans &amp; Daily Quotas</strong></a></li>
         <li><a href="/">Home</a></li>
         <li><a href="/video-caption-generator/">AI Caption Generator</a></li>
         <li><a href="/video-subtitle-translator/">Subtitle Translator</a></li>
@@ -642,7 +655,6 @@ function renderPage(page) {
         <li><a href="/bangla-video-subtitle-generator/">Bangla Subtitles</a></li>
         <li><a href="/bn/" lang="bn">বাংলা সাবটাইটেল হাব</a></li>
         <li><a href="/languages/">Languages &amp; Benchmarks</a></li>
-        <li><a href="/pricing/">Pricing &amp; Quotas</a></li>
         <li><a href="/privacy/">Privacy &amp; Security</a></li>
         <li><a href="/guides/">Guides</a></li>
         <li><a href="/docs/">Docs &amp; FAQ</a></li>
@@ -689,11 +701,11 @@ function renderPage(page) {
       <div class="wrap">
         <div class="card highlight">
           <h2>Try Bayan Studio on Your Own Video</h2>
-          <p>Start immediately in Guest Mode (15 free Cloud AI chunks/day, no account required) or create an optional free account for 30 Cloud AI minutes/month, saved settings, and opt-in subtitle sync. Your original video file never leaves your device.</p>
+          <p>Start immediately in Guest Mode (30 min/day free Cloud AI, no account required) or create a free account for 60 min/day, saved projects, and reusable styles (resets 00:00 UTC · 06:00 AM BST). Your original video file never leaves your device.</p>
           <div class="cta-row" style="margin-top:16px;">
             <a class="btn btn-primary" href="/studio/">Open Web Studio</a>
-            <a class="btn btn-secondary" href="/pricing/">Compare Free &amp; Planned Tiers</a>
-            <a class="btn btn-secondary" href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android Downloads</a>
+            <a class="btn btn-secondary" href="/#install">Install Android &amp; Windows</a>
+            <a class="btn btn-secondary" href="/pricing/">Compare Plans</a>
           </div>
         </div>
       </div>
@@ -743,13 +755,15 @@ function renderPage(page) {
         <div class="footer-col">
           <h4>Apps &amp; Community</h4>
           <ul>
-            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows &amp; Android v8.3.0</a></li>
+            <li><a href="/#install">Download Center (Android &amp; PC)</a></li>
+            <li><a href="${MS_STORE_URL}" target="_blank" rel="noopener noreferrer">Microsoft Store (Windows)</a></li>
+            <li><a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Release v${PUB_REL.version}</a></li>
             <li><a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>Bayan Studio v8.3 — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
+        <span>Bayan Studio v${APP_SHORT_VERSION} — Multilingual &amp; Bangla Video Caption &amp; Translation Studio.</span>
         <span>Video decoding and MP4 rendering stay local; Cloud AI processes compact audio chunks under disclosed provider terms.</span>
       </div>
     </div>
@@ -1407,7 +1421,7 @@ const PAGES = [
     eyebrow: "QUICKSTART, AI ROUTING, BYOK & NATIVE APPS",
     title: "Documentation & FAQ — Multi-AI & Export | Bayan Studio",
     description:
-      "Bayan Studio v8.3 docs: daily Cloud AI quotas, security hardening, multi-AI routing, Bangla & English subtitles, Caption Background, BYOK, and native apps.",
+      "Bayan Studio documentation: daily Cloud AI quotas, security hardening, multi-AI routing, Bangla & English subtitles, Caption Background, BYOK, and native apps.",
     h1: "Bayan Studio Documentation & FAQ",
     lead:
       "Everything you need to transcribe, translate, edit, and export subtitled videos accurately across Web, PWA, Windows, and Android.",
@@ -1446,7 +1460,7 @@ const PAGES = [
           </div>
           <div class="card">
             <h3>Windows &amp; Android Native Apps</h3>
-            <p>Download standalone <code>v8.3.0</code> installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
+            <p>Download standalone <code>v${LIVE_VERSION}</code> direct installers from <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases</a> or install on Windows from the official <a href="${MS_STORE_URL}" target="_blank" rel="noopener noreferrer">Microsoft Store</a> (Store ID <code>${MS_STORE.storeId}</code>, live Store <code>v${MS_STORE.liveStoreVersion}</code>). Android uses native Media3 export for 4 GB RAM devices; Windows also supports fully offline Whisper + NLLB.</p>
           </div>
           <div class="card">
             <h3>Optional Accounts &amp; Daily Allowances</h3>
@@ -1667,17 +1681,26 @@ const PAGES = [
     urlPath: "/changelog/",
     crumbTitle: "Changelog",
     eyebrow: "RELEASE HISTORY · FACTUAL BUILD LOG",
-    title: "Bayan Studio Changelog (V4 to V8.3) | Bayan Studio",
+    title: "Bayan Studio Changelog (V4 to V8.4) | Bayan Studio",
     description:
-      "Factual Bayan Studio release log from V4 PWA through V8.1 Bangla & Caption Background, V8.2 motion, and V8.3 daily quotas & enterprise security hardening.",
+      "Factual Bayan Studio release log from V4 PWA through V8.3 security & daily quotas and V8.4 universal release, download center, failover, and export fixes.",
     h1: "Bayan Studio Changelog",
     lead: "A factual log of shipped architecture, AI reliability, security hardening, and product milestones.",
-    secondaryCta: { href: RELEASE_V62_URL, label: "Native Releases on GitHub" },
+    secondaryCta: { href: "/#install", label: "Get Bayan Studio (Android & Windows)" },
     bodyHtml: `
     <section class="section">
       <div class="wrap">
         <div class="grid-2">
           <div class="card highlight">
+            <span class="badge ${IS_CANDIDATE ? "" : "badge-live"}">V${APP_VERSION}${IS_CANDIDATE ? " Release Candidate" : ""} · December 2026</span>
+            <h3>Universal Cross-Platform Release, Install Center, Translation Completeness &amp; Export Reliability</h3>
+            <ul>
+              <li>Unified single-source version synchronization across Web, PWA, Worker API, Android APK/AAB (<code>versionCode ${VERSION_CFG.androidVersionCode}</code>), Windows direct installer, and Microsoft Store MSIX candidate (<code>${VERSION_CFG.msixVersion}</code> prepared for Store ID <code>${MS_STORE.storeId}</code>; live Microsoft Store currently serves <code>${MS_STORE.liveStoreVersion}</code> pending Store certification), plus non-disruptive PWA/app update notifications.</li>
+              <li>Redesigned top navigation (<strong>Install</strong>, <strong>Studio</strong>, <strong>Plans</strong>) and added a dedicated bottom-of-homepage <code>#install</code> Download Center with direct approved APK/EXE downloads, verified SHA-256 checksums, and official Microsoft Store link.</li>
+              <li>Enforced 100% per-segment translation coverage with targeted missing-segment retries and zero silent source-text fallback, added provider circuit breakers with KV cooldowns, chunk-level resume checkpoints, mobile-safe Generate guards, and synchronous zero-silent-failure MP4 &amp; subtitle exports.</li>
+            </ul>
+          </div>
+          <div class="card">
             <span class="badge badge-live">V8.3.0 · December 2026</span>
             <h3>Customer-First Daily Quotas &amp; Enterprise Security Hardening</h3>
             <ul>
@@ -1800,7 +1823,7 @@ const PAGES = [
             <p>For reproducible technical bugs, native Windows/Android installer issues, or open-source code contributions, please use the GitHub repository.</p>
             <ul>
               <li><strong>Source &amp; Issues:</strong> <a href="${GITHUB_URL}/issues" target="_blank" rel="noopener noreferrer">github.com/ShuvoRahmanShuv/bayan-studio/issues</a></li>
-              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v8.3.0</a></li>
+              <li><strong>Native Releases:</strong> <a href="${RELEASE_V62_URL}" target="_blank" rel="noopener noreferrer">Windows (.exe) &amp; Android (.apk) v${LIVE_VERSION}</a> · <a href="${MS_STORE_URL}" target="_blank" rel="noopener noreferrer">Microsoft Store (v${MS_STORE.liveStoreVersion})</a></li>
               <li><strong>Security Disclosures:</strong> Report vulnerabilities responsibly via <a href="${GITHUB_URL}/security/advisories/new" target="_blank" rel="noopener noreferrer">GitHub Security Advisories</a> (see <code>SECURITY.md</code>).</li>
               <li><strong>Privacy Requests:</strong> Use self-service JSON export or permanent account deletion inside <a href="/studio/">Studio Account Settings</a>, or submit a Privacy Question here.</li>
             </ul>

@@ -35,12 +35,14 @@ import {
   mergeSegments,
   openExportedFile,
   openExportedFolder,
+  recoverInterruptedWork,
   renameJob,
   restoreSegmentsSnapshot,
   retranslateProjectTarget,
   retranslateSegment,
   retryExport,
   retryJob,
+  retryMissingTranslations,
   saveJobStyle,
   setAiExecutionMode,
   setDeviceTier,
@@ -93,6 +95,7 @@ import {
 } from "./engine/cloudAiClient";
 import { estimateDownloadSummary, TIER_PRESET_MAP } from "./engine/modelCatalog";
 import { isNativeAndroidMediaAvailable, nativeGetDeviceMemoryInfo, nativePickMediaFile } from "./engine/nativeAndroidBridge";
+import { checkApprovedUpdate, detectInstalledAppInfo } from "./engine/updateChecker";
 import {
   CAPTION_BG_PRESETS,
   extractBgFromStyle,
@@ -127,13 +130,24 @@ import type {
 } from "./types";
 
 const ACTIVE_JOB_STATUSES = new Set([
+  "validating",
+  "preparing",
   "queued",
   "downloading_model",
   "extracting",
+  "uploading",
   "transcribing",
   "translating",
+  "validating_translation",
 ]);
-const ACTIVE_EXPORT_STATUSES = new Set(["queued", "rendering"]);
+const ACTIVE_EXPORT_STATUSES = new Set([
+  "queued",
+  "preparing",
+  "rendering",
+  "encoding",
+  "muxing",
+  "finalizing",
+]);
 
 type ViewName = "home" | "editor" | "exports" | "models" | "settings";
 type InspectorTab = "captions" | "style" | "export";
@@ -473,20 +487,75 @@ class BayanVideoStudio {
 
   private deleteDialog = byId<HTMLDialogElement>("delete-dialog");
   private toastEl = byId<HTMLDivElement>("toast");
+  private studioVersionSubtitle = document.getElementById("studio-version-subtitle");
+  private aboutVersionHeading = document.getElementById("about-version-heading");
+  private updateBanner = document.getElementById("studio-update-banner");
+  private updateBannerText = document.getElementById("studio-update-text");
+  private updateApplyBtn = document.getElementById("studio-update-apply-btn") as HTMLButtonElement | null;
+  private updateLinkBtn = document.getElementById("studio-update-link-btn") as HTMLAnchorElement | null;
+  private updateDismissBtn = document.getElementById("studio-update-dismiss-btn") as HTMLButtonElement | null;
+  private submitDisabledHint = document.getElementById("submit-disabled-hint");
+  private retryMissingBtn = document.getElementById("retry-missing-translations-btn") as HTMLButtonElement | null;
+  private isSubmittingJob = false;
+  private healthInitPromise: Promise<void> | null = null;
+  private lastFrameSyncKey = "";
+  private lastActiveSegmentId = -2;
 
   async init(): Promise<void> {
     initThemeToggle(this.themeToggle);
     initClickMomentum();
     this.installDialogLightDismiss(this.deleteDialog);
+    const installedInfo = detectInstalledAppInfo();
+    if (this.studioVersionSubtitle) this.studioVersionSubtitle.textContent = installedInfo.label;
+    if (this.aboutVersionHeading) this.aboutVersionHeading.textContent = `About Bayan Studio v${installedInfo.version}`;
+
     this.pwa = initPwaSupport((available) => {
       this.pwaInstallBtn.hidden = !available;
       this.settingsInstallPwaBtn.hidden = !available;
     });
+    this.pwa.onUpdateReady(() => {
+      if (!this.updateBanner || !this.updateBannerText || !this.updateApplyBtn || !this.updateLinkBtn) return;
+      this.updateBannerText.textContent =
+        "A newer Bayan Studio Web App update is ready. Your projects stay safely saved in IndexedDB — click Save & Reload when ready.";
+      this.updateApplyBtn.hidden = false;
+      this.updateLinkBtn.hidden = true;
+      this.updateBanner.hidden = false;
+    });
+    this.updateApplyBtn?.addEventListener("click", () => {
+      this.pwa?.applyPendingUpdate();
+    });
+    this.updateDismissBtn?.addEventListener("click", () => {
+      if (this.updateBanner) this.updateBanner.hidden = true;
+    });
+
     this.bindEvents();
-    await this.loadHealth();
+    await recoverInterruptedWork();
+    this.healthInitPromise = this.loadHealth();
+    await this.healthInitPromise;
     await Promise.all([this.refreshProjects(), this.refreshAllExports(), this.refreshGlossary()]);
     await this.refreshOfflineReadiness();
+    void this.checkForApprovedAppUpdate();
     this.startPreviewLoop();
+  }
+
+  private async checkForApprovedAppUpdate(): Promise<void> {
+    if (this.health?.offline_mode) return;
+    const upd = await checkApprovedUpdate(false);
+    if (!upd || !upd.updateAvailable || !this.updateBanner || !this.updateBannerText || !this.updateApplyBtn || !this.updateLinkBtn) {
+      return;
+    }
+    this.updateBannerText.textContent = upd.note;
+    if (upd.actionUrl) {
+      this.updateApplyBtn.hidden = true;
+      this.updateLinkBtn.href = upd.actionUrl;
+      this.updateLinkBtn.textContent = upd.actionLabel;
+      this.updateLinkBtn.hidden = false;
+    } else {
+      this.updateLinkBtn.hidden = true;
+      this.updateApplyBtn.textContent = upd.actionLabel;
+      this.updateApplyBtn.hidden = false;
+    }
+    this.updateBanner.hidden = false;
   }
 
   private async refreshOfflineReadiness(): Promise<void> {
@@ -666,6 +735,12 @@ class BayanVideoStudio {
 
     this.sidebarEl.addEventListener("pointerup", (e) => endDrag(e, false));
     this.sidebarEl.addEventListener("pointercancel", (e) => endDrag(e, true));
+    window.addEventListener("blur", () => {
+      if (activePointerId !== null) resetInline();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && activePointerId !== null) resetInline();
+    });
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && window.innerWidth <= 980 && this.sidebarEl.classList.contains("open")) {
@@ -939,12 +1014,18 @@ class BayanVideoStudio {
     this.undoBtn.addEventListener("click", () => void this.handleUndo());
     this.redoBtn.addEventListener("click", () => void this.handleRedo());
     this.cancelJobBtn.addEventListener("click", () => void this.handleCancelJob());
+    this.retryMissingBtn?.addEventListener("click", () => void this.handleRetryMissingTranslations());
     this.retryJobBtn.addEventListener("click", () => void this.handleRetryJob());
     this.deleteJobBtn.addEventListener("click", () => {
       if (this.activeJob) this.promptDeleteJob(this.activeJob.id);
     });
     this.quickExportMp4Btn.addEventListener("click", () => {
       this.switchInspector("export");
+      const exportPane = document.getElementById("inspector-export");
+      if (exportPane) {
+        exportPane.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      this.renderMp4Btn.focus({ preventScroll: true });
     });
     this.quickBgBtn.addEventListener("click", () => {
       this.switchInspector("style");
@@ -1159,10 +1240,22 @@ class BayanVideoStudio {
     this.renderMp4Btn.addEventListener("click", () => void this.handleStartVideoExport());
 
     this.downloadExportBtn.addEventListener("click", () => {
-      if (!this.activeJob) return;
+      if (!this.activeJob) {
+        this.showToast("Open a project with captions first.");
+        return;
+      }
+      if (!this.activeJob.segments.length) {
+        this.showToast("No captions available to export yet.");
+        return;
+      }
       const fmt = this.exportFormat.value as "txt" | "srt" | "vtt" | "ass";
       const track = this.exportTrack.value as "english" | "original" | "bilingual";
-      void downloadSubtitleTrack(this.activeJob.id, fmt, track).catch((e) => this.showToast(String(e)));
+      void downloadSubtitleTrack(this.activeJob.id, fmt, track)
+        .then(() => this.showToast(`Downloaded ${fmt.toUpperCase()} subtitle file (${track}).`))
+        .catch((e) => {
+          trackProductEvent("download_failed", { format: fmt });
+          this.showToast(e instanceof Error ? e.message : String(e));
+        });
     });
     this.copyEnglishBtn.addEventListener("click", () => void this.copyTranslatedText());
 
@@ -1985,19 +2078,28 @@ class BayanVideoStudio {
   private startPreviewLoop(): void {
     const tick = () => {
       if (this.currentView === "editor" && this.activeJob) {
-        this.updateFrameSync();
+        this.updateFrameSync(false);
       }
       this.rafId = requestAnimationFrame(tick);
     };
     if (this.rafId === null) this.rafId = requestAnimationFrame(tick);
   }
 
-  private updateFrameSync(): void {
+  private updateFrameSync(force = true): void {
     if (!this.activeJob) return;
     const m = this.mediaEl();
     const now = m.currentTime || 0;
     const total = Number.isFinite(m.duration) && m.duration > 0 ? m.duration : (this.activeJob.duration_sec || 0);
-    this.timecodeReadout.textContent = `${formatTimecode(now)} / ${formatTimecode(total)}`;
+    const frameKey = `${this.activeJob.id}|${Math.round(now * 30)}|${Math.round(total * 10)}|${this.activeJob.segments.length}`;
+    if (!force && m.paused && frameKey === this.lastFrameSyncKey) {
+      return;
+    }
+    this.lastFrameSyncKey = frameKey;
+
+    const timeText = `${formatTimecode(now)} / ${formatTimecode(total)}`;
+    if (this.timecodeReadout.textContent !== timeText) {
+      this.timecodeReadout.textContent = timeText;
+    }
 
     const activeSeg = renderLiveCaptionOverlay(
       this.liveCaptionOverlay,
@@ -2010,38 +2112,53 @@ class BayanVideoStudio {
     // Move timeline playhead
     const dur = Math.max(0.5, total || 1);
     const pct = Math.max(0, Math.min(100, (now / dur) * 100));
-    this.timelinePlayhead.style.left = `${pct}%`;
+    const pctStr = `${pct.toFixed(3)}%`;
+    if (this.timelinePlayhead.style.left !== pctStr) {
+      this.timelinePlayhead.style.left = pctStr;
+    }
 
-    // Highlight active segment card & timeline block lightly without rebuilding DOM
+    // Highlight active segment card & timeline block only when active segment actually changes
     const activeId = activeSeg?.id ?? -1;
-    this.segmentsContainer.querySelectorAll<HTMLElement>(".segment-card").forEach((el) => {
-      el.classList.toggle("active", Number(el.dataset.segId) === activeId);
-    });
-    this.timelineBlocks.querySelectorAll<HTMLElement>(".timeline-block").forEach((el) => {
-      el.classList.toggle("active-now", Number(el.dataset.segId) === activeId);
-    });
+    if (force || activeId !== this.lastActiveSegmentId) {
+      this.lastActiveSegmentId = activeId;
+      this.segmentsContainer.querySelectorAll<HTMLElement>(".segment-card").forEach((el) => {
+        el.classList.toggle("active", Number(el.dataset.segId) === activeId);
+      });
+      this.timelineBlocks.querySelectorAll<HTMLElement>(".timeline-block").forEach((el) => {
+        el.classList.toggle("active-now", Number(el.dataset.segId) === activeId);
+      });
+    }
   }
 
   private syncSubmitButtonState(): void {
     const hasMedia = Boolean(this.selectedFile || this.selectedNativeMedia);
-    const isCloud = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
+    const isCloud = getActiveRuntimeMode() === "browser" && (this.health?.ai_mode ?? "cloud_ai") === "cloud_ai";
     let missingConsent = false;
-    if (isCloud) {
+    let hint = "";
+    if (!hasMedia) {
+      hint = "Select a video or audio file above to enable caption generation.";
+    } else if (isCloud) {
       if (!this.cloudConsentCheckbox.checked) {
         missingConsent = true;
+        hint = "Check the Cloud AI Audio Consent box above to enable Generate.";
       } else {
         const prefs = getCloudAiRoutingPrefs();
         const byok = getSessionByokKeys();
         const route = describeEffectiveCloudRouting(prefs, this.health?.cloud_providers, this.targetLangSelect.value);
         if (route.requiresGeminiConsent && !(prefs.geminiConsentGranted || byok.allowGeminiFreeConsent)) {
           missingConsent = true;
-        }
-        if (route.requiresOpenRouterConsent && !(prefs.openRouterConsentGranted || byok.allowOpenRouterFreeConsent)) {
+          hint = "Google Gemini Free Tier requires opt-in consent in AI Engine settings before generating.";
+        } else if (route.requiresOpenRouterConsent && !(prefs.openRouterConsentGranted || byok.allowOpenRouterFreeConsent)) {
           missingConsent = true;
+          hint = "OpenRouter Free Models require opt-in consent in AI Engine settings before generating.";
         }
       }
     }
-    this.submitBtn.disabled = !hasMedia || missingConsent;
+    this.submitBtn.disabled = this.isSubmittingJob || !hasMedia || missingConsent;
+    if (this.submitDisabledHint) {
+      this.submitDisabledHint.textContent = hint;
+      this.submitDisabledHint.hidden = !hint;
+    }
   }
 
   private selectNativeMedia(media: NativePickedMedia): void {
@@ -2540,11 +2657,21 @@ class BayanVideoStudio {
   }
 
   private async handleCreateProject(): Promise<void> {
-    if (!this.selectedFile && !this.selectedNativeMedia) return;
-    const isCloudMode = getActiveRuntimeMode() === "browser" && this.health?.ai_mode === "cloud_ai";
+    if (this.isSubmittingJob) return;
+    if (!this.selectedFile && !this.selectedNativeMedia) {
+      this.formError.textContent = "Please choose a video or audio file first.";
+      this.formError.hidden = false;
+      return;
+    }
+    // Ensure health/device tier detection has completed on slow mobile networks before choosing Cloud vs Local mode
+    if (!this.health && this.healthInitPromise) {
+      await this.healthInitPromise.catch(() => undefined);
+    }
+    const isCloudMode = getActiveRuntimeMode() === "browser" && (this.health?.ai_mode ?? "cloud_ai") === "cloud_ai";
     if (isCloudMode && !this.cloudConsentCheckbox.checked) {
       this.formError.textContent = "Please check the Cloud AI Audio Consent box before processing.";
       this.formError.hidden = false;
+      this.cloudConsentCheckbox.focus();
       return;
     }
     const routingPrefs = getCloudAiRoutingPrefs();
@@ -2560,6 +2687,7 @@ class BayanVideoStudio {
       this.formError.hidden = false;
       return;
     }
+    this.isSubmittingJob = true;
     this.formError.hidden = true;
     this.submitBtn.disabled = true;
     this.submitBtn.textContent = isCloudMode
@@ -2597,10 +2725,12 @@ class BayanVideoStudio {
           : `Generating synchronized captions locally for ${created.filename}`,
       );
     } catch (err) {
+      trackProductEvent("job_failed", { stage: "create" });
       this.formError.textContent = err instanceof Error ? err.message : "Upload failed.";
       this.formError.hidden = false;
     } finally {
-      this.submitBtn.textContent = "Generate Captions & Open Editor";
+      this.isSubmittingJob = false;
+      this.submitBtn.textContent = "Generate captions & open editor";
       this.syncSubmitButtonState();
     }
   }
@@ -2689,11 +2819,21 @@ class BayanVideoStudio {
     }
 
     const isRunning = ACTIVE_JOB_STATUSES.has(job.status);
+    const hasActiveExport = job.exports.some((e) => ACTIVE_EXPORT_STATUSES.has(e.status));
+    const missingTransCount =
+      job.target_language !== "none" &&
+      (job.detected_language || job.source_language || "").slice(0, 2) !== job.target_language.slice(0, 2)
+        ? job.segments.filter((s) => !s.english_text.trim() && s.original_text.trim()).length
+        : 0;
     this.cancelJobBtn.hidden = !isRunning;
     this.retryJobBtn.hidden = isRunning;
+    if (this.retryMissingBtn) {
+      this.retryMissingBtn.hidden = isRunning || missingTransCount === 0;
+      this.retryMissingBtn.textContent = `Retry Missing Translations (${missingTransCount})`;
+    }
     this.editorRetranslateTargetBtn.disabled = isRunning || job.segments.length === 0;
     this.quickExportMp4Btn.disabled = isRunning || job.segments.length === 0;
-    this.renderMp4Btn.disabled = isRunning || job.segments.length === 0;
+    this.renderMp4Btn.disabled = isRunning || hasActiveExport || job.segments.length === 0;
 
     this.progressPanel.hidden = !isRunning;
     if (isRunning) {
@@ -3556,8 +3696,41 @@ class BayanVideoStudio {
     }
   }
 
+  private async handleRetryMissingTranslations(): Promise<void> {
+    if (!this.activeJob || !this.retryMissingBtn) return;
+    this.retryMissingBtn.disabled = true;
+    this.retryMissingBtn.textContent = "Retrying missing segments…";
+    try {
+      const res = await retryMissingTranslations(this.activeJob.id);
+      const fresh = await fetchJob(this.activeJob.id);
+      this.activeJob = fresh;
+      this.renderActiveJob(fresh);
+      await this.refreshProjects();
+      this.showToast(
+        res.remainingMissing === 0
+          ? `Recovered all ${res.recoveredCount} missing translation(s) without repeating ASR.`
+          : `Recovered ${res.recoveredCount} caption(s); ${res.remainingMissing} still need review.`,
+      );
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Could not retry missing translations.");
+    } finally {
+      this.retryMissingBtn.disabled = false;
+    }
+  }
+
   private async handleStartVideoExport(): Promise<void> {
-    if (!this.activeJob) return;
+    if (!this.activeJob) {
+      this.showToast("Open a project before exporting MP4.");
+      return;
+    }
+    if (!this.activeJob.segments.length) {
+      this.showToast("Generate captions before exporting MP4.");
+      return;
+    }
+    if (this.activeJob.exports.some((e) => ACTIVE_EXPORT_STATUSES.has(e.status))) {
+      this.showToast("An MP4 export is already in progress for this project.");
+      return;
+    }
     this.renderMp4Btn.disabled = true;
     try {
       await saveJobStyle(this.activeJob.id, this.activeJob.style);
@@ -3576,8 +3749,8 @@ class BayanVideoStudio {
       this.renderActiveJob(fresh);
       await this.refreshAllExports();
     } catch (err) {
+      trackProductEvent("export_failed", { resolution: this.expResolution.value });
       this.showToast(err instanceof Error ? err.message : "Export failed to start.");
-    } finally {
       this.renderMp4Btn.disabled = false;
     }
   }
@@ -3630,7 +3803,7 @@ class BayanVideoStudio {
       title.textContent = exp.output_filename;
       const badge = document.createElement("span");
       badge.className = `job-badge ${badgeClass(exp.status)}`;
-      badge.textContent = exp.status === "rendering" ? `${exp.progress}%` : exp.status;
+      badge.textContent = ACTIVE_EXPORT_STATUSES.has(exp.status) ? `${exp.status} · ${exp.progress}%` : exp.status;
       top.append(title, badge);
 
       const meta = document.createElement("div");
@@ -3670,25 +3843,62 @@ class BayanVideoStudio {
 
       if (exp.status === "completed") {
         const isBrowser = getActiveRuntimeMode() === "browser";
-        const openVid = document.createElement("button");
-        openVid.type = "button";
-        openVid.className = "btn btn-primary btn-sm";
-        openVid.textContent = isBrowser ? "Download MP4" : "Open Video";
-        openVid.addEventListener("click", () => {
-          void openExportedFile(exp.id).catch((e) => this.showToast(String(e)));
-        });
-
-        const openDir = document.createElement("button");
-        openDir.type = "button";
-        openDir.className = "btn btn-secondary btn-sm";
-        openDir.textContent = isBrowser ? "Share Video" : "Open Folder";
-        openDir.addEventListener("click", () => {
-          void openExportedFolder(exp.id).catch((e) => this.showToast(String(e)));
-        });
+        const isDesktopWin = Boolean(
+          (window as unknown as { bayanDesktop?: { isDesktop?: boolean } }).bayanDesktop?.isDesktop,
+        );
+        const isNativeAndroidExp = Boolean(exp.native_file_path && isNativeAndroidMediaAvailable());
 
         if (isBrowser) {
-          actions.append(openVid, openDir);
+          // Use a real synchronous <a download> when a Blob URL exists so mobile browsers never drop user-activation!
+          if (!isNativeAndroidExp && exp.download_url && exp.download_url.startsWith("blob:")) {
+            const directDl = document.createElement("a");
+            directDl.className = "btn btn-primary btn-sm";
+            directDl.style.textDecoration = "none";
+            directDl.href = exp.download_url;
+            directDl.download = exp.output_filename;
+            directDl.rel = "noopener";
+            directDl.textContent = "Download MP4";
+            directDl.addEventListener("click", () => {
+              this.showToast(`Downloading ${exp.output_filename}…`);
+            });
+            actions.append(directDl);
+          } else {
+            const openVid = document.createElement("button");
+            openVid.type = "button";
+            openVid.className = "btn btn-primary btn-sm";
+            openVid.textContent = isNativeAndroidExp ? "Save / Share MP4" : "Download MP4";
+            openVid.addEventListener("click", () => {
+              void openExportedFile(exp.id).catch((e) => {
+                trackProductEvent("download_failed", { kind: "mp4" });
+                this.showToast(e instanceof Error ? e.message : String(e));
+              });
+            });
+            actions.append(openVid);
+          }
+
+          const secondaryBtn = document.createElement("button");
+          secondaryBtn.type = "button";
+          secondaryBtn.className = "btn btn-secondary btn-sm";
+          secondaryBtn.textContent = isDesktopWin ? "Open Downloads Folder" : "Share Video";
+          secondaryBtn.addEventListener("click", () => {
+            void openExportedFolder(exp.id).catch((e) => this.showToast(e instanceof Error ? e.message : String(e)));
+          });
+          actions.append(secondaryBtn);
         } else {
+          const openVid = document.createElement("button");
+          openVid.type = "button";
+          openVid.className = "btn btn-primary btn-sm";
+          openVid.textContent = "Open Video";
+          openVid.addEventListener("click", () => {
+            void openExportedFile(exp.id).catch((e) => this.showToast(String(e)));
+          });
+          const openDir = document.createElement("button");
+          openDir.type = "button";
+          openDir.className = "btn btn-secondary btn-sm";
+          openDir.textContent = "Open Folder";
+          openDir.addEventListener("click", () => {
+            void openExportedFolder(exp.id).catch((e) => this.showToast(String(e)));
+          });
           const dl = document.createElement("a");
           dl.className = "btn btn-ghost btn-sm";
           dl.style.textDecoration = "none";
@@ -3730,6 +3940,8 @@ class BayanVideoStudio {
           const fresh = await fetchJob(this.activeJob.id);
           this.activeJob.exports = fresh.exports;
           this.renderExportList(this.jobExportsList, fresh.exports);
+          const stillActive = fresh.exports.some((e) => ACTIVE_EXPORT_STATUSES.has(e.status));
+          this.renderMp4Btn.disabled = ACTIVE_JOB_STATUSES.has(fresh.status) || stillActive || fresh.segments.length === 0;
         }
       });
       actions.appendChild(delBtn);

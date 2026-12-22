@@ -331,7 +331,7 @@ export async function upsertJobRecord(
     sourceLanguage: string;
     targetLanguage: string;
     chunkDurationSec: number;
-    status: "processing" | "completed" | "failed";
+    status: "processing" | "completed" | "partial_translation" | "failed";
     providerUsed: string;
     asrModel: string;
     translationModel: string | null;
