@@ -28,6 +28,12 @@
  */
 
 import { getAzureSpeechHealth, isAzureSpeechEligible, runAzureSpeechF0Asr } from "./azureSpeech";
+import {
+  type FallbackEvent,
+  isProviderCircuitOpen,
+  recordProviderFailure,
+  recordProviderSuccess,
+} from "./circuitBreaker";
 import { getCloudflareHealth, runCloudflareAsr, runCloudflareTranslation } from "./cloudflareAi";
 import {
   getGeminiHealth,
@@ -49,10 +55,13 @@ import {
   type ByokCredentials,
   type Env,
   type ProviderHealthSnapshot,
+  type ProviderId,
   type TextTranslateRequest,
   type TextTranslateResult,
+  type TranslationCoverage,
   type UserFriendlyStatus,
   normalizeTargetLang,
+  validateSegmentTranslationCompleteness,
 } from "./types";
 
 export interface QuotaBudgetContext {
@@ -69,6 +78,7 @@ export interface QuotaBudgetContext {
 export interface RoutedAsrOutcome {
   asr: AsrResult;
   fallbackUsed: boolean;
+  fallbackEvents: FallbackEvent[];
   routeReason: string;
   userStatus: UserFriendlyStatus;
 }
@@ -76,6 +86,15 @@ export interface RoutedAsrOutcome {
 export interface RoutedTranslationOutcome {
   result: TextTranslateResult;
   routeReason: string;
+  fallbackEvents?: FallbackEvent[];
+}
+
+export interface CompleteTranslationOutcome {
+  result: TextTranslateResult;
+  routeReason: string;
+  coverage: TranslationCoverage;
+  fallbackEvents: FallbackEvent[];
+  partialError: string | null;
 }
 
 export function getAllProviderHealth(env: Env, q: QuotaBudgetContext): ProviderHealthSnapshot[] {
@@ -142,6 +161,7 @@ export async function routeAsrRequest(
     return {
       asr,
       fallbackUsed: false,
+      fallbackEvents: [],
       routeReason: "Personal BYOK route: Groq whisper-large-v3-turbo (user-supplied key; never saved or logged).",
       userStatus: "cloud_ai_ready",
     };
@@ -155,6 +175,7 @@ export async function routeAsrRequest(
     return {
       asr,
       fallbackUsed: false,
+      fallbackEvents: [],
       routeReason: "Personal BYOK route: Microsoft Azure AI Speech real-time REST (user-supplied key; never saved or logged).",
       userStatus: "cloud_ai_ready",
     };
@@ -164,22 +185,38 @@ export async function routeAsrRequest(
     return {
       asr,
       fallbackUsed: false,
+      fallbackEvents: [],
       routeReason: "Personal BYOK route: Google Gemini 3.5 Transcribe with explicit consent (user-supplied key; never saved or logged).",
       userStatus: "cloud_ai_ready",
     };
   }
 
-  // Shared free provider routing
-  const groqCanRun = isGroqEligible(env, req.audioBytes.byteLength, q.groqAudioSecUsed, q.groqAudioSecBudget);
-  const cfCanRun = Boolean(env.AI) && q.cloudflareNeuronsUsed < q.cloudflareNeuronBudget;
-  const azureCanRun = isAzureSpeechEligible(env, req, q.azureMonthlyAudioSecUsed);
-  const geminiCanRun = isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
+  // Shared free provider routing with KV-backed circuit breaker checks
+  const [groqCb, cfCb, azureCb, geminiCb] = await Promise.all([
+    isProviderCircuitOpen(env, "groq_speech_api"),
+    isProviderCircuitOpen(env, "cloudflare_workers_ai"),
+    isProviderCircuitOpen(env, "azure_speech_f0"),
+    isProviderCircuitOpen(env, "google_gemini_free_consented"),
+  ]);
+  const groqCanRun = !groqCb.open && isGroqEligible(env, req.audioBytes.byteLength, q.groqAudioSecUsed, q.groqAudioSecBudget);
+  const cfCanRun = !cfCb.open && Boolean(env.AI) && q.cloudflareNeuronsUsed < q.cloudflareNeuronBudget;
+  const azureCanRun = !azureCb.open && isAzureSpeechEligible(env, req, q.azureMonthlyAudioSecUsed);
+  const geminiCanRun = !geminiCb.open && isGeminiConsentedEligible(env, req.allowGeminiFreeTierConsent);
   const allowFallback = req.allowFallback !== false;
   const pref = req.preferredAsrProvider && req.preferredAsrProvider !== "auto" ? req.preferredAsrProvider : null;
 
   let fallbackUsed = false;
   const failureNotes: string[] = [];
+  const asrFailures: Array<{ from: string; reason: string; category: FallbackEvent["category"] }> = [];
   const triedProviders = new Set<string>();
+  const buildAsrFallbackEvents = (toProvider: string): FallbackEvent[] =>
+    asrFailures.map((f) => ({
+      stage: "asr",
+      from_provider: f.from,
+      to_provider: toProvider,
+      reason: f.reason,
+      category: f.category,
+    }));
 
   // Explicit user-selected ASR provider (honors consent, quota caps, and fallback preference strictly)
   if (pref === "gemini") {
@@ -196,16 +233,20 @@ export async function routeAsrRequest(
     } else {
       try {
         const asr = await runGeminiConsentedTranscribe(env, req, true);
+        recordProviderSuccess("google_gemini_free_consented");
         return {
           asr,
           fallbackUsed: false,
+          fallbackEvents: [],
           routeReason: `User-selected consented route: Google Gemini (${asr.model}).`,
           userStatus: "cloud_ai_ready",
         };
       } catch (err) {
+        const info = await recordProviderFailure(env, "google_gemini_free_consented", err);
         const msg = err instanceof Error ? err.message : String(err);
         if (!allowFallback) throw err;
         failureNotes.push(`Gemini: ${msg.slice(0, 60)}`);
+        asrFailures.push({ from: "google_gemini_free_consented", reason: info.shortReason, category: info.category });
         fallbackUsed = true;
       }
     }
@@ -220,6 +261,7 @@ export async function routeAsrRequest(
           : "GROQ_UNAVAILABLE: Groq is in temporary rate-limit cooldown or chunk exceeds 24 MB.";
       if (!allowFallback) throw new Error(reason);
       failureNotes.push(reason.slice(0, 70));
+      asrFailures.push({ from: "groq_speech_api", reason: groqCb.open ? "circuit_cooldown" : "quota_or_unavailable", category: groqCb.open ? "rate_limited" : "quota_exhausted" });
       fallbackUsed = true;
     } else {
       try {
@@ -231,39 +273,48 @@ export async function routeAsrRequest(
               declaredDurationSec: req.declaredDurationSec,
             })
           : await runGroqAsr(env, req, groqModel);
+        recordProviderSuccess("groq_speech_api");
         return {
           asr,
           fallbackUsed: false,
+          fallbackEvents: [],
           routeReason: `User-selected route: Groq Speech API (${asr.model}).`,
           userStatus: "cloud_ai_ready",
         };
       } catch (err) {
+        const info = await recordProviderFailure(env, "groq_speech_api", err);
         const msg = err instanceof Error ? err.message : String(err);
         if (!allowFallback) throw err;
         failureNotes.push(`Groq: ${msg.slice(0, 60)}`);
+        asrFailures.push({ from: "groq_speech_api", reason: info.shortReason, category: info.category });
         fallbackUsed = true;
       }
     }
   } else if (pref === "cloudflare") {
     triedProviders.add("cloudflare");
     if (!cfCanRun) {
-      const reason = "QUOTA_EXHAUSTED: Cloudflare Workers AI daily free Neuron budget reached. Resets at 00:00 UTC.";
+      const reason = "QUOTA_EXHAUSTED: Cloudflare Workers AI daily free Neuron budget reached or in cooldown. Resets at 00:00 UTC.";
       if (!allowFallback) throw new Error(reason);
       failureNotes.push(reason.slice(0, 70));
+      asrFailures.push({ from: "cloudflare_workers_ai", reason: cfCb.open ? "circuit_cooldown" : "quota_exhausted", category: cfCb.open ? "rate_limited" : "quota_exhausted" });
       fallbackUsed = true;
     } else {
       try {
         const asr = await runCloudflareAsr(env, req);
+        recordProviderSuccess("cloudflare_workers_ai");
         return {
           asr,
           fallbackUsed: false,
+          fallbackEvents: [],
           routeReason: `User-selected Zero-Data-Retention route: Cloudflare Workers AI (${asr.model}).`,
           userStatus: "cloud_ai_ready",
         };
       } catch (err) {
+        const info = await recordProviderFailure(env, "cloudflare_workers_ai", err);
         const msg = err instanceof Error ? err.message : String(err);
         if (!allowFallback) throw err;
         failureNotes.push(`Cloudflare: ${msg.slice(0, 60)}`);
+        asrFailures.push({ from: "cloudflare_workers_ai", reason: info.shortReason, category: info.category });
         fallbackUsed = true;
       }
     }
@@ -275,27 +326,32 @@ export async function routeAsrRequest(
         : "QUOTA_EXHAUSTED: Azure Speech F0 monthly free allowance reached or audio format unsupported (requires <=60s WAV/OGG).";
       if (!allowFallback) throw new Error(reason);
       failureNotes.push(reason.slice(0, 70));
+      asrFailures.push({ from: "azure_speech_f0", reason: "unavailable", category: "quota_exhausted" });
       fallbackUsed = true;
     } else {
       try {
         const asr = await runAzureSpeechF0Asr(env, req);
+        recordProviderSuccess("azure_speech_f0");
         return {
           asr,
           fallbackUsed: false,
+          fallbackEvents: [],
           routeReason: `User-selected route: Microsoft Azure AI Speech F0 (${asr.model}).`,
           userStatus: "cloud_ai_ready",
         };
       } catch (err) {
+        const info = await recordProviderFailure(env, "azure_speech_f0", err);
         const msg = err instanceof Error ? err.message : String(err);
         if (!allowFallback) throw err;
         failureNotes.push(`AzureF0: ${msg.slice(0, 60)}`);
+        asrFailures.push({ from: "azure_speech_f0", reason: info.shortReason, category: info.category });
         fallbackUsed = true;
       }
     }
   }
 
   if (!groqCanRun && !cfCanRun && !azureCanRun && !geminiCanRun) {
-    throw new Error("QUOTA_EXHAUSTED: All configured free cloud ASR providers have reached free capacity.");
+    throw new Error("QUOTA_EXHAUSTED: All configured free cloud ASR providers have reached free capacity or temporary cooldown.");
   }
 
   // Auto / ZDR Failover Route 1: Groq Speech API (Primary when GROQ_API_KEY is configured)
@@ -308,9 +364,11 @@ export async function routeAsrRequest(
           mimeType: req.mimeType,
           declaredDurationSec: req.declaredDurationSec,
         });
+        recordProviderSuccess("groq_speech_api");
         return {
           asr,
           fallbackUsed,
+          fallbackEvents: buildAsrFallbackEvents("groq_speech_api"),
           routeReason: fallbackUsed
             ? `Automatic failover to Groq whisper-large-v3 after: ${failureNotes.join("; ")}`
             : "Auto route: Groq whisper-large-v3 direct speech-to-English (/audio/translations).",
@@ -319,29 +377,42 @@ export async function routeAsrRequest(
       }
       const groqModel = req.groqModelOverride === "whisper-large-v3" ? "whisper-large-v3" : "whisper-large-v3-turbo";
       const asr = await runGroqAsr(env, req, groqModel);
+      recordProviderSuccess("groq_speech_api");
       return {
         asr,
         fallbackUsed,
+        fallbackEvents: buildAsrFallbackEvents("groq_speech_api"),
         routeReason: fallbackUsed
           ? `Automatic failover to Groq ${groqModel} after: ${failureNotes.join("; ")}`
           : `Auto route: Groq ${groqModel} (fastest verified Arabic/multilingual ASR within free quota).`,
         userStatus: fallbackUsed ? "alternative_provider_active" : "cloud_ai_ready",
       };
     } catch (err) {
+      const info = await recordProviderFailure(env, "groq_speech_api", err);
       failureNotes.push(`Groq: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+      asrFailures.push({ from: "groq_speech_api", reason: info.shortReason, category: info.category });
       fallbackUsed = true;
     }
+  } else if (Boolean(env.GROQ_API_KEY?.trim()) && !triedProviders.has("groq") && !groqCanRun) {
+    asrFailures.push({
+      from: "groq_speech_api",
+      reason: groqCb.open ? "circuit_cooldown" : "daily_budget_reached",
+      category: groqCb.open ? "rate_limited" : "quota_exhausted",
+    });
+    fallbackUsed = true;
   }
 
   // Auto / ZDR Failover Route 2: Cloudflare Workers AI (Live Zero Data Retention default & automatic failover)
   if (cfCanRun && !triedProviders.has("cloudflare")) {
     try {
       const asr = await runCloudflareAsr(env, req);
+      recordProviderSuccess("cloudflare_workers_ai");
       const usedLegacyFallbackModel = asr.model !== (env.PRIMARY_ASR_MODEL || "@cf/openai/whisper-large-v3-turbo");
       const isAlt = fallbackUsed || usedLegacyFallbackModel;
       return {
         asr,
         fallbackUsed: isAlt,
+        fallbackEvents: buildAsrFallbackEvents("cloudflare_workers_ai"),
         routeReason: fallbackUsed
           ? `Automatic failover to Cloudflare Workers AI (${asr.model}) after: ${failureNotes.join("; ")}`
           : usedLegacyFallbackModel
@@ -350,7 +421,9 @@ export async function routeAsrRequest(
         userStatus: isAlt ? "alternative_provider_active" : "cloud_ai_ready",
       };
     } catch (err) {
+      const info = await recordProviderFailure(env, "cloudflare_workers_ai", err);
       failureNotes.push(`Cloudflare: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+      asrFailures.push({ from: "cloudflare_workers_ai", reason: info.shortReason, category: info.category });
       fallbackUsed = true;
     }
   }
@@ -359,14 +432,18 @@ export async function routeAsrRequest(
   if (azureCanRun && !triedProviders.has("azure")) {
     try {
       const asr = await runAzureSpeechF0Asr(env, req);
+      recordProviderSuccess("azure_speech_f0");
       return {
         asr,
         fallbackUsed: true,
+        fallbackEvents: buildAsrFallbackEvents("azure_speech_f0"),
         routeReason: `Tertiary recurring monthly route: Microsoft Azure AI Speech F0 (${asr.model}).`,
         userStatus: "alternative_provider_active",
       };
     } catch (err) {
+      const info = await recordProviderFailure(env, "azure_speech_f0", err);
       failureNotes.push(`AzureF0: ${(err instanceof Error ? err.message : String(err)).slice(0, 60)}`);
+      asrFailures.push({ from: "azure_speech_f0", reason: info.shortReason, category: info.category });
       fallbackUsed = true;
     }
   }
@@ -374,9 +451,11 @@ export async function routeAsrRequest(
   // Route 4: Strictly opt-in Google Gemini 3.5 Transcribe (ONLY if explicit training consent was granted)
   if (geminiCanRun && !triedProviders.has("gemini")) {
     const asr = await runGeminiConsentedTranscribe(env, req, true);
+    recordProviderSuccess("google_gemini_free_consented");
     return {
       asr,
       fallbackUsed: true,
+      fallbackEvents: buildAsrFallbackEvents("google_gemini_free_consented"),
       routeReason: "Opt-in consented audio route: Google Gemini 3.5 Transcribe.",
       userStatus: "alternative_provider_active",
     };
@@ -619,4 +698,195 @@ export async function routeTextTranslation(
     throw new Error(`TARGET_LANGUAGE_MISMATCH: ${mtFailureNotes.join(" | ")}`);
   }
   throw new Error(`QUOTA_EXHAUSTED: ${mtFailureNotes.join(" | ") || "No free translation provider currently has remaining daily capacity."}`);
+}
+
+/**
+ * V8.4 Translation Completeness Orchestrator:
+ * - Splits cues into bounded batches (<= 20 cues) so LLM output tokens never truncate mid-array.
+ * - Validates EVERY single cue ID individually via `validateSegmentTranslationCompleteness()`.
+ * - Retries ONLY missing or invalid segment IDs (up to 2 targeted passes, escalating across authorized
+ *   compatible providers when fallback is allowed, strictly preserving target language & consent).
+ * - NEVER silently substitutes original source text as translated text.
+ */
+export async function routeCompleteTextTranslation(
+  env: Env,
+  req: TextTranslateRequest,
+  q: QuotaBudgetContext,
+  byok?: ByokCredentials,
+): Promise<CompleteTranslationOutcome> {
+  const normTgt = normalizeTargetLang(req.targetLanguage).code;
+  const srcBase = (req.sourceLanguage || "auto").trim().toLowerCase().slice(0, 2);
+
+  if (!req.cues.length || normTgt === "none" || (srcBase !== "au" && srcBase === normTgt)) {
+    const pass = new Map<number, string>();
+    for (const c of req.cues) pass.set(c.id, c.text);
+    return {
+      result: {
+        provider: "passthrough",
+        modelUsed: "passthrough",
+        translations: pass,
+        latencyMs: 0,
+        estNeurons: 0,
+        fallbackUsed: false,
+      },
+      routeReason: "Source and target languages match; passthrough.",
+      coverage: {
+        total: req.cues.length,
+        translated: req.cues.length,
+        missing_ids: [],
+        complete: true,
+      },
+      fallbackEvents: [],
+      partialError: null,
+    };
+  }
+
+  const finalTranslations = new Map<number, string>();
+  const fallbackEvents: FallbackEvent[] = [];
+  let totalLatencyMs = 0;
+  let totalNeurons = 0;
+  let lastProvider: ProviderId | "passthrough" = "cloudflare_workers_ai";
+  let lastModel = "";
+  let lastRouteReason = "";
+  let anyFallback = false;
+  let anyByok = false;
+  let lastErrorMsg: string | null = null;
+
+  const BATCH_SIZE = 20;
+  for (let i = 0; i < req.cues.length; i += BATCH_SIZE) {
+    const batch = req.cues.slice(i, i + BATCH_SIZE);
+    try {
+      const outcome = await routeTextTranslation(
+        env,
+        { ...req, cues: batch },
+        { ...q, cloudflareNeuronsUsed: q.cloudflareNeuronsUsed + totalNeurons },
+        byok,
+      );
+      totalLatencyMs += outcome.result.latencyMs;
+      totalNeurons += outcome.result.estNeurons;
+      lastProvider = outcome.result.provider;
+      lastModel = outcome.result.modelUsed;
+      lastRouteReason = outcome.routeReason;
+      if (outcome.result.fallbackUsed) anyFallback = true;
+      if (outcome.result.byokUsed) anyByok = true;
+      if (outcome.fallbackEvents?.length) fallbackEvents.push(...outcome.fallbackEvents);
+
+      const check = validateSegmentTranslationCompleteness(
+        batch,
+        outcome.result.translations,
+        normTgt,
+        req.sourceLanguage,
+      );
+      for (const [id, txt] of check.validTranslations.entries()) {
+        finalTranslations.set(id, txt);
+      }
+      if (!check.complete && check.reason) {
+        lastErrorMsg = check.reason;
+      }
+    } catch (err) {
+      lastErrorMsg = err instanceof Error ? err.message : String(err);
+      if (lastProvider !== "passthrough") {
+        await recordProviderFailure(env, lastProvider, err, Boolean(byok?.groqApiKey || byok?.geminiApiKey || byok?.openRouterApiKey));
+      }
+    }
+  }
+
+  // Targeted recovery passes ONLY for missing or invalid segment IDs (never re-translating already valid cues!)
+  const allowFallback = req.allowFallback !== false;
+  for (let retryPass = 0; retryPass < 2; retryPass++) {
+    const missingCues = req.cues.filter((c) => !finalTranslations.has(c.id));
+    if (missingCues.length === 0) break;
+
+    // On pass 2, rotate to an alternate authorized compatible provider if fallback is allowed
+    let retryPreferred = req.preferredMtProvider;
+    let retryModel = req.preferredMtModel;
+    if (retryPass === 1 && allowFallback) {
+      if (lastProvider === "groq_speech_api") {
+        retryPreferred = "cloudflare";
+        retryModel = undefined;
+      } else if (lastProvider === "cloudflare_workers_ai" && env.GROQ_API_KEY?.trim()) {
+        retryPreferred = "groq";
+        retryModel = undefined;
+      }
+    }
+
+    const RETRY_BATCH = 8;
+    for (let j = 0; j < missingCues.length; j += RETRY_BATCH) {
+      const subBatch = missingCues.slice(j, j + RETRY_BATCH);
+      try {
+        const prevProv = lastProvider;
+        const outcome = await routeTextTranslation(
+          env,
+          {
+            ...req,
+            cues: subBatch,
+            preferredMtProvider: retryPreferred,
+            preferredMtModel: retryModel,
+          },
+          { ...q, cloudflareNeuronsUsed: q.cloudflareNeuronsUsed + totalNeurons },
+          byok,
+        );
+        totalLatencyMs += outcome.result.latencyMs;
+        totalNeurons += outcome.result.estNeurons;
+        if (outcome.result.provider !== prevProv) {
+          anyFallback = true;
+          fallbackEvents.push({
+            stage: "translation",
+            from_provider: String(prevProv),
+            to_provider: String(outcome.result.provider),
+            reason: `targeted_missing_segment_recovery_pass_${retryPass + 1}`,
+            category: "temporary_5xx",
+          });
+        }
+        lastProvider = outcome.result.provider;
+        lastModel = outcome.result.modelUsed;
+        lastRouteReason = outcome.routeReason;
+        if (outcome.result.fallbackUsed) anyFallback = true;
+        if (outcome.result.byokUsed) anyByok = true;
+
+        const check = validateSegmentTranslationCompleteness(
+          subBatch,
+          outcome.result.translations,
+          normTgt,
+          req.sourceLanguage,
+        );
+        for (const [id, txt] of check.validTranslations.entries()) {
+          finalTranslations.set(id, txt);
+        }
+      } catch (err) {
+        lastErrorMsg = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  const finalCheck = validateSegmentTranslationCompleteness(
+    req.cues,
+    finalTranslations,
+    normTgt,
+    req.sourceLanguage,
+  );
+  const allMissingIds = [...finalCheck.missingIds, ...finalCheck.invalidIds].sort((a, b) => a - b);
+
+  return {
+    result: {
+      provider: lastProvider,
+      modelUsed: lastModel,
+      translations: finalCheck.validTranslations,
+      latencyMs: totalLatencyMs,
+      estNeurons: totalNeurons,
+      fallbackUsed: anyFallback,
+      byokUsed: anyByok,
+    },
+    routeReason: finalCheck.complete
+      ? lastRouteReason || `Translated ${finalCheck.translated}/${finalCheck.total} segments (${normTgt}).`
+      : `${lastRouteReason || "Partial translation"} (${finalCheck.translated}/${finalCheck.total} segments translated; ${allMissingIds.length} missing).`,
+    coverage: {
+      total: finalCheck.total,
+      translated: finalCheck.translated,
+      missing_ids: allMissingIds,
+      complete: finalCheck.complete,
+    },
+    fallbackEvents,
+    partialError: finalCheck.complete ? null : lastErrorMsg || finalCheck.reason || "Some caption segments could not be translated.",
+  };
 }

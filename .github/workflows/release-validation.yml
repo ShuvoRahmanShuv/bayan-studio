@@ -1,0 +1,49 @@
+name: Bayan Studio Release Validation Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-version-web-worker:
+    name: Version Parity, Web Build, SEO & Worker Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify cross-platform single-source version parity
+        run: node scripts/sync-version.mjs --check
+
+      - name: Install & build Frontend + 27 SEO pages + validator
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install & typecheck Cloudflare Worker
+        working-directory: worker
+        run: |
+          npm ci
+          npm run typecheck
+
+      - name: Verify Microsoft Store manifest template & Partner Center identity integrity
+        run: |
+          node -e "
+            const fs = require('fs');
+            const id = JSON.parse(fs.readFileSync('desktop/store/partner-center-identity.json', 'utf8'));
+            if (!id.verifiedFromPartnerCenter || id.storeId !== '9MZNZZ27GZFW' || id.identityName !== 'ShuvoRahmanShuv.BayanStudio') {
+              throw new Error('Partner Center Store identity drift detected');
+            }
+            console.log('Store identity verified:', id.identityName, id.storeId);
+          "

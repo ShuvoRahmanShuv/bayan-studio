@@ -60,3 +60,11 @@ Assuming **Realistic Active Creator Usage = 10 translated min/day** (e.g., 4–6
 2. **Stage 2 — Post-Paddle Launch (Once Revenue Covers `$35–$100/mo` Dedicated Groq Developer Pool):**
    - Activate `$1.99` Credit Pack, `$2.99/mo` Creator (`150 min/day`), and `$5.99/mo` Pro (`300 min/day`) on dedicated Groq Developer billing with hard monthly spend ceiling.
    - Optionally raise Free Account / Guest `daily_audio_minutes` in `plan_daily_configs` toward the `150 / 300 min/day` target once organic paid conversion funds the free pool safely.
+
+---
+
+## 5. V8.4.0 Capacity Protection & Circuit-Breaker Addendum
+
+- **KV-Backed Provider Circuit Breakers (`worker/src/providers/circuitBreaker.ts`):** When Groq, Cloudflare Workers AI, opt-in Gemini, or opt-in OpenRouter returns `429` or sustained `5xx` errors, the Worker places that provider into a bounded cooldown window instead of burning retries and Worker CPU wall time on every user chunk.
+- **Zero Paid Fallback Preserved:** All V8.4.0 failover paths and missing-segment translation recovery passes stay strictly inside verified `$0` / free-tier providers (`Groq` ↔ `Cloudflare Workers AI ZDR` ↔ explicit opt-in `Gemini Free` / `OpenRouter :free`). No paid API keys or metered cloud fallbacks are ever invoked automatically.
+- **Scale Projections Unchanged:** The verified `10 / 100 / 500 / 1,000 / 10,000 DAU` projections above remain the authoritative baseline for V8.4.0 (`30 min/day` Guest and `60 min/day` Free Account enforced server-side with `06:00 AM BST` / `00:00 UTC` daily reset).

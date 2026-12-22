@@ -1221,6 +1221,10 @@
 
   .timeline-scroll {
     overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--bg-canvas);
@@ -1298,8 +1302,8 @@
     background: var(--bg-surface);
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 11rem);
-    min-height: 520px;
+    max-height: calc(100dvh - 7.5rem);
+    min-height: min(460px, calc(100dvh - 7.5rem));
     overflow: hidden;
   }
 
@@ -1310,6 +1314,7 @@
     padding: 0.4rem;
     border-bottom: 1px solid var(--border-subtle);
     background: var(--bg-elevated);
+    flex-shrink: 0;
   }
 
   .inspector-tab {
@@ -1330,12 +1335,17 @@
   }
 
   .inspector-pane {
-    padding: 0.9rem;
+    padding: 0.9rem 0.9rem 1.5rem;
     overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: auto;
+    touch-action: pan-y pinch-zoom;
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .captions-filter-bar {
@@ -1742,11 +1752,26 @@
   /* RESPONSIVE LAYOUTS */
   @media (max-width: 1180px) {
     .editor-split {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .inspector-col {
       max-height: none;
-      min-height: 440px;
+      min-height: 0;
+      overflow: visible;
+      overscroll-behavior: auto;
+    }
+    .inspector-pane {
+      overflow-y: visible;
+      overflow-x: visible;
+      flex: none;
+      min-height: auto;
+      height: auto;
+      touch-action: auto;
+      padding-bottom: 1.75rem;
+    }
+    .segments-list {
+      overflow: visible;
+      overscroll-behavior: auto;
     }
   }
 
@@ -2221,10 +2246,15 @@
   /* =====================================================================
      V8.0 CINEMA SUBTITLE LAB — NLE WORKSTATION & UNSLOP LAYER
      ===================================================================== */
+  html:has(.studio-body) {
+    scroll-behavior: auto;
+  }
+
   .studio-body {
     background: var(--bg-canvas);
     color: var(--text-primary);
-    overscroll-behavior: none;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: auto;
   }
 
   .studio-shell {
@@ -2853,7 +2883,7 @@
     .studio-main {
       width: 100%;
       min-width: 0;
-      padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+      padding: 12px 12px calc(112px + env(safe-area-inset-bottom, 0px));
     }
 
     .studio-hero-head {
@@ -2864,14 +2894,17 @@
     }
 
     .studio-sidebar {
-      transition: transform var(--t-drawer);
+      transition: transform var(--t-drawer), visibility 0s linear 260ms;
       touch-action: pan-y;
       padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       pointer-events: none;
+      visibility: hidden;
     }
 
     .studio-sidebar.open {
       pointer-events: auto;
+      visibility: visible;
+      transition: transform var(--t-drawer), visibility 0s linear 0s;
     }
 
     .studio-sidebar[data-swiping] {
@@ -2962,15 +2995,20 @@
     .inspector-tab {
       min-block-size: 40px;
     }
+
+    .segment-textarea {
+      resize: none;
+      touch-action: pan-y pinch-zoom;
+      overscroll-behavior: auto;
+    }
   }
 
-  /* Scroll containment, press feedback, anti-CLS & Break-UI guards */
+  /* Scroll containment only on independent overlay/sidebar scrollers (never trap editor scroll chaining) */
   .studio-sidebar,
-  .segments-list,
   .acc-cloud-projects-list,
-  .inspector-col,
   .sidebar-recent-list {
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .ai-pill,

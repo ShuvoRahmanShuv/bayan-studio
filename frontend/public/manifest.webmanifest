@@ -9,7 +9,12 @@
   "orientation": "any",
   "background_color": "#161513",
   "theme_color": "#161513",
-  "categories": ["productivity", "video", "utilities", "education"],
+  "categories": [
+    "productivity",
+    "video",
+    "utilities",
+    "education"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -35,5 +40,6 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ]
+  ],
+  "version": "8.4.0"
 }

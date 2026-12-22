@@ -13,7 +13,7 @@ export interface BurnInOptions {
   resolution: "original" | "1080p" | "720p";
   includeSpeakers: boolean;
   burnIn: boolean;
-  onProgress: (pct: number, stage: string) => void;
+  onProgress: (pct: number, stage: string, phase?: "preparing" | "rendering" | "encoding" | "muxing" | "finalizing") => void;
   isCancelled: () => boolean;
 }
 
@@ -425,7 +425,7 @@ async function probeSupportedH264Config(width: number, height: number, fps: numb
 }
 
 export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promise<BurnInResult> {
-  opts.onProgress(3, "Loading source media for on-device rendering…");
+  opts.onProgress(3, "Preparing source media for on-device export…", "preparing");
 
   const mediaUrl = URL.createObjectURL(opts.mediaBlob);
   const video = document.createElement("video");
@@ -433,16 +433,36 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
   video.playsInline = true;
   video.preload = "auto";
   video.src = mediaUrl;
+  video.load();
 
   let duration = 0;
   let srcW = 1280;
   let srcH = 720;
+  let canvas: HTMLCanvasElement | null = null;
 
   try {
     if (opts.mediaKind === "video") {
       await new Promise<void>((resolve, reject) => {
-        video.onloadeddata = () => resolve();
-        video.onerror = () => reject(new Error("Could not decode source video in browser"));
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(loadTimer);
+          resolve();
+        };
+        const fail = (msg: string) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(loadTimer);
+          reject(new Error(msg));
+        };
+        const loadTimer = window.setTimeout(() => {
+          if (video.readyState >= 1 && video.videoWidth > 0) done();
+          else fail("Timed out loading source video for local MP4 export. Re-select the source file or lower export resolution.");
+        }, 15_000);
+        video.onloadeddata = done;
+        video.oncanplay = done;
+        video.onerror = () => fail("Browser could not decode source video codec for export.");
       });
       duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
       srcW = video.videoWidth || 1280;
@@ -462,7 +482,7 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
     const fps = 24;
     const bitrate = width >= 1920 ? 4_500_000 : width >= 1280 ? 2_400_000 : 1_500_000;
 
-    const canvas = document.createElement("canvas");
+    canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -471,7 +491,7 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
     // Primary path: Hardware-accelerated WebCodecs H.264 + AAC -> portable .mp4 via mp4-muxer
     const videoConfig = await probeSupportedH264Config(width, height, fps, bitrate);
     if (videoConfig && typeof VideoFrame !== "undefined") {
-      opts.onProgress(8, `Initializing on-device H.264 WebCodecs encoder (${width}×${height})…`);
+      opts.onProgress(8, `Initializing H.264 encoder (${width}×${height})…`, "encoding");
 
       let audioConfig: AudioEncoderConfig | null = null;
       if (audioBuffer && typeof AudioEncoder !== "undefined" && typeof AudioData !== "undefined") {
@@ -578,12 +598,12 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
         }
 
         if (i % 6 === 0 || i === totalFrames - 1) {
-          const pct = Math.min(86, 10 + Math.round((i / totalFrames) * 76));
-          opts.onProgress(pct, `Rendering subtitled frames (${i + 1}/${totalFrames})…`);
+          const pct = Math.min(84, 10 + Math.round((i / totalFrames) * 74));
+          opts.onProgress(pct, `Rendering captions & encoding frames (${i + 1}/${totalFrames})…`, "rendering");
         }
       }
 
-      opts.onProgress(88, "Encoding audio & finalizing MP4 container…");
+      opts.onProgress(86, "Encoding AAC audio track…", "encoding");
       await videoEncoder.flush();
       videoEncoder.close();
 
@@ -622,9 +642,14 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
       }
 
       if (encodeError) throw encodeError;
+      opts.onProgress(94, "Muxing H.264 + AAC into portable MP4 container…", "muxing");
       muxer.finalize();
+      opts.onProgress(98, "Finalizing MP4 file…", "finalizing");
       const mp4Blob = new Blob([target.buffer], { type: "video/mp4" });
-      opts.onProgress(100, "MP4 export ready!");
+      if (mp4Blob.size < 256) {
+        throw new Error("MP4 muxing produced an empty file. Please retry with 720p resolution.");
+      }
+      opts.onProgress(100, "MP4 export ready for download!", "finalizing");
       return {
         blob: mp4Blob,
         encoderUsed: `webcodecs_${videoConfig.codec}${audioConfig ? "+aac" : ""}`,
@@ -726,6 +751,13 @@ export async function renderBurnedInVideoClientSide(opts: BurnInOptions): Promis
       height,
     };
   } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     URL.revokeObjectURL(mediaUrl);
   }
 }
