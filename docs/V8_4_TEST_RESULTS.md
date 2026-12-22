@@ -77,8 +77,8 @@
 - `BayanStudio-Android.apk` (`8,846,088 B`, SHA-256 `a21907a7f4dc3589d0c68728e0fe8c7cdd45234f3ce17a884148aae30239de55`): `apksigner verify --verbose` PASS (`v1=true`, `v2=true`, `1 signer`); `com.bayanstudio.app`, `versionCode 840`, `versionName 8.4.0`, `minSdk 23`, `targetSdk 35`.
 - `BayanStudio-Android.aab` (`8,614,165 B`, SHA-256 `029504439a2b1bf32af39b891fdc6def6be2d34fa718321cdd127c37b38b0253`): signed release Play bundle built cleanly (`signReleaseBundle`).
 - **Pipeline Bug Caught & Hardened:** `build-release-candidates.ps1` previously allowed Gradle to fall back to `app-release-unsigned.apk` when signing environment variables were not pre-populated in the calling shell. Hardened `scripts/build-release-candidates.ps1` to securely load `~/.bayan-studio-signing/bayan-release.jks` into process-scoped env vars (cleared in `finally`), exclude `*-unsigned.apk`, and enforce a mandatory `apksigner.jar verify` gate before staging.
-- `BayanStudio-Setup.exe` (`92,929,571 B`, SHA-256 `ea5ac0fca96141881349e2d5a7f307c025b87e9edbfd107339f46bcedc4e0075`): Electron x64 NSIS installer built cleanly.
-- `BayanStudio-v8.4.0.0-x64-Store.msix` (`126,913,595 B`, SHA-256 `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79`): unpacked `AppxManifest.xml` verified exact Partner Center Identity `ShuvoRahmanShuv.BayanStudio`, Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`, Version `8.4.0.0`, `elevate.exe` count `0`, unsigned for Store submission.
+- `BayanStudio-Setup.exe` (`122,968,048 B`, SHA-256 `ed974e1addb7582829942e2cef5e8a8d6730e66abd1147107e09c5e4ff2d5343`): Electron `45.8.2` x64 NSIS installer built cleanly (`0` Electron runtime High CVEs).
+- `BayanStudio-v8.4.0.0-x64-Store.msix` (`165,276,600 B`, SHA-256 `c458889ebf8bfcf00075552105b552c572561a087047877b850901b0afbb2668`): Electron `45.8.2` Store MSIX verified Partner Center Identity `ShuvoRahmanShuv.BayanStudio`, Publisher `CN=B56CCAA0-88DD-452A-A0AF-E1D78ABDA2A5`, Version `8.4.0.0`, `45` assets, `elevate.exe` count `0`, unsigned for Store submission.
 
 ---
 
@@ -118,21 +118,28 @@
    - Verified exhausted guest daily quota (`1800/1800 s` in local D1) returned **`429 DAILY_QUOTA_EXHAUSTED`** with `06:00 AM BST (Bangladesh, UTC+6)` reset label.
    - *(Distinct from real live upstream tests: Groq primary `ar-msa → bn`, Cloudflare ZDR failover `ar-msa → bn`, and Groq+Cloudflare `ar-msa → en` were verified live against the currently deployed `v8.3.0` Worker in Section 4B above; V8.4.0 Worker live smoke testing waits until owner approves promotion.)*
 
-### B. Windows Installer Isolation Check & Release Integrity
-- **Host Isolation Check:** `WindowsSandbox.exe` is `NOT_AVAILABLE` on this machine, and an existing stable installation is present at `C:\Users\HP\AppData\Local\Programs\Bayan Studio\Bayan Studio.exe` (`v4.0.0.0`). To avoid overwriting or modifying the host install, `BayanStudio-Setup.exe` was NOT executed on the host; non-destructive PE/FileVersion inspection confirmed `MZ` PE header (`92,929,571 B`), `FileVersion: 8.4.0`, `ProductName: Bayan Studio`.
+### C. Real-Upstream V8.4.0 Staging Worker Verification (2026-12-22 — `0%` Production Traffic)
+- **Isolated Staging Endpoint:** `https://v84-staging-bayan-studio-api.bayan-studio.workers.dev` (Version ID `f84847f6-4b22-46ea-a207-9b5de56412f6`); verified live production `https://bayan-studio-api.bayan-studio.workers.dev/v1/health` stayed untouched at **`v8.3.0`**.
+- **Command Executed:** `node scratch/v84_staging_real_upstream.mjs` (**Exit `0`, `5/5 PASSED`**, real 10 s `arabic_msa_history.mp3` fixture):
+  1. `groq_primary_ar_to_bn`: `200 OK`, `3.71 s`, Groq `whisper-large-v3-turbo` → `qwen/qwen3.8-27b`, `coverage: 2/2 (complete: true)`, `diagnostic_id: diag_4e586dce441b`, Bangla output verified, single `12 s` charge.
+  2. `idempotent_replay_zero_double_charge`: `200 OK`, `541 ms`, **`0 s` extra charge** (`12 s → 12 s`).
+  3. `cloudflare_zdr_fallback_ar_to_bn`: `200 OK`, `7.63 s`, Cloudflare `@cf/openai/whisper-large-v3-turbo` → `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, **`zdr: true`**, `coverage: 2/2 (complete: true)`, Bangla output verified, `12 s` charge.
+  4. `groq_primary_ar_to_en`: `200 OK`, `14.36 s`, Groq ASR → Cloudflare `llama-4-scout`, `coverage: 2/2 (complete: true)`, English output verified (`"Imam Ibn Taymiyyah was born in the city of Harran in 661 AH"`), `12 s` charge.
+  5. `controlled_failure_zero_charge_zero_paid_fallback`: Invalid session BYOK Groq key → `401 BYOK_AUTH_FAILED`, **`0 s` extra charge** (`36 s → 36 s`), zero paid fallback.
+
+### D. Electron `45.8.2` Isolated Runtime Launch & Updated SHA-256s (2026-12-22)
+- **Isolated Launch Smoke Test (`v84_electron45_isolated_smoke.mjs`, Exit `0`, temp `--user-data-dir`, host `v4.0.0` install verified untouched):**
+  - Runtime: Electron `45.8.2` (`Chrome/156.0.8078.159`), loaded `http://127.0.0.1:<port>/studio/?v=8.4.0`, `versionSubtitle: "v8.4.0 · Windows x64"`, `crossOriginIsolated: true`, `usageLabel: "0 / 30 min today"`, `bayanDesktop.appVersion: "8.4.0"`, `storeId: "9MZNZZ27GZFW"`, `hasNodeRequire: false`, `hasNodeProcess: false`, loopback DNS-rebinding `Host` guard returned `403`, `cleanExitCode: 0`, `AsarBuildToolHits: 0`.
 - **Recalculated Candidate SHA-256 Integrity (4/4 Exact Match against `SHA256SUMS.txt` & `RELEASE_MANIFEST.json`):**
   - `BayanStudio-Android.apk` (`8,846,088 B`): `a21907a7f4dc3589d0c68728e0fe8c7cdd45234f3ce17a884148aae30239de55` (`apksigner` PASS)
   - `BayanStudio-Android.aab` (`8,614,165 B`): `029504439a2b1bf32af39b891fdc6def6be2d34fa718321cdd127c37b38b0253`
-  - `BayanStudio-Setup.exe` (`92,929,571 B`): `ea5ac0fca96141881349e2d5a7f307c025b87e9edbfd107339f46bcedc4e0075`
-  - `BayanStudio-v8.4.0.0-x64-Store.msix` (`126,913,595 B`): `cac4cb172ae0ac983163cfa779478753c3ed9447563b6075dfb90853006afc79`
+  - `BayanStudio-Setup.exe` (`122,968,048 B`): `ed974e1addb7582829942e2cef5e8a8d6730e66abd1147107e09c5e4ff2d5343`
+  - `BayanStudio-v8.4.0.0-x64-Store.msix` (`165,276,600 B`): `c458889ebf8bfcf00075552105b552c572561a087047877b850901b0afbb2668`
 
 ---
 
-## 6. Remaining Open Items Before/After Promotion (Honest Status)
+## 6. Remaining Owner Actions Before/After Promotion (Honest Status)
 
-1. **Physical Android Feedback (Completed by Owner):** Physical Samsung Galaxy A24 APK testing has already been completed by the owner; any reported issue will be addressed tomorrow.
-2. **Interactive Windows Installer Test (`BayanStudio-Setup.exe`):** Pending manual test in Windows Sandbox, a clean Windows VM, or an alternate install directory on a test account (not executed on host to protect existing install).
-3. **Microsoft Store Partner Center Upload & Certification (`BayanStudio-v8.4.0.0-x64-Store.msix`):** Checklist verified (`PASS`), submission intentionally held pending explicit owner approval (`9MZNZZ27GZFW` stays live on `8.2.0.0` until Microsoft certifies `8.4.0.0`).
-4. **API Key Rotation (`SEC-10` — Deferred to Tomorrow):** Intentionally deferred per owner instruction; rotate exposed keys tomorrow via interactive `npx wrangler secret put`.
-5. **Electron Major Upgrade (`35.7.5 → 42+/45+`):** Deferred to a dedicated post-V8.4 desktop maintenance release (mitigated by `sandbox: true` & loopback containment in V8.4.0).
-6. **Live V8.4.0 Worker Post-Promotion Smoke Test:** Runs immediately after owner approves V8.4.0 production promotion.
+1. **API Credential Rotation (Owner Action Today):** Rotate previously chat-exposed Groq, Gemini, OpenRouter, Azure (if any), and Cloudflare API tokens in provider dashboards and update Worker secrets via interactive `npx wrangler secret put` (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, plus optional `GUEST_TOKEN_SECRET` and `ADMIN_DASHBOARD_KEY`).
+2. **Interactive Windows NSIS Setup Wizard Check (`BayanStudio-Setup.exe`):** Electron `45.8.2` app runtime launch passed in isolation; running the `.exe` setup wizard itself remains a manual check in Windows Sandbox / a clean VM so your existing host `v4.0.0` install is not overwritten.
+3. **Owner Final YES Approval:** Upon approval, merge `feat/v8.4-universal-release` into `main`, update `version.json` to `v8.4.0`, publish GitHub Release `v8.4.0`, deploy `v8.4.0` Worker + Cloudflare Pages `main`, and owner uploads `BayanStudio-v8.4.0.0-x64-Store.msix` to Microsoft Partner Center (`9MZNZZ27GZFW` stays on `8.2.0.0` until Microsoft certifies `8.4.0.0`).
