@@ -1,47 +1,86 @@
-# Bayan Studio — Privacy Policy & Exact Network Data Flow
+# Bayan Studio — Privacy Architecture & Exact Network Data Flow
 
-**Effective Version:** Bayan Studio v4.0.0 (Public Web, PWA, Windows Desktop, Android App)
+**Applies To:** Bayan Studio `v8.4.0` (Web, Installable PWA, Windows Desktop Electron `45.8.2` & Microsoft Store MSIX `8.4.0.0`, Signed Android Capacitor App `versionCode 840`) and Cloudflare Worker API `v8.4.0` (`https://bayan-studio-api.bayan-studio.workers.dev`).
 
-This document describes the **actual verified network and storage behavior** of Bayan Studio without exaggerated marketing claims.
-
----
-
-## 1. What Never Leaves Your Device
-
-In Bayan Studio's default **On-Device AI Mode** (Public Web, PWA, Android App, and Standalone Windows Desktop) and **Local Native Turbo Mode**:
-
-- **Your uploaded videos and audio recordings:** Remain strictly inside your device's RAM and local IndexedDB / local filesystem. They are **never uploaded** to any Bayan Studio server, Cloudflare server, Hugging Face server, or third-party AI API.
-- **Your transcribed text, Arabic/Urdu/multilingual subtitles, scholarly glossary, and custom style presets:** Stored locally in your browser's IndexedDB (`bayan_studio_v4_db`) or local SQLite database.
-- **Your rendered subtitled MP4 exports:** Encoded completely on your device (WebCodecs H.264/AAC or local FFmpeg QSV/libx264) and saved directly to your device's Downloads / chosen folder.
-- **Analytics, Tracking, Accounts & Telemetry:** **None.** Bayan Studio has zero user accounts, zero login walls, zero Google Analytics, zero advertising SDKs, and zero crash-telemetry beacons.
+This document describes the **verified runtime storage, consent, and network behavior** observed directly in the source code (`frontend/src/engine/`, `worker/src/`, `mobile/android/app/src/main/java/com/bayanstudio/app/`, `desktop/main.cjs`, and `backend/app/`).
 
 ---
 
-## 2. Exact External Network Requests Made (And When)
+## 1. What Always Stays Local on Your Device
 
-Bayan Studio is completely transparent about every outbound network request that CAN happen while online:
+Across **both** Cloud AI Mode and Desktop Local AI Mode:
 
-| Destination | Purpose | When It Happens | Can It Be Blocked Offline? |
-|---|---|---|---|
-| **Static Web Host** (`*.pages.dev` / GitHub Pages) | Downloads the `~812 KB` Bayan Studio HTML/JS/CSS/icon application shell | First visit & periodic Service Worker background update | Yes — after first load, `sw.js` serves the app shell offline |
-| **Hugging Face Hub CDN** (`huggingface.co`, `cdn-lfs*.hf.co`) | Downloads open-source ONNX Whisper / Opus-MT / NLLB-200 model weight files (`42 MB – 870 MB`) | **Only on demand** when you click Download in **AI Models** or process your first video before models are cached | **Yes** — cached permanently in `transformers-cache`; enabling **OFFLINE LOCKED** blocks all remote fetches (`env.allowRemoteModels = false`) |
-| **jsDelivr CDN** (`cdn.jsdelivr.net/npm/onnxruntime-web@...`) | Downloads the ONNX Runtime Web `.wasm` engine binary once | First AI model initialization in browser | **Yes** — cached automatically via `env.useWasmCache = true` inside browser Cache API |
-| **Google Fonts** (`fonts.googleapis.com`, `fonts.gstatic.com`) | Optional webfont styling (`IBM Plex Sans`, `Noto Naskh Arabic`) | Online page loads | **Yes** — falls back seamlessly to local OS fonts (`Segoe UI`, `Tahoma`, `Arial`) when offline |
-| **GitHub Releases** (`github.com/.../releases`) | Only if you manually click the Windows `.exe` or Android `.apk` download link in Settings | User click only | Never automatic |
+- **Original video files (`MP4`, `MOV`, `MKV`, `WebM`):** Never uploaded to Bayan Studio servers, Cloudflare R2 (intentionally disabled), or any third-party AI API. Video frames stay strictly in local browser memory / IndexedDB (`bayan_studio_v4_db`) or local device storage.
+- **Burned-in MP4 rendering:** Executed 100% locally via browser WebCodecs (`H.264/AAC` + `mp4-muxer`), AndroidX Media3 `Transformer` + OpenGL ES `BayanSubtitleOverlay` (hardware-accelerated on Android), or local FFmpeg (`h264_qsv` / `libx264` + `libass`) in the optional Python desktop sidecar.
+- **Local projects & editing:** Guest users require no account; all caption edits, custom style presets, and media blobs are stored locally on-device unless you explicitly enable optional cloud subtitle sync.
 
 ---
 
-## 3. Data Deletion & Temporary Media Hygiene
+## 2. Two Execution Modes & Consent Boundaries
 
-- Deleting any project in Bayan Studio immediately removes its source video `Blob`, caption segments, and linked export `Blob`s from IndexedDB (or local disk + SQLite in Native Turbo mode) and revokes active `blob:` object URLs.
-- Deleting any AI model in the **AI Models** tab immediately removes its cached entries from `transformers-cache`.
-- In Local Native Turbo mode, temporary FFmpeg working directories (`work_dir`) are isolated per job/export and cleaned up automatically after rendering completes or fails.
+### A. Cloud AI Mode (Default on Web, Mobile Browser & Android App)
+
+Designed so 3–6 GB RAM phones and browsers do not download multi-hundred-megabyte AI models:
+
+1. **Audio-Only Extraction:** Only compact extracted mono audio chunks (`<= 60 s` client target; server hard caps `<= 4 MB` and `<= 95 s` per chunk, `<= 660 s` per job) are sent over HTTPS to the Cloudflare Worker gateway (`POST /v1/transcribe-chunk`). Zero video frames are transmitted.
+2. **Explicit Audio Consent:** The client gates Cloud AI transcription behind explicit user audio consent (`bayan_cloud_ai_consent_v1`).
+3. **Default Zero-Data-Retention / Non-Training Providers:**
+   - **Groq Speech & Translation API (Primary when configured):** Contractually does not train on API audio/text (ZDR toggle in GroqConsole Data Controls).
+   - **Cloudflare Workers AI (Automatic ZDR Failover):** Zero Data Retention; audio is discarded immediately after inference and never used for training.
+   - **Microsoft Azure AI Speech F0 (Optional Standby):** Real-time REST for `<= 60 s` WAV/OGG when configured.
+4. **Opt-In Training-Eligible Free Providers (Disabled by Default):**
+   - **Google Gemini Free Tier** (`gemini-3.5-transcribe`, `gemini-3.5-flash-lite`) — Google's Free Tier terms permit review/training outside EEA/UK. Strictly blocked server-side unless the client explicitly sends `allowGeminiFreeTierConsent === true`.
+   - **OpenRouter `:free` Models** (`openrouter/free`, `:free` allowlist only) — Text-only translation (never receives audio). Strictly blocked server-side unless the user explicitly opts in or supplies a personal BYOK key.
+5. **Optional Session-Only BYOK (Bring Your Own Key):**
+   - Personal API keys entered in Studio Settings are kept in browser `window.sessionStorage` (cleared when the tab closes) and sent per-request via `X-Bayan-BYOK-*` HTTPS headers.
+   - The Worker holds BYOK headers strictly in transient request memory: they are never stored in D1/KV, never logged, and never echoed in responses, and BYOK requests bypass the shared D1 idempotency cache.
+
+### B. Optional Desktop Local AI Mode (Offline-Capable on `>= 8 GB` PCs)
+
+- Runs OpenAI Whisper (`tiny`, `small`, `large-v3-turbo`) and Opus-MT (`ar→en`) or NLLB-200 (`CC-BY-NC-4.0`, non-commercial) directly on the user's machine via `@huggingface/transformers` (WebGPU/WASM) or the optional local Python `faster-whisper` / CTranslate2 backend (`START_BAYAN_STUDIO.bat`).
+- Enabling **Strict Offline Mode** (`env.allowRemoteModels = false` in browser / `BAYAN_OFFLINE_MODE=true` in Python) prevents remote model fetches once weights are cached locally.
 
 ---
 
-## 4. Security Hardening Summary
+## 3. Exact Server-Side Storage (`Cloudflare D1` & `KV`)
 
-- **Zero Secrets in Frontend or Repository:** No API keys, signing keystores, or passwords exist in source code or static bundles.
-- **HTTP Security Headers (`frontend/public/_headers`):** Enforces `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: credentialless`, `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), geolocation=(), microphone=(self)`.
-- **Path-Traversal Prevention:** Both the optional local FastAPI server and the Electron desktop asset server validate resolved file paths against their root directory before serving any file.
-- **No Silent Cloud Fallbacks:** Paid cloud APIs (OpenAI, Gemini, Deepgram) are never enabled or silently called; all default providers are 100% on-device.
+| Store / Table | Data Stored | Retention & Scope |
+| --- | --- | --- |
+| `jobs`, `job_owners` (D1) | `job_id`, SHA-256 `session_hash`, `owner_key`, source/target language, duration, chunk count, provider/model names, status | Operational job status & IDOR ownership enforcement; zero raw IPs, zero audio/video bytes. |
+| `chunk_cache` (D1) | Short-lived idempotent JSON caption response (`<= 128 KB`) keyed by chunk hash | **15-minute TTL** (pruned automatically) so mobile retries do not burn duplicate free quota; bypassed for BYOK. |
+| `daily_usage`, `daily_audio_usage`, `ip_daily_usage`, `QUOTA_KV` | Aggregate daily provider counters, server-signed HMAC guest & account daily allowances (`30 min/day` Guest / `60 min/day` Free Account, `06:00 AM BST` reset), KV circuit-breaker cooldowns (`cb:open:<providerId>`) | Atomic Reserve → Settle/Refund fair-use budget enforcement & failover; zero paid fallback. |
+| `users`, `auth_sessions`, `password_reset_tokens` (D1) | **Optional accounts only:** email, display name, PBKDF2-SHA256 (100,000 iterations) password hash, SHA-256 hashed session/reset tokens | Created only if the user chooses to register. Guest Mode needs no account. |
+| `user_projects`, `saved_projects`, `user_preferences` (D1) | **Opt-in subtitle-only JSON** (`<= 256 KB`/project: caption text, timestamps, styling JSON) | Synced only when opted in. Never stores video or audio files. |
+| `security_audit_logs`, `product_events` (D1) | Non-PII security event counters (`csrf_rejected`, `idor_denied`, `rate_limit_triggered`, etc.) and allowlisted first-party funnel event names (`studio_launch`, `mp4_exported`, `installer_download_clicked`, etc.) + truncated SHA-256 hash | Strictly non-PII allowlist (`worker/src/analytics.ts`, `worker/src/security.ts`). Never records file names, transcripts, audio, emails, or third-party ad trackers. |
+| `feedback_submissions` (D1) | User-submitted feedback category, message, optional contact email, page path | Created only when a user submits the `/contact/` feedback form. |
+| `billing_subscriptions`, `billing_webhook_events` (D1) | Paddle Billing webhook state (`checkout_live: false`; paid checkout not active) | Schema-ready; zero active paid billing. |
+
+### User Data Controls (Accounts)
+
+- **Export:** Authenticated users can download their full stored JSON export (`GET /v1/auth/export`) from Studio Account Settings.
+- **Permanent Deletion:** Authenticated users can permanently delete their account (`DELETE /v1/auth/account`), cascading deletion across `auth_sessions`, `password_reset_tokens`, `user_projects`, `account_usage`, and `billing_subscriptions`.
+
+---
+
+## 4. Exact Outbound Network Destinations
+
+| Destination | Purpose | Trigger | Works Offline? |
+| --- | --- | --- | --- |
+| `bayan-studio.pages.dev` | Static HTML/JS/CSS/icon PWA shell & public docs | First load & SW update | Yes (`sw.js` caches app shell) |
+| `bayan-studio-api.bayan-studio.workers.dev` | Cloud AI audio transcription/translation gateway, optional accounts, opt-in subtitle sync, funnel counters | Cloud AI jobs, optional sign-in/sync, page/funnel events | Not required in Desktop Local Offline Mode |
+| `huggingface.co` / `cdn-lfs*.hf.co` | On-demand download of local ONNX/CT2 Whisper, Opus-MT, or NLLB-200 weights | Only when user downloads local models | Yes once cached in `transformers-cache` / `models/` |
+| `cdn.jsdelivr.net` | ONNX Runtime Web `.wasm` binaries (browser Local AI) | First browser Local AI run | Cached via browser Cache API |
+| `fonts.googleapis.com` / `fonts.gstatic.com` | 7 SIL OFL webfonts (`Newsreader`, `Instrument Sans`, `IBM Plex Mono`, `IBM Plex Sans Arabic`, `Amiri`, `Noto Naskh Arabic`, `Noto Sans Bengali`) | Online page loads | Falls back cleanly to OS fonts offline |
+| `github.com/ShuvoRahmanShuv/bayan-studio/releases` | Downloading Windows `.exe` or Android `.apk`/`.aab` installers | Explicit user click only | Never automatic |
+
+---
+
+## 5. Security Controls Verified in Code
+
+- **No committed secrets:** API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, etc.) live exclusively in Cloudflare Workers Encrypted Secrets; Android signing keystores live outside the repository and are excluded via `.gitignore`.
+- **HTTP Security Headers (`frontend/public/_headers`):** Calibrated `Content-Security-Policy`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`. COOP (`same-origin`) and COEP (`credentialless`) are scoped exclusively to `/studio*` so public pages and sitemaps remain crawler-safe.
+- **Worker Response Header Accuracy:** Uses truthful `X-Bayan-Retention: provider-disclosed` alongside per-response `privacy_applied.zero_data_retention`.
+- **Signed Guest Tokens, CSRF & Sandboxing:** HMAC-SHA256 server-signed guest tokens, `Origin` + `X-Bayan-Requested-With: BayanStudio` CSRF checks, binary audio magic-byte validation (`415`), Electron `45.8.2` (`sandbox: true`, loopback `Host` guard, `path.sep` traversal guard), Android (`allowBackup="false"`, `usesCleartextTraffic="false"`, scoped `file_paths.xml`, HTTPS allowlist), and Python sidecar loopback `Host` guard.
+- **Strict CORS allowlist (`worker/src/index.ts`):** Permits only `https://bayan-studio.pages.dev`, preview subdomains `*.bayan-studio.pages.dev`, Capacitor/Electron localhost origins, and native clients without an `Origin` header.
+- **Path-traversal guards:** Both `desktop/main.cjs` and `backend/app/` validate resolved file paths against their root directory before serving files.
+- **Zero silent paid fallbacks:** Hard daily/monthly budget ceilings (`DAILY_NEURON_BUDGET`, `GROQ_DAILY_AUDIO_SEC_BUDGET`, `OPENROUTER_DAILY_REQ_BUDGET`, `assertStrictlyFreeOpenRouterModel`) return `HTTP 429` cleanly rather than falling back to billed endpoints.

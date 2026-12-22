@@ -1,4 +1,4 @@
-# Bayan Studio v8.3.0 — Security Threat Model & Data-Flow Architecture
+# Bayan Studio v8.4.0 — Security Threat Model & Data-Flow Architecture
 
 **Framework Alignment:** OWASP Top 10 (2021/2025), OWASP API Security Top 10 (2023), OWASP ASVS L2, Cloudflare Security Best Practices, Electron Security Checklist, Android OWASP MASVS.
 
@@ -21,7 +21,7 @@
   |
   |=== TRUST BOUNDARY 2: Cloudflare Worker API Gateway (bayan-studio-api.bayan-studio.workers.dev) ===|
   v
-[Cloudflare Worker v8.3.0]
+[Cloudflare Worker v8.4.0]
   |-- Auth & Sessions: PBKDF2-SHA256 (100k) + SHA-256 hashed 32-byte tokens + HttpOnly Cookie
   |-- Guest Identity: Server-signed HMAC-SHA256 guest token (bayan_guest cookie / X-Bayan-Guest-Token)
   |-- Input Guards: Streaming byte limits, binary audio magic-byte validation, filename sanitization
@@ -75,6 +75,6 @@
 | Surface | Threat Scenario | V8.4.0 Mitigation |
 |---|---|---|
 | **Microsoft Store MSIX (`8.4.0.0`)** | Bundling unsigned elevation helpers (`elevate.exe`) or triggering unapproved self-updaters inside a Store-managed package (violating Microsoft Store Policy 10.2.2) | Automated MSIX post-build verification asserts `elevate.exe` count is `0`, package is unsigned for Partner Center Store signing, identity matches `ShuvoRahmanShuv.BayanStudio`, and `updateChecker.ts` disables in-app installer downloads inside MSIX (directing Store users to Microsoft Store updates). |
-| **Version & Installer Metadata (`/version.json`)** | Serving stale/unverified installer links or spoofed checksums | Single-source `version.json` separates `latestBuildVersion` (`8.4.0`) from `latestApprovedVersion` (`8.3.0`) until owner approval, and publishes full SHA-256 digests with 1-click copy alongside `SHA256SUMS.txt`. |
+| **Version & Installer Metadata (`/version.json`)** | Serving stale/unverified installer links or spoofed checksums | Single-source `version.json` tracks `latestBuildVersion` and `latestApprovedVersion` (`8.4.0`, live since `2026-12-22`) alongside full SHA-256 digests and `SHA256SUMS.txt`. |
 | **PWA Service Worker (`sw.js`)** | Force-reloading an active Studio tab mid-transcription or mid-MP4 export | `sw.js` only calls `skipWaiting()` on first install or explicit user-confirmed `SKIP_WAITING` action from the non-disruptive `#studio-update-banner`. |
 | **Worker Failover & Diagnostics** | Leaking raw API keys, auth headers, or user audio/transcripts in `FallbackEvent` or `diagnostic_id` logs | `circuitBreaker.ts` and `router.ts` record only structured provider IDs, HTTP status codes, error category enums, and opaque `diagnostic_id` UUIDs. |

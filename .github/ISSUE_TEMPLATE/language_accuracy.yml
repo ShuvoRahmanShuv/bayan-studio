@@ -1,0 +1,37 @@
+name: Language, RTL & Script Accuracy Report
+description: Report Bangla, Arabic dialect, Urdu, Persian, RTL BiDi shaping, or caption font issues.
+labels: ["language-accuracy"]
+body:
+  - type: input
+    id: language_pair
+    attributes:
+      label: Source → Target Language / Dialect
+      placeholder: e.g. Arabic (Egyptian) → Bangla (bn-BD)
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where Did the Issue Occur?
+      options:
+        - Speech Recognition (ASR Transcript)
+        - Subtitle Translation / Glossary Output
+        - Live Studio Preview (Browser CSS / Fonts)
+        - Burned-In MP4 Export (WebCodecs Canvas)
+        - Burned-In MP4 Export (Android Media3)
+        - Burned-In MP4 Export (Local FFmpeg / libass)
+        - Sidecar Subtitle File (.ass / .vtt / .srt)
+    validations:
+      required: true
+  - type: input
+    id: provider_model
+    attributes:
+      label: AI Provider & Model (if applicable)
+      placeholder: e.g. Groq qwen/qwen3.8-27b, Cloudflare Llama 3.3 70B, Local Whisper Small
+  - type: textarea
+    id: sample
+    attributes:
+      label: Observed Output vs. Expected Output
+      description: Paste a short text example (do not share private personal data).
+    validations:
+      required: true

@@ -1,9 +1,9 @@
 # Bayan Studio v8.4.0 — End-to-End Verification & Test Results
 
-**Execution Date:** December 21, 2026  
-**Preview Environment Verified:** `https://v8-4-preview.bayan-studio.pages.dev` (latest immutable deployment `https://f0c51534.bayan-studio.pages.dev`)  
-**Candidate Artifacts Directory:** `releases/v8.4.0-candidate/`  
-**Live Production Status:** Unchanged at `v8.3.0` (`https://bayan-studio.pages.dev/`, `https://bayan-studio-api.bayan-studio.workers.dev/`, GitHub Release `v8.3.0`) pending explicit owner approval.
+**Execution Dates:** December 21–22, 2026  
+**Preview Environment Verified:** `https://v8-4-preview.bayan-studio.pages.dev` (latest immutable deployment `https://aea0b371.bayan-studio.pages.dev`)  
+**Published Release Artifacts:** GitHub Release [`v8.4.0`](https://github.com/ShuvoRahmanShuv/bayan-studio/releases/tag/v8.4.0) (`releases/v8.4.0/`)  
+**Live Production Status (`2026-12-22`):** **LIVE** at `v8.4.0` — Web/PWA `https://bayan-studio.pages.dev/` (`8b69833c`), Worker API `2a994ac3-8275-443b-8571-b286b3157946` (`100%` production traffic, rotated secrets), Microsoft Store Submission 2 (`8.4.0.0`, ID `1152921505702798393`) in certification (public Store remains on `8.2.0.0` until certified).
 
 ---
 
@@ -143,8 +143,8 @@
 
 ---
 
-## 6. Remaining Owner Actions Before/After Promotion (Honest Status)
+## 6. Post-Promotion Status & Remaining Verification Items (`2026-12-22`)
 
-1. **API Credential Rotation (Owner Action Today):** Rotate previously chat-exposed Groq, Gemini, OpenRouter, Azure (if any), and Cloudflare API tokens in provider dashboards and update Worker secrets via interactive `npx wrangler secret put` (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, plus optional `GUEST_TOKEN_SECRET` and `ADMIN_DASHBOARD_KEY`).
-2. **Interactive Windows NSIS Setup Wizard Check (`BayanStudio-Setup.exe`):** Electron `45.8.2` app runtime launch passed in isolation; running the `.exe` setup wizard itself remains a manual check in Windows Sandbox / a clean VM so your existing host `v4.0.0` install is not overwritten.
-3. **Owner Final YES Approval:** Upon approval, merge `feat/v8.4-universal-release` into `main`, update `version.json` to `v8.4.0`, publish GitHub Release `v8.4.0`, deploy `v8.4.0` Worker + Cloudflare Pages `main`, and owner uploads `BayanStudio-v8.4.0.0-x64-Store.msix` to Microsoft Partner Center (`9MZNZZ27GZFW` stays on `8.2.0.0` until Microsoft certifies `8.4.0.0`).
+1. **Completed on `2026-12-22`:** Provider secrets (Groq, Gemini, OpenRouter) rotated and old exposed Dec 9 Cloudflare tokens revoked; `v8.4.0` merged to `main` and tagged; GitHub Release `v8.4.0` published with SHA-256 verified artifacts; Worker `2a994ac3` and Pages `8b69833c` deployed live; isolated UAC NSIS wizard test passed (`BayanV84Test`); Microsoft Partner Center **Submission 2** (`1152921505702798393`, `8.4.0.0` x64) submitted.
+2. **Microsoft Store Certification (Pending Microsoft):** Public Store listing `9MZNZZ27GZFW` serves `8.2.0.0` until Microsoft certifies and publishes `8.4.0.0`; update `microsoftStore.liveStoreVersion` in `version.json` afterward.
+3. **Physical Android Device Check (Pending):** Rebuilt `v8.4.0` APK (`9fb8dd3e...`) passed cold-start emulator check and desktop/mobile touch scrolling tests; physical Samsung Galaxy A24 (4 GB RAM) end-to-end export/scroll test remains open.
