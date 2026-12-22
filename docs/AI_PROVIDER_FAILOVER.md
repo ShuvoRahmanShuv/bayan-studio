@@ -21,3 +21,8 @@ Every upstream error is classified before retrying or failing over:
 1. **Completed stages are never discarded:** If ASR succeeds and translation hits provider exhaustion or partial failure, the ASR transcript and timestamps are returned and persisted in IndexedDB (`status: "partial_translation"`), never lost.
 2. **Zero double-charging:** Source audio quota is settled once per completed ASR chunk; targeted missing-translation retries via `/v1/translate-segments` do not re-debit audio minutes.
 3. **Full Transparency:** Every `/v1/transcribe-chunk` and `/v1/translate-segments` response returns `diagnostic_id`, actual `provider`, `asr_model`, `translation_provider`, `translation_model`, `fallback_used`, and structured `fallback_events[]` surfaced in Studio without logging media or transcripts.
+
+## 4. Live Production Provider State (Verified `2026-12-22`, Worker `v8.4.0`)
+- **Active ZDR Providers:** `groq_speech_api` (primary) and `cloudflare_workers_ai` (automatic ZDR failover).
+- **Opt-In Only (Disabled by Default):** `google_gemini_free_consented` and `openrouter_free_text` (text-only).
+- **Standby:** `azure_speech_f0` (`standby_unconfigured`).

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/SECURITY.md
+    about: Please read SECURITY.md and report security or privacy issues privately instead of opening a public issue.
+  - name: Privacy & Data Flow Documentation
+    url: https://github.com/ShuvoRahmanShuv/bayan-studio/blob/main/docs/PRIVACY_AND_DATA_FLOW.md
+    about: Review what stays local on your device versus what routes through Cloud AI providers.

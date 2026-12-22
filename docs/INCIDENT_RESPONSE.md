@@ -1,6 +1,6 @@
-# Bayan Studio v8.3.0 — Security Incident Response, Rotation & Operations Runbook
+# Bayan Studio v8.4.0 — Security Incident Response, Rotation & Operations Runbook
 
-**Effective Date:** December 21, 2026  
+**Effective Date:** December 22, 2026 (`v8.4.0` live)  
 **Vulnerability Reporting Contact:** GitHub Private Security Advisories at `https://github.com/ShuvoRahmanShuv/bayan-studio/security/advisories/new` (see `SECURITY.md`).
 
 ---
@@ -77,8 +77,8 @@ Never paste replacement keys into chat, `.env` files inside Git, or command-line
   npx wrangler deployments list
   npx wrangler rollback <DEPLOYMENT_ID>
   ```
-- **Cloudflare Pages Rollback:** Cloudflare Dashboard → Workers & Pages → `bayan-studio` → Deployments → click previous verified `v8.2.0` deployment (`673b7611`) → **Rollback to this deployment**.
-- **Native Releases Rollback:** All prior GitHub Releases (`v4.0.0` through `v8.2.0`) remain permanently preserved with `SHA256SUMS.txt` on GitHub Releases.
+- **Cloudflare Pages Rollback:** Cloudflare Dashboard → Workers & Pages → `bayan-studio` → Deployments → select the previous verified production deployment (e.g., `v8.3.0` or `v8.2.0` `673b7611`) → **Rollback to this deployment**.
+- **Native Releases Rollback:** All prior GitHub Releases (`v4.0.0` through `v8.3.0`) remain permanently preserved with `SHA256SUMS.txt` on GitHub Releases alongside live `v8.4.0`.
 
 ---
 

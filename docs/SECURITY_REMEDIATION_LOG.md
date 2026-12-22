@@ -1,7 +1,6 @@
-# Bayan Studio v8.3.0 — Security Remediation Log
+# Bayan Studio v8.4.0 — Security Remediation Log (Cumulative v8.3–v8.4)
 
-**Date:** December 21, 2026  
-**Target Release:** `v8.3.0` (`versionCode 830`)
+**Initial Log:** December 21, 2026 (`v8.3.0`) · **Updated:** December 22, 2026 (`v8.4.0`)
 
 | Remediation ID | Linked Audit ID | Files Modified | Concrete Engineering Change | Verification Evidence |
 |---|---|---|---|---|
@@ -21,3 +20,6 @@
 | **REM-14** | SEC-16 | `backend/app/main.py`, `backend/app/video_exporter.py` | Added loopback `Host` DNS-rebinding middleware, explicit CORS method/header allowlists, security headers, and OS system-directory protection on export output paths. | `pytest tests/test_core_logic.py tests/test_api_workflow.py` (`12 passed`, exit `0`) |
 | **REM-15** | SEC-18 | `.github/workflows/deploy-pages.yml` | Scoped workflow `build` job permissions to `contents: read` and restricted `pages: write` / `id-token: write` strictly to the `deploy` job. | YAML workflow audit |
 | **REM-16** | Monitoring | `worker/src/security.ts`, `worker/src/index.ts` | Added `security_audit_logs` table and admin-authenticated `GET /v1/admin/security` (also aggregated into `/v1/admin/overview`) surfacing failed login spikes, lockouts, CSRF/origin rejections, IDOR attempts, upload rejections, quota usage, and admin actions without PII. | Regression Test `08` (all 11 event types verified in live query) |
+| **REM-17** | SEC-11 | `desktop/package.json` (`electron@^45.8.2`) | Upgraded Electron from `35.7.5` to `45.8.2` (`Chrome/156.0.8078.159`), resolving all 12 High Electron runtime advisories and both `extract-zip` High advisories. | Isolated launch (`crossOriginIsolated: true`, `hasNodeRequire: false`, `dnsRebindStatus: 403`, `AsarBuildToolHits: 0`) |
+| **REM-18** | V8.4 Failover | `worker/src/providers/circuitBreaker.ts`, `worker/src/providers/router.ts` | Added KV-backed circuit breakers isolating BYOK failures from shared breakers, plus structured `diagnostic_id` logging without leaking keys, audio, or transcripts. | `v84_worker_reliability_test.mts` (`5/5 PASSED`) + staging real-upstream `5/5 PASSED` |
+| **REM-19** | SEC-10 / MSIX | Cloudflare Worker Secrets, `scripts/build-msix.ps1`, `frontend/src/engine/updateChecker.ts` | Rotated Groq/Gemini/OpenRouter secrets & revoked old Dec 9 CF tokens (`2026-12-22`); enforced `0` `elevate.exe` binaries and Store Policy 10.2.2 update isolation inside MSIX `8.4.0.0`. | Live `/v1/health` `version: "8.4.0"` + MSIX manifest/contents verification |

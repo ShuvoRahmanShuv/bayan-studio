@@ -19,7 +19,7 @@ Every user-facing update executes one repeatable pipeline:
 1. **Preflight Parity Gate:** Runs `node scripts/sync-version.mjs --check` (aborts immediately on any drift).
 2. **Web + PWA + 27 SEO Pages:** Runs `frontend` `npm run build` (`tsc --noEmit`, Vite, `generate_seo_pages.mjs`, `validate_seo.mjs`), then deploys to Cloudflare Pages preview branch (or `main` only with `-PromoteProduction`).
 3. **Android Release Binaries:** Runs `npx cap sync android`, strips marketing `/media/` videos to keep APK lean (~8.5 MB), runs Gradle `assembleRelease bundleRelease` using the preserved release keystore outside Git, and verifies `apksigner verify` + `aapt2 dump badging`.
-4. **Windows Direct Installer:** Runs Electron 35 NSIS packaging (`npm run build:win`) producing `BayanStudio-Setup.exe`.
+4. **Windows Direct Installer:** Runs Electron `45.8.2` NSIS packaging (`npm run build:win`) producing `BayanStudio-Setup.exe`.
 5. **Microsoft Store MSIX:** Runs `scripts/build-msix.ps1 -Mode Store` reusing the unpacked Electron build, stripping `elevate.exe`, injecting `msix-store-package.json`, preserving verified Partner Center identity (`ShuvoRahmanShuv.BayanStudio` / `9MZNZZ27GZFW`), and packing an unsigned `.msix` ready for Microsoft Store signing.
 6. **Manifest & Integrity Output:** Emits `SHA256SUMS.txt` and `RELEASE_MANIFEST.json` inside `releases/v<version>-candidate/` (or `releases/v<version>/` on promotion).
 
@@ -35,3 +35,7 @@ Runs on every push/PR to `main` with least-privilege `contents: read` permission
 - **Android APK (`updateChecker.ts`):** Checks `/version.json` (skipped in Strict Offline Mode), displays installed version (`v8.4.0 · Android (840)`), and offers a direct verified APK download link + SHA-256 without silent installation.
 - **Windows Direct (`.exe`):** Displays `v8.4.0 · Windows x64` and offers verified `.exe` download + SHA-256.
 - **Microsoft Store (`msix-store-package.json`):** Displays `v8.4.0 · Microsoft Store`, suppresses external unsigned `.exe` prompts (Store Policy 10.2.2), and routes update checks strictly to Microsoft Store (`9MZNZZ27GZFW`).
+
+## 5. Primary Maintainer Release Responsibilities
+
+The primary maintainer (`@ShuvoRahmanShuv`) executes dependency updates, version bumping (`version.json` + `sync-version.mjs`), build and artifact verification (`SHA256SUMS.txt` / `RELEASE_MANIFEST.json`), preview QA, cross-platform compatibility checks (Web, PWA, Windows Direct, Microsoft Store, Android), production Worker/Pages promotion, regression testing, CI/CD maintenance, documentation synchronization, and production issue response.

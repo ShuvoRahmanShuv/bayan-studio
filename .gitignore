@@ -39,6 +39,17 @@ mobile/android/capacitor-cordova-android-plugins/build/
 *.apk
 *.aab
 *.exe
+*.msix
+*.msixbundle
+*.msixupload
+*.appx
+*.appxbundle
+*.cer
+*.crt
+*.pvk
 *.log
 
 releases/
+
+# Local AI development agent skills (third-party reference material; never distributed in Git)
+.agents/

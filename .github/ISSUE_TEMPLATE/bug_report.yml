@@ -1,0 +1,64 @@
+name: Bug Report
+description: Report a reproducible bug in Web, PWA, Windows Desktop, Android, Worker API, or Local Backend.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / Component
+      options:
+        - Web / PWA (bayan-studio.pages.dev)
+        - Windows Desktop (Electron .exe)
+        - Android App (.apk / .aab)
+        - Cloudflare Worker API (worker/)
+        - Optional Local Python Backend (backend/)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: e.g. v8.4.0 (Web / Windows / Android 840 / Worker v8.4.0)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Device & Browser
+      placeholder: e.g. Windows 11 + Chrome 131, or Android 14 (4 GB RAM)
+    validations:
+      required: true
+  - type: dropdown
+    id: ai_mode
+    attributes:
+      label: AI Execution Mode
+      options:
+        - Cloud AI (Auto / Groq / Cloudflare ZDR)
+        - Cloud AI (Opt-In Gemini / OpenRouter / BYOK)
+        - Desktop Local AI (Browser ONNX / WebGPU / WASM)
+        - Local Python Turbo Backend (faster-whisper / NLLB / FFmpeg)
+        - Not applicable (UI / Export / Install)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open ...
+        2. Import clip (format, duration, resolution) ...
+        3. Select languages / style ...
+        4. Observe error ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console / Error Output (Redact Any API Keys or Private Data)
+      render: text
